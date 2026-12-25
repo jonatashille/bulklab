@@ -82,3 +82,5 @@ pipeline, desde que o token tenha permissão.
 <!-- deploy homologacao: secrets configurados em 25/12/2026 -->
 
 <!-- subdominio workers.dev registrado: bulklab -->
+
+<!-- migracoes: secrets do supabase configurados -->
