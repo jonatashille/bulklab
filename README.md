@@ -84,3 +84,5 @@ pipeline, desde que o token tenha permissão.
 <!-- subdominio workers.dev registrado: bulklab -->
 
 <!-- migracoes: secrets do supabase configurados -->
+
+<!-- token supabase novo com api keys read -->
