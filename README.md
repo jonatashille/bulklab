@@ -80,3 +80,5 @@ Na Cloudflare: os projetos Pages `bulklab-homolog`/`bulklab` e os Workers
 pipeline, desde que o token tenha permissão.
 
 <!-- deploy homologacao: secrets configurados em 25/12/2026 -->
+
+<!-- subdominio workers.dev registrado: bulklab -->
