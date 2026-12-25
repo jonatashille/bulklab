@@ -1,0 +1,27 @@
+name: Backup do banco
+
+on:
+  schedule:
+    - cron: "0 6 * * *" # todo dia às 03h de Brasília (06h UTC)
+  workflow_dispatch:
+
+jobs:
+  backup:
+    runs-on: ubuntu-latest
+    steps:
+      - name: pg_dump da produção (se configurado)
+        if: ${{ env.SUPABASE_DB_URL_PROD != '' }}
+        env:
+          SUPABASE_DB_URL_PROD: ${{ secrets.SUPABASE_DB_URL_PROD }}
+        run: |
+          sudo apt-get update && sudo apt-get install -y postgresql-client
+          pg_dump "$SUPABASE_DB_URL_PROD" --no-owner --no-privileges -Fc -f "bulklab-prod-$(date +%F).dump"
+      - name: Guardar o backup como artefato
+        if: ${{ env.SUPABASE_DB_URL_PROD != '' }}
+        env:
+          SUPABASE_DB_URL_PROD: ${{ secrets.SUPABASE_DB_URL_PROD }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: backup-banco
+          path: "*.dump"
+          retention-days: 30
