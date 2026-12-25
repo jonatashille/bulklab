@@ -86,3 +86,5 @@ pipeline, desde que o token tenha permissão.
 <!-- migracoes: secrets do supabase configurados -->
 
 <!-- token supabase novo com api keys read -->
+
+<!-- secret anon homologacao ajustado -->
