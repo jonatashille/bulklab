@@ -36,3 +36,45 @@ packages/core/  regras de negócio compartilhadas e testadas
 supabase/       migrações do banco
 docs/           decisões, blocos, stories e critérios de aceitação
 ```
+
+## Rodando localmente
+
+```bash
+npm install
+npm run build -w @bulklab/core
+npm test          # unitário (core, cobertura 100% das regras) + API
+npm run build     # core + api + web
+npm run dev       # front em http://localhost:5173
+npm run test:e2e  # Playwright contra o preview (requer build antes)
+```
+
+Sem as variáveis do Supabase, a tela inicial mostra "Ambiente ainda não
+configurado" e o botão de login fica desabilitado. Para login de verdade,
+copie `.env.example` para `apps/web/.env.local` e preencha com a URL e a
+chave anon do projeto Supabase do ambiente.
+
+## Configuração para a homologação ir ao ar
+
+Secrets no GitHub (Settings → Secrets and variables → Actions):
+
+- `CLOUDFLARE_API_TOKEN` — token com permissão de Pages e Workers
+- `CLOUDFLARE_ACCOUNT_ID`
+- `VITE_SUPABASE_URL_HOMOLOG` e `VITE_SUPABASE_ANON_KEY_HOMOLOG`
+- `VITE_SUPABASE_URL_PROD` e `VITE_SUPABASE_ANON_KEY_PROD` (produção)
+- `SUPABASE_DB_URL_PROD` — connection string do banco de produção, só para o backup
+
+Environments no GitHub (Settings → Environments): `homologacao` e
+`producao`, com "Required reviewers" em `producao` para a aprovação manual.
+
+No Supabase (cada ambiente):
+
+1. Rodar a migração de `supabase/migrations/` (SQL Editor ou CLI).
+2. Authentication → Providers → Google: ativar, com Client ID/Secret de um
+   projeto no Google Cloud.
+3. Authentication → URL Configuration: Site URL e Redirect URLs com o
+   endereço do front do ambiente (e `http://localhost:5173` para dev).
+4. Inserir o primeiro convite aprovado na tabela `invites` com o e-mail do dono.
+
+Na Cloudflare: os projetos Pages `bulklab-homolog`/`bulklab` e os Workers
+`bulklab-api-homolog`/`bulklab-api` são criados pelo primeiro deploy do
+pipeline, desde que o token tenha permissão.

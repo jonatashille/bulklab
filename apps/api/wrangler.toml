@@ -1,0 +1,9 @@
+name = "bulklab-api"
+main = "src/index.ts"
+compatibility_date = "2025-01-01"
+
+# Variáveis públicas (a URL do Supabase não é segredo).
+# SUPABASE_URL e SUPABASE_ANON_KEY são definidos por ambiente no deploy.
+[vars]
+SUPABASE_URL = ""
+SUPABASE_ANON_KEY = ""

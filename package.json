@@ -1,0 +1,15 @@
+{
+  "name": "bulklab",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "workspaces": ["apps/*", "packages/*"],
+  "scripts": {
+    "dev": "npm run dev -w @bulklab/web",
+    "build": "npm run build -w @bulklab/core && npm run build -w @bulklab/api && npm run build -w @bulklab/web",
+    "test": "npm run test -w @bulklab/core && npm run test -w @bulklab/api",
+    "test:e2e": "npm run test:e2e -w @bulklab/web",
+    "typecheck": "npm run typecheck -w @bulklab/core && npm run typecheck -w @bulklab/api && npm run typecheck -w @bulklab/web"
+  },
+  "engines": { "node": ">=20" }
+}
