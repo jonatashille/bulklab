@@ -4,6 +4,13 @@ on:
   push:
     branches: [main]
   pull_request:
+  workflow_dispatch:
+    inputs:
+      ambiente:
+        description: Ambiente para deploy manual
+        type: choice
+        options: [homologacao, producao]
+        default: homologacao
 
 jobs:
   test:
@@ -43,6 +50,16 @@ jobs:
         run: |
           npm run build -w @bulklab/core
           npm run build -w @bulklab/web
+      - name: Criar projeto Pages homologação (se não existir)
+        if: ${{ env.CLOUDFLARE_API_TOKEN != '' }}
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+        uses: cloudflare/wrangler-action@v3
+        with:
+          apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          command: pages project create bulklab-homolog --production-branch=main
+        continue-on-error: true
       - name: Deploy front no Cloudflare Pages (se configurado)
         if: ${{ env.CLOUDFLARE_API_TOKEN != '' }}
         env:
@@ -65,7 +82,7 @@ jobs:
 
   deploy-prod:
     needs: test
-    if: github.ref == 'refs/heads/main'
+    if: github.event_name == 'workflow_dispatch' && inputs.ambiente == 'producao'
     runs-on: ubuntu-latest
     # A proteção do environment "producao" no GitHub exige aprovação
     # manual antes deste job rodar.
