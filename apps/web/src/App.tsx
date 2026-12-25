@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { decideAccess, ACCESS_MESSAGES, type Invite } from "@bulklab/core";
 import { supabase } from "./supabase";
+import Catalog from "./Catalog";
 
 type State =
   | { kind: "loading" }
@@ -48,6 +49,10 @@ export default function App() {
     await supabase?.auth.signOut();
   };
 
+  if (state.kind === "signed-in") {
+    return <Catalog email={state.email} onSignOut={signOut} />;
+  }
+
   return (
     <main className="screen">
       <img className="logo" src="/logo.png" alt="BulkLab" />
@@ -62,14 +67,6 @@ export default function App() {
       {state.kind === "denied" && (
         <>
           <p>{state.message}</p>
-          <button onClick={signOut}>Sair</button>
-        </>
-      )}
-      {state.kind === "signed-in" && (
-        <>
-          <h1>Olá!</h1>
-          <p>Você entrou como {state.email}.</p>
-          <p className="hint">O catálogo e as planilhas chegam nos próximos blocos.</p>
           <button onClick={signOut}>Sair</button>
         </>
       )}

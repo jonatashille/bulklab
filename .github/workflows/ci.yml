@@ -24,8 +24,12 @@ jobs:
       - run: npm ci
       - run: npm run build -w @bulklab/core
       - run: npm test
-      - run: npm run build
-      - name: Playwright (tela inicial)
+      - name: Build (com Supabase de mentira para o Playwright mockar)
+        env:
+          VITE_SUPABASE_URL: https://example.supabase.co
+          VITE_SUPABASE_ANON_KEY: chave-de-teste
+        run: npm run build
+      - name: Playwright (tela inicial e catálogo mockado)
         run: |
           npx playwright install --with-deps chromium
           npm run test:e2e
