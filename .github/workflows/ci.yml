@@ -43,6 +43,11 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci
+      - name: Conferir secrets da homologação (só tamanhos)
+        env:
+          U: ${{ secrets.VITE_SUPABASE_URL_HOMOLOG }}
+          K: ${{ secrets.VITE_SUPABASE_ANON_KEY_HOMOLOG }}
+        run: echo "URL len=${#U} KEY len=${#K}"
       - name: Build do front (homologação)
         env:
           VITE_SUPABASE_URL: ${{ secrets.VITE_SUPABASE_URL_HOMOLOG }}
