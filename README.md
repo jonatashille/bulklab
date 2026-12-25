@@ -78,3 +78,5 @@ No Supabase (cada ambiente):
 Na Cloudflare: os projetos Pages `bulklab-homolog`/`bulklab` e os Workers
 `bulklab-api-homolog`/`bulklab-api` são criados pelo primeiro deploy do
 pipeline, desde que o token tenha permissão.
+
+<!-- deploy homologacao: secrets configurados em 25/12/2026 -->
