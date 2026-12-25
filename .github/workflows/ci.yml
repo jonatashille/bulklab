@@ -50,6 +50,20 @@ jobs:
         run: |
           npm run build -w @bulklab/core
           npm run build -w @bulklab/web
+      - name: Migrações do banco (homologação)
+        if: ${{ env.SUPABASE_ACCESS_TOKEN != '' }}
+        env:
+          SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+          SUPABASE_DB_PASSWORD: ${{ secrets.SUPABASE_DB_PASSWORD_HOMOLOG }}
+        uses: supabase/setup-cli@v1
+      - name: Aplicar migrações (homologação)
+        if: ${{ env.SUPABASE_ACCESS_TOKEN != '' }}
+        env:
+          SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+          SUPABASE_DB_PASSWORD: ${{ secrets.SUPABASE_DB_PASSWORD_HOMOLOG }}
+        run: |
+          supabase link --project-ref ${{ secrets.SUPABASE_PROJECT_REF_HOMOLOG }}
+          supabase db push
       - name: Criar projeto Pages homologação (se não existir)
         if: ${{ env.CLOUDFLARE_API_TOKEN != '' }}
         env:
