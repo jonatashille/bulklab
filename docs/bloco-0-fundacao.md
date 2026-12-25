@@ -49,3 +49,13 @@ não depender do plano gratuito.
 
 Catálogo, planilhas, registro de treino, histórico — blocos seguintes.
 Domínio próprio e abertura para convidados além do dono.
+
+## Validação em 25/12/2026
+
+- Pipeline verde: testes, build, Playwright e deploy da homologação.
+- Migrações aplicadas pelo deploy via pooler do Supabase (runners do
+  GitHub não têm IPv6 para a conexão direta).
+- Login com Google funcionando na homologação para convidado aprovado;
+  sem convite, o app mostra a tela de acesso só por convite.
+- Front: https://bulklab-homolog.pages.dev
+- API: https://bulklab-api-homolog.bulklab.workers.dev/health
