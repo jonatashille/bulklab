@@ -59,7 +59,7 @@ type Selected =
   | { type: "exercise"; item: CatalogExercise }
   | { type: "technique"; item: CatalogTechnique };
 
-export default function Catalog({ email, onSignOut }: { email: string; onSignOut: () => void }) {
+export default function Catalog({ email, onSignOut, embedded = false }: { email: string; onSignOut: () => void; embedded?: boolean }) {
   const [tab, setTab] = useState<"exercises" | "techniques">("exercises");
   const [exercises, setExercises] = useState<CatalogExercise[]>([]);
   const [techniques, setTechniques] = useState<CatalogTechnique[]>([]);
@@ -235,7 +235,8 @@ export default function Catalog({ email, onSignOut }: { email: string; onSignOut
   );
 
   return (
-    <main className="catalog">
+    <main className={embedded ? "embedded" : "catalog"}>
+      {!embedded && (
       <header className="catalog-header">
         <img className="logo-small" src="/logo.png" alt="BulkLab" />
         <div>
@@ -246,7 +247,9 @@ export default function Catalog({ email, onSignOut }: { email: string; onSignOut
           Sair
         </button>
       </header>
+      )}
 
+      {embedded && <h2>Catálogo</h2>}
       {selected ? (
         detail
       ) : (

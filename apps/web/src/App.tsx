@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { decideAccess, ACCESS_MESSAGES, type Invite } from "@bulklab/core";
 import { supabase } from "./supabase";
 import Catalog from "./Catalog";
+import Plans from "./Plans";
 
 type State =
   | { kind: "loading" }
@@ -11,6 +12,7 @@ type State =
 
 export default function App() {
   const [state, setState] = useState<State>({ kind: "loading" });
+  const [area, setArea] = useState<"catalog" | "plans">("plans");
 
   useEffect(() => {
     const client = supabase;
@@ -50,7 +52,29 @@ export default function App() {
   };
 
   if (state.kind === "signed-in") {
-    return <Catalog email={state.email} onSignOut={signOut} />;
+    return (
+      <main className="catalog">
+        <header className="catalog-header">
+          <img className="logo-small" src="/logo.png" alt="BulkLab" />
+          <div>
+            <h1>BulkLab</h1>
+            <p className="hint">{state.email}</p>
+          </div>
+          <button className="ghost" onClick={signOut}>Sair</button>
+        </header>
+        <div className="tabs" role="tablist" aria-label="Áreas do app">
+          <button role="tab" aria-selected={area === "plans"}
+            className={area === "plans" ? "tab active" : "tab"} onClick={() => setArea("plans")}>
+            Planilhas
+          </button>
+          <button role="tab" aria-selected={area === "catalog"}
+            className={area === "catalog" ? "tab active" : "tab"} onClick={() => setArea("catalog")}>
+            Catálogo
+          </button>
+        </div>
+        {area === "plans" ? <Plans /> : <Catalog email={state.email} onSignOut={signOut} embedded />}
+      </main>
+    );
   }
 
   return (

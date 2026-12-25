@@ -48,7 +48,13 @@ test("catálogo busca, filtra e abre detalhe com vídeo", async ({ page }) => {
   );
   await page.route("**/rest/v1/technique_aliases*", (route) => route.fulfill({ json: [] }));
 
+  for (const table of ["plans", "plan_weeks", "plan_days", "plan_items", "plan_item_techniques", "plan_day_own_items"]) {
+    await page.route(`**/rest/v1/${table}*`, (route) => route.fulfill({ json: [] }));
+  }
+  await page.route("**/rest/v1/rpc/import_seed_plans", (route) => route.fulfill({ json: 0 }));
+
   await page.goto("/");
+  await page.getByRole("tab", { name: "Catálogo", exact: true }).click();
   await expect(page.getByRole("heading", { name: "Catálogo" })).toBeVisible();
   await expect(page.getByText("Tríceps Testa")).toBeVisible();
   await expect(page.getByText("sem vídeo")).toBeVisible();

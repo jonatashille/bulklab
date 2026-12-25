@@ -1,0 +1,90 @@
+export const DAY_LABELS = {
+    dom: "Domingo", seg: "Segunda-feira", ter: "Terça-feira",
+    qua: "Quarta-feira", qui: "Quinta-feira", sex: "Sexta-feira", sab: "Sábado",
+};
+export const SCOPE_LABELS = {
+    exercise: "exercício inteiro",
+    set: "uma série",
+    last_set: "só a última série",
+};
+/** No máximo 3 técnicas por exercício, só 1 estrutural. */
+export function validateTechniques(techniques) {
+    const errors = [];
+    if (techniques.length > 3)
+        errors.push("No máximo 3 técnicas por exercício.");
+    const structural = techniques.filter((t) => t.kind === "estrutura");
+    if (structural.length > 1)
+        errors.push("Só uma técnica estrutural por vez.");
+    const ids = new Set(techniques.map((t) => t.techniqueId));
+    if (ids.size !== techniques.length)
+        errors.push("Técnica repetida no mesmo exercício.");
+    for (const t of techniques) {
+        if (t.scope === "set" && (t.setIndex === null || t.setIndex < 1)) {
+            errors.push(`Informe em qual série vale ${t.name}.`);
+        }
+    }
+    return errors;
+}
+export function validatePrescription(item) {
+    const errors = validateTechniques(item.techniques);
+    if (item.sets !== null && (!Number.isInteger(item.sets) || item.sets < 1)) {
+        errors.push("Séries deve ser um número inteiro a partir de 1.");
+    }
+    return errors;
+}
+/** Avisos do rascunho: nunca bloqueiam salvar. */
+export function planWarnings(weeks) {
+    const warnings = [];
+    if (weeks.length === 0)
+        warnings.push("A planilha ainda não tem semanas.");
+    for (const week of weeks) {
+        if (week.days.length === 0) {
+            warnings.push(`Semana ${week.weekNumber} está vazia.`);
+            continue;
+        }
+        for (const day of week.days) {
+            const label = DAY_LABELS[day.dayKey] ?? day.dayKey;
+            if (day.items.length === 0 && day.ownItems.length === 0) {
+                warnings.push(`Semana ${week.weekNumber}, ${label}: dia vazio (vira descanso).`);
+            }
+            for (const item of day.items) {
+                if (item.sets === null) {
+                    warnings.push(`Semana ${week.weekNumber}, ${label}: exercício sem séries prescritas.`);
+                }
+            }
+        }
+    }
+    return warnings;
+}
+export function restLabel(restMin, restMax) {
+    if (restMin === null && restMax === null)
+        return null;
+    if (restMin !== null && restMax !== null && restMin !== restMax) {
+        return `descanso ${restMin}–${restMax}s`;
+    }
+    return `descanso ${restMin ?? restMax}s`;
+}
+export function prescriptionLabel(item) {
+    const parts = [];
+    if (item.sets !== null)
+        parts.push(`${item.sets} série(s)`);
+    if (item.repsLabel)
+        parts.push(item.repsLabel);
+    const rest = restLabel(item.restMin, item.restMax);
+    if (rest)
+        parts.push(rest);
+    return parts.join(" · ");
+}
+/** Tamanho esperado de um agrupamento bi/tri-set. */
+export function groupSize(kind) {
+    return kind === "bi-set" ? 2 : 3;
+}
+export function validateGroup(kind, memberCount) {
+    return memberCount === groupSize(kind)
+        ? []
+        : [`${kind === "bi-set" ? "Bi-set" : "Tri-set"} precisa de ${groupSize(kind)} exercícios.`];
+}
+/** Próximo número de semana ao duplicar/adicionar (renumeração é do cliente). */
+export function renumberWeeks(weeks) {
+    return weeks.map((week, index) => ({ ...week, weekNumber: index + 1 }));
+}
