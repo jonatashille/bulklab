@@ -51,8 +51,10 @@ test("catálogo busca, filtra e abre detalhe com vídeo", async ({ page }) => {
   for (const table of ["plans", "plan_weeks", "plan_days", "plan_items", "plan_item_techniques", "plan_day_own_items"]) {
     await page.route(`**/rest/v1/${table}*`, (route) => route.fulfill({ json: [] }));
   }
-  await page.route("**/rest/v1/rpc/import_seed_plans", (route) => route.fulfill({ json: 0 }));
+  await page.route("**/rest/v1/rpc/import_seed_plans", (route) => route.fulfill({ body: "0", contentType: "application/json" }));
 
+  page.on("pageerror", (e) => console.log("PAGEERROR", e.message));
+  page.on("console", (m) => { if (m.type() === "error") console.log("CONSOLE", m.text()); });
   await page.goto("/");
   await page.getByRole("tab", { name: "Catálogo", exact: true }).click();
   await expect(page.getByRole("heading", { name: "Catálogo" })).toBeVisible();

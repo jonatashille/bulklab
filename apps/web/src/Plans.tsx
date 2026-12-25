@@ -66,7 +66,10 @@ export default function Plans() {
   const reload = useCallback(async () => {
     if (!supabase) return;
     try {
-      await supabase.rpc("import_seed_plans");
+      await Promise.race([
+        supabase.rpc("import_seed_plans"),
+        new Promise((resolve) => setTimeout(resolve, 8000)),
+      ]);
       const [p, w, d, i, it, o, ex, tech, aliases] = await Promise.all([
         fetchAll<Plan>("plans"), fetchAll<Week>("plan_weeks"), fetchAll<Day>("plan_days"),
         fetchAll<Item>("plan_items"), fetchAll<ItemTech>("plan_item_techniques"),

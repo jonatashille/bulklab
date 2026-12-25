@@ -24,7 +24,7 @@ test("planilhas: lista, detalhe, clone e montador", async ({ page }) => {
   let created: Record<string, unknown> | null = null;
 
   await page.route("**/rest/v1/invites*", (route) => route.fulfill({ json: { email, status: "approved" } }));
-  await page.route("**/rest/v1/rpc/import_seed_plans", (route) => route.fulfill({ json: 0 }));
+  await page.route("**/rest/v1/rpc/import_seed_plans", (route) => route.fulfill({ body: "0", contentType: "application/json" }));
   await page.route("**/rest/v1/rpc/clone_plan", (route) => { cloned = true; return route.fulfill({ json: "plan-2" }); });
   await page.route("**/rest/v1/plans*", (route) => {
     if (route.request().method() === "POST") {
@@ -68,6 +68,8 @@ test("planilhas: lista, detalhe, clone e montador", async ({ page }) => {
     route.fulfill({ json: [{ id: 1, name: "Drop-Set", kind: "estrutura", params: { drops: 1, pauseSec: 0 } }] }));
   await page.route("**/rest/v1/exercise_aliases*", (route) => route.fulfill({ json: [] }));
 
+  page.on("pageerror", (e) => console.log("PAGEERROR", e.message));
+  page.on("console", (m) => { if (m.type() === "error") console.log("CONSOLE", m.text()); });
   await page.goto("/");
   await expect(page.getByRole("heading", { name: "Planilhas" })).toBeVisible();
   await expect(page.getByText("somente leitura")).toBeVisible();
