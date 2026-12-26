@@ -165,8 +165,8 @@ export default function Plans() {
 
   const createPlan = async () => {
     if (!newName.trim() || newDays.length === 0) { setMessage("Dê um nome e escolha ao menos um dia."); return; }
-    const { data: userData } = await supabase!.auth.getUser();
-    const owner = userData.user?.id;
+    const { data: sessionData } = await supabase!.auth.getSession();
+    const owner = sessionData.session?.user.id;
     if (!owner) return;
     const { data, error: err } = await supabase!.from("plans")
       .insert({ owner_id: owner, name: newName.trim(), draft: true }).select("id").single();
