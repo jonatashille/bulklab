@@ -95,7 +95,7 @@ test("celular: planilhas, montador, edição de item e catálogo sem overflow", 
   await expectNoHorizontalOverflow(page, "formulário do montador");
 
   await page.getByText(planName, { exact: true }).click();
-  await expect(page.getByText(/Rosca Direta com Barra W/)).toBeVisible();
+  await expect(page.getByText(/1\. Rosca Direta com Barra W/)).toBeVisible();
   await expectNoHorizontalOverflow(page, "detalhe da planilha");
 
   await page.getByRole("button", { name: "Editar" }).click();
