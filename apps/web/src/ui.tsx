@@ -94,7 +94,7 @@ export function Collapsible({
         type="button"
         className="collapsible-head"
         aria-expanded={open}
-        onClick={toggle}
+        onClick={() => setOpen(!open)}
       >
         <span>{title}</span>
         <span aria-hidden="true">{open ? "▾" : "▸"}</span>
