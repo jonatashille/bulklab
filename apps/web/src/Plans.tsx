@@ -28,7 +28,7 @@ async function fetchAll<T>(table: string): Promise<T[]> {
   const rows: T[] = [];
   for (let from = 0; ; from += 1000) {
     const { data, error } = await supabase!.from(table).select("*").range(from, from + 999);
-    if (error) throw error;
+    if (error) throw new Error(`${table}: ${error.message}`);
     rows.push(...((data ?? []) as T[]));
     if (!data || data.length < 1000) break;
   }
