@@ -140,3 +140,19 @@ li.card { padding: 8px 8px 8px 16px; }
 .detail h2 { font-size: 1.35rem; }
 .hint { font-size: 0.92rem; line-height: 1.45; }
 .badge { font-size: 0.7rem; padding: 2px 8px; }
+
+/* --- Bloco 3: treino, progresso, cronômetro, modal --- */
+.progress { height: 10px; border-radius: 999px; background: #14201a; overflow: hidden; }
+.progress-bar { height: 100%; background: #b8f0cd; border-radius: 999px; transition: width .3s; }
+.timer { position: sticky; bottom: 12px; z-index: 15; }
+.timer-clock { font-size: 1.6rem; font-weight: 800; font-variant-numeric: tabular-nums; }
+.timer-custom { flex-wrap: nowrap; }
+.timer-custom input { width: 96px; flex: 0 1 96px; padding: 8px 10px; border-radius: 999px;
+  border: 1px solid #2c4a36; background: #0b0f0c; color: #e8f5ec; }
+.set-block { border-top: 1px solid #1e2e24; padding-top: 10px; display: flex;
+  flex-direction: column; gap: 8px; min-width: 0; }
+.set-block label { display: flex; flex-direction: column; gap: 4px; font-weight: 700;
+  font-size: .85rem; color: #9db8a6; flex: 1 1 110px; min-width: 0; }
+.set-block input { width: 100%; min-width: 0; padding: 11px 12px; border-radius: 12px;
+  border: 1px solid #2c4a36; background: #0b0f0c; color: #e8f5ec; font-size: 1rem; }
+.drop-row { padding-left: 14px; }

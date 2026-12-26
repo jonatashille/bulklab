@@ -3,6 +3,7 @@ import { decideAccess, ACCESS_MESSAGES, type Invite } from "@bulklab/core";
 import { supabase } from "./supabase";
 import Catalog from "./Catalog";
 import Plans from "./Plans";
+import Training from "./Training";
 
 type State =
   | { kind: "loading" }
@@ -12,7 +13,7 @@ type State =
 
 export default function App() {
   const [state, setState] = useState<State>({ kind: "loading" });
-  const [area, setArea] = useState<"catalog" | "plans">("plans");
+  const [area, setArea] = useState<"catalog" | "plans" | "training">("plans");
   const [menuOpen, setMenuOpen] = useState(false);
 
   useEffect(() => {
@@ -57,13 +58,13 @@ export default function App() {
   };
 
   if (state.kind === "signed-in") {
-    const go = (next: "catalog" | "plans") => { setArea(next); setMenuOpen(false); };
+    const go = (next: "catalog" | "plans" | "training") => { setArea(next); setMenuOpen(false); };
     return (
       <main className="catalog">
         <header className="app-header">
           <button type="button" className="icon-button" aria-label="Abrir menu"
             aria-expanded={menuOpen} onClick={() => setMenuOpen(true)}>☰</button>
-          <h1>{area === "plans" ? "Planilhas" : "Catálogo"}</h1>
+          <h1>{area === "plans" ? "Planilhas" : area === "training" ? "Treino" : "Catálogo"}</h1>
           <img className="logo-mini" src="/logo.png" alt="" />
         </header>
         {menuOpen && (
@@ -82,7 +83,8 @@ export default function App() {
                 onClick={() => go("plans")}>Planilhas</button>
               <button type="button" className={area === "catalog" ? "drawer-item active" : "drawer-item"}
                 onClick={() => go("catalog")}>Catálogo</button>
-              <button type="button" className="drawer-item" disabled>Treino · em breve</button>
+              <button type="button" className={area === "training" ? "drawer-item active" : "drawer-item"}
+                onClick={() => go("training")}>Treino</button>
               <button type="button" className="drawer-item" disabled>Histórico · em breve</button>
               <div className="drawer-foot">
                 <button type="button" className="drawer-item" onClick={() => void signOut()}>Sair</button>
@@ -90,7 +92,7 @@ export default function App() {
             </nav>
           </>
         )}
-        {area === "plans" ? <Plans /> : <Catalog embedded />}
+        {area === "plans" ? <Plans /> : area === "training" ? <Training /> : <Catalog embedded />}
       </main>
     );
   }

@@ -1,0 +1,203 @@
+// Bloco 3: regras puras da execução e do registro.
+// A tela e o banco usam estas regras; nada aqui depende de rede.
+export const DAY_ORDER = ["dom", "seg", "ter", "qua", "qui", "sex", "sab"];
+function parseDate(iso) {
+    const [y, m, d] = iso.split("-").map(Number);
+    return new Date(Date.UTC(y, m - 1, d));
+}
+function formatDate(date) {
+    return date.toISOString().slice(0, 10);
+}
+export function addDays(iso, days) {
+    const date = parseDate(iso);
+    date.setUTCDate(date.getUTCDate() + days);
+    return formatDate(date);
+}
+/**
+ * Data planejada de um dia da execução: a semana 1 começa na data de
+ * início e cada dia cai no seu dia da semana dentro daquela semana;
+ * semanas seguintes somam 7 dias por semana. Recalculável a qualquer
+ * momento a partir da data de início.
+ */
+export function plannedDate(startDate, weekNumber, dayKey) {
+    const start = parseDate(startDate);
+    const startIndex = start.getUTCDay();
+    const dayIndex = DAY_ORDER.indexOf(dayKey);
+    const offset = (dayIndex - startIndex + 7) % 7;
+    return addDays(startDate, (weekNumber - 1) * 7 + offset);
+}
+/** Semana aberta: a primeira com treino pendente. null = tudo encerrado. */
+export function openWeek(days) {
+    const pending = days.filter((d) => d.status === "pending").map((d) => d.weekNumber);
+    return pending.length === 0 ? null : Math.min(...pending);
+}
+/** Só a semana aberta libera registro; as seguintes ficam bloqueadas. */
+export function isWeekUnlocked(days, weekNumber) {
+    const open = openWeek(days);
+    return open === null || weekNumber <= open;
+}
+export function isWeekClosed(days, weekNumber) {
+    const week = days.filter((d) => d.weekNumber === weekNumber);
+    return week.length > 0 && week.every((d) => d.status !== "pending");
+}
+export function isExecutionFinished(days) {
+    return days.length > 0 && days.every((d) => d.status !== "pending");
+}
+/**
+ * Pular a semana: só os pendentes daquela semana viram pulados; o já
+ * feito não é reescrito.
+ */
+export function skipWeek(days, weekNumber) {
+    return days.map((d) => d.weekNumber === weekNumber && d.status === "pending"
+        ? { ...d, status: "skipped" }
+        : d);
+}
+/**
+ * Empurrar a semana: pendentes da semana (e das seguintes, que atrasam
+ * junto) ganham 7 dias na data planejada, mantendo o número da semana.
+ * Nada vira pulado.
+ */
+export function pushWeek(days, weekNumber) {
+    return days.map((d) => d.weekNumber >= weekNumber && d.status === "pending"
+        ? { ...d, plannedDate: addDays(d.plannedDate, 7) }
+        : d);
+}
+/** Troca de dias: os dois dias trocam a data planejada entre si. */
+export function swapDays(days, aId, bId) {
+    const a = days.find((d) => d.id === aId);
+    const b = days.find((d) => d.id === bId);
+    if (!a || !b || a.id === b.id)
+        return days;
+    return days.map((d) => {
+        if (d.id === aId)
+            return { ...d, plannedDate: b.plannedDate };
+        if (d.id === bId)
+            return { ...d, plannedDate: a.plannedDate };
+        return d;
+    });
+}
+/**
+ * Volume do dia em kg: repetições × carga das séries válidas, incluindo
+ * drops, outro lado e extras. Aquecimento e peso corporal (sem carga)
+ * ficam fora.
+ */
+export function setsVolume(sets) {
+    let total = 0;
+    for (const set of sets) {
+        if (set.kind === "warmup")
+            continue;
+        if (set.reps !== null && set.loadKg !== null)
+            total += set.reps * set.loadKg;
+        for (const drop of set.drops) {
+            if (drop.reps !== null && drop.loadKg !== null)
+                total += drop.reps * drop.loadKg;
+        }
+    }
+    return total;
+}
+/** Séries que contam no progresso (aquecimento fora). */
+export function countedSets(sets) {
+    return sets.filter((s) => s.kind !== "warmup" && s.reps !== null).length;
+}
+/** Maior carga do registro, sem aquecimento. null se peso corporal. */
+export function maxLoad(sets) {
+    let max = null;
+    for (const set of sets) {
+        if (set.kind === "warmup")
+            continue;
+        const loads = [set.loadKg, ...set.drops.map((d) => d.loadKg)];
+        for (const load of loads) {
+            if (load !== null && (max === null || load > max))
+                max = load;
+        }
+    }
+    return max;
+}
+/**
+ * Chave da combinação exata de técnicas realmente feitas: sugestão da
+ * última vez e carga máxima seguem esta combinação.
+ */
+export function techniqueComboKey(techniqueIds) {
+    return [...new Set(techniqueIds)].sort((a, b) => a - b).join("+");
+}
+/** Último registro do exercício com a mesma combinação de técnicas. */
+export function lastRecordFor(records, exerciseId, techniqueIds) {
+    const key = techniqueComboKey(techniqueIds);
+    const matches = records
+        .filter((r) => r.exerciseId === exerciseId && techniqueComboKey(r.techniqueIds) === key)
+        .sort((a, b) => b.recordedOn.localeCompare(a.recordedOn));
+    return matches[0] ?? null;
+}
+/** Carga máxima histórica do exercício na combinação exata de técnicas. */
+export function personalRecord(records, exerciseId, techniqueIds) {
+    const key = techniqueComboKey(techniqueIds);
+    let max = null;
+    for (const record of records) {
+        if (record.exerciseId !== exerciseId)
+            continue;
+        if (techniqueComboKey(record.techniqueIds) !== key)
+            continue;
+        const load = maxLoad(record.sets);
+        if (load !== null && (max === null || load > max))
+            max = load;
+    }
+    return max;
+}
+/**
+ * Monta as séries iniciais do registro a partir da prescrição: séries
+ * prescritas em branco, com as quedas da técnica estrutural já vinculadas
+ * nas séries em que ela vale (exercício inteiro, uma série ou só a
+ * última). Pausa 0 = drop sem pausa; pausa > 0 = rest-pause/1 Rest.
+ */
+export function initialSets(input) {
+    const count = input.prescribedSets ?? 1;
+    const sets = [];
+    for (let i = 1; i <= count; i += 1) {
+        const applies = input.drops > 0 &&
+            (input.scope === "exercise" ||
+                (input.scope === "last_set" && i === count) ||
+                (input.scope === "set" && i === input.setIndex));
+        sets.push({
+            kind: "normal",
+            reps: null,
+            loadKg: null,
+            drops: applies
+                ? Array.from({ length: input.drops }, () => ({
+                    reps: null,
+                    loadKg: null,
+                    pauseSec: input.pauseSec,
+                }))
+                : [],
+        });
+    }
+    return sets;
+}
+/**
+ * Limpa o registro ao completar: série prescrita não feita (em branco,
+ * sem quedas preenchidas) sai; o que foi feito fica.
+ */
+export function cleanSets(sets) {
+    return sets
+        .map((set) => ({
+        ...set,
+        drops: set.drops.filter((d) => d.reps !== null || d.loadKg !== null),
+    }))
+        .filter((set) => set.reps !== null || set.loadKg !== null || set.drops.length > 0);
+}
+/**
+ * Enfileira uma mutação. Upsert do mesmo registro substitui o anterior
+ * (só o estado final importa); delete remove upserts pendentes do mesmo
+ * registro. A fila é persistida no aparelho e drenada ao voltar a rede.
+ */
+export function enqueueOp(queue, op) {
+    const rowId = op.row.id;
+    const rest = queue.filter((q) => !(q.table === op.table && q.row.id === rowId));
+    return [...rest, op];
+}
+/** Próxima operação a enviar (ordem de chegada), ou null se vazia. */
+export function nextOp(queue) {
+    return queue.length === 0 ? null : queue[0];
+}
+export function dequeueOp(queue, opId) {
+    return queue.filter((q) => q.id !== opId);
+}

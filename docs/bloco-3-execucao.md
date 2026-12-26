@@ -1,0 +1,96 @@
+# Bloco 3 — Execução e registro
+
+Objetivo: treinar de verdade na nuvem — iniciar uma planilha, registrar
+séries dia a dia com as técnicas, cronômetro de descanso e funcionamento
+offline com sincronização posterior. Histórico/gráfico e a migração dos
+dados reais são dos blocos seguintes; aqui a execução começa vazia.
+
+## User Stories
+
+### US3.1 — Iniciar, pausar e retomar uma planilha
+Como usuário, quero iniciar uma planilha numa data e acompanhar a
+execução separada da planilha modelo.
+- Só uma execução ativa por vez: iniciar ou retomar outra pausa a atual.
+- Datas planejadas nascem da data de início e dos dias da semana do
+  treino; a data real de cada registro fica separada da planejada.
+- Último dia encerrado conclui a execução; reabrir o último dia reativa
+  (pausando outra ativa, com aviso antes).
+
+### US3.2 — Semana e dia do treino
+Como usuário, quero ver a semana aberta, o progresso do dia e encerrar
+cada treino do meu jeito.
+- Dias da semana aberta em ordem livre; a semana seguinte só libera
+  registro quando a atual fecha — e aí libera mesmo antes da data.
+- Trocar dias dentro da semana pede confirmação em modal mostrando
+  quais dias serão trocados antes de aplicar.
+- Pular a semana marca só os pendentes como pulados e fecha; empurrar
+  move os pendentes 7 dias, mantendo o número da semana e atrasando as
+  seguintes, sem marcar pulado.
+- Dia encerra concluído, incompleto ou pulado, com comentário; pode
+  reabrir e editar. Exercício pode ser pulado e retomado depois.
+- Aeróbico/alongamento do dia (prescrito ou adicionado) é marcável
+  como feito.
+- Progresso do dia: exercícios registrados/total, séries, volume em kg
+  e barra; cartões numerados com estado, marca do atual e carga máxima
+  de referência pela combinação exata de técnicas.
+
+### US3.3 — Registrar séries
+Como usuário, quero registrar o que fiz, do jeito que fiz.
+- Séries pré-preenchidas pela prescrição; adicionar/remover linha;
+  copiar cargas da série anterior; sugestão da última vez mesmo de
+  outra planilha, pela combinação exata de técnicas.
+- Série prescrita não feita fica em branco e sai ao completar.
+- Quedas vinculadas conforme a técnica: drop-set sem pausa diferenciado
+  de rest-pause/1 Rest com a pausa mostrada; adicionar/remover queda.
+- Outro lado copiando repetições/carga, série extra e aquecimento.
+- Técnicas realmente feitas (máx. 3, só 1 estrutural), seguindo o
+  registro e não só a prescrição; ⚠️ nas técnicas especiais, vídeo do
+  exercício e da técnica acessíveis no registro.
+- Peso corporal sem coluna de carga, métrica por repetições.
+- Bi-set/tri-set registrados em grupo, identificando cada parte.
+- Comentário no registro; apagar registro pede confirmação.
+
+### US3.4 — Cronômetro de descanso
+Como usuário, quero descansar sem travar no tempo da planilha.
+- Livre, com atalhos da prescrição (dois tempos no bi/tri-set e
+  mini-atalho da pausa da técnica) + 60/90/120 + tempo ajustável.
+- Início manual, visível na tela do dia e no registro, contagem
+  persistindo ao navegar; apito e vibração ao zerar, tela acordada
+  durante o descanso quando a plataforma permite.
+
+### US3.5 — Offline de verdade
+Como usuário, quero registrar na academia sem rede e sincronizar depois.
+- Catálogo, planilhas e execução ficam em cache no aparelho.
+- Toda mutação entra numa fila persistida e sincroniza ao voltar a
+  rede, com IDs gerados no cliente e upsert idempotente (não duplica).
+- A tela mostra quando há itens aguardando sincronização.
+
+## Decisões deste bloco
+
+- Regras puras em `packages/core/src/execution.ts` com cobertura total:
+  datas planejadas, semana aberta/bloqueio, pular/empurrar/trocar,
+  volume, combinação exata de técnicas, séries iniciais/limpeza e fila
+  offline.
+- Banco garante: uma execução ativa por usuário (índice único parcial),
+  RLS dono em todas as tabelas, no máximo 3 técnicas por registro.
+  Ficam no cliente (documentado): bloqueio da semana seguinte, no
+  máximo 1 técnica estrutural e transições de estado do dia — travar
+  isso no banco quebraria a fila offline, que precisa aceitar a
+  mutação e sincronizar depois.
+- Offline mínimo real: cache local (localStorage) do último estado
+  carregado + fila de mutações persistida com retry ao voltar a rede e
+  a cada abertura. Limites honestos: o cache é do navegador/aparelho
+  (limpar dados do site apaga fila não sincronizada), não há resolução
+  de conflito entre aparelhos (última escrita vence) e o primeiro
+  acesso ainda precisa de rede para login e carga inicial.
+- Som do cronômetro no silencioso/tela bloqueada segue limite da
+  plataforma web; apito e vibração funcionam com o app aberto.
+
+## Fora do escopo deste bloco
+
+Histórico com gráfico, reset de carga máxima (Bloco 4) e importação dos
+registros reais já feitos (Bloco 5).
+
+## Validação
+
+A preencher após o aval na homologação.

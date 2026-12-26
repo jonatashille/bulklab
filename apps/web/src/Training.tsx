@@ -1,0 +1,1097 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  DAY_LABELS, SCOPE_LABELS, cleanSets, countedSets, initialSets,
+  isExecutionFinished, isWeekClosed, isWeekUnlocked, lastRecordFor,
+  maxLoad, openWeek, personalRecord, plannedDate, prescriptionLabel,
+  pushWeek, setsVolume, skipWeek, swapDays, validateTechniques,
+  youtubeEmbedUrl,
+  type DayStatus, type ExecutionStatus, type PrescribedTechnique,
+  type RecordedSet, type SetKind, type TechniqueScope,
+} from "@bulklab/core";
+import { supabase } from "./supabase";
+import { Collapsible, ContextMenu } from "./ui";
+import { flushQueue, loadCache, onQueueChange, queueMutation, saveCache } from "./sync";
+
+interface Plan { id: string; name: string; readonly: boolean; draft: boolean; availability: string; }
+interface Week { id: string; plan_id: string; week_number: number; }
+interface PlanDay { id: string; plan_id: string; week_id: string; day_key: string; focus: string; position: number; }
+interface Item {
+  id: string; plan_id: string; day_id: string; exercise_id: number; display_name: string;
+  position: number; sets: number | null; reps_label: string; rest_min: number | null;
+  rest_max: number | null; variation: string; note: string;
+  group_key: string | null; group_kind: string | null; group_rest_sec: number | null;
+}
+interface ItemTech {
+  id: string; item_id: string; technique_id: number; scope: TechniqueScope;
+  set_index: number | null; params: Record<string, unknown>; position: number;
+}
+interface PlanOwn { id: string; day_id: string; kind: string; name: string; minutes: number | null; position: number; }
+interface Exercise {
+  id: number; name: string; muscle_group: string; modality: string | null;
+  video_url: string | null; video_status: string;
+}
+interface Technique {
+  id: number; name: string; kind: string; description: string | null;
+  params: Record<string, unknown>; video_url: string | null;
+}
+interface Execution {
+  id: string; owner_id: string; plan_id: string; status: ExecutionStatus;
+  started_on: string; updated_at: string;
+}
+interface ExecDay {
+  id: string; owner_id: string; execution_id: string; plan_day_id: string;
+  week_number: number; day_key: string; planned_date: string;
+  status: DayStatus; comment: string; closed_at: string | null;
+}
+interface DoneTechnique { id: number; name: string; kind: string; params: Record<string, unknown>; }
+interface RecordRow {
+  id: string; owner_id: string; execution_day_id: string; plan_item_id: string;
+  exercise_id: number; status: "done" | "skipped"; techniques: DoneTechnique[];
+  sets: RecordedSet[]; comment: string; recorded_on: string; updated_at: string;
+}
+interface ExecOwn {
+  id: string; owner_id: string; execution_day_id: string;
+  plan_own_item_id: string | null; kind: string; name: string;
+  minutes: number | null; done: boolean; position: number;
+}
+interface Snapshot {
+  ownerId: string; plans: Plan[]; weeks: Week[]; planDays: PlanDay[];
+  items: Item[]; itemTechs: ItemTech[]; planOwn: PlanOwn[];
+  exercises: Exercise[]; techniques: Technique[]; executions: Execution[];
+  execDays: ExecDay[]; records: RecordRow[]; execOwn: ExecOwn[];
+}
+
+const EMPTY: Snapshot = {
+  ownerId: "", plans: [], weeks: [], planDays: [], items: [], itemTechs: [],
+  planOwn: [], exercises: [], techniques: [], executions: [], execDays: [],
+  records: [], execOwn: [],
+};
+
+const DAY_SHORT: Record<string, string> = {
+  dom: "Dom", seg: "Seg", ter: "Ter", qua: "Qua", qui: "Qui", sex: "Sex", sab: "Sáb",
+};
+const STATUS_LABEL: Record<DayStatus, string> = {
+  pending: "pendente", completed: "concluído", incomplete: "incompleto", skipped: "pulado",
+};
+
+function todayIso(): string {
+  const now = new Date();
+  return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
+}
+function fmtDate(iso: string): string {
+  const [y, m, d] = iso.split("-");
+  return `${d}/${m}/${y}`;
+}
+async function fetchAll<T>(table: string): Promise<T[]> {
+  const rows: T[] = [];
+  for (let from = 0; ; from += 1000) {
+    const { data, error } = await supabase!.from(table).select("*").range(from, from + 999);
+    if (error) throw new Error(`${table}: ${error.message}`);
+    rows.push(...((data ?? []) as T[]));
+    if (!data || data.length < 1000) break;
+  }
+  return rows;
+}
+const numOrNull = (v: string): number | null => {
+  if (v.trim() === "") return null;
+  const n = Number(v.replace(",", "."));
+  return Number.isFinite(n) ? n : null;
+};
+
+// ---------------- Cronômetro de descanso ----------------
+
+export function RestTimer({ shortcuts }: { shortcuts: { label: string; seconds: number }[] }) {
+  const [endsAt, setEndsAt] = useState<number | null>(null);
+  const [remaining, setRemaining] = useState<number | null>(null);
+  const [custom, setCustom] = useState("");
+  const wakeRef = useRef<{ release: () => Promise<void> } | null>(null);
+
+  const stop = useCallback(() => {
+    setEndsAt(null);
+    setRemaining(null);
+    void wakeRef.current?.release().catch(() => undefined);
+    wakeRef.current = null;
+  }, []);
+
+  const start = useCallback((seconds: number) => {
+    if (seconds <= 0) return;
+    setEndsAt(Date.now() + seconds * 1000);
+    setRemaining(seconds);
+    const nav = navigator as Navigator & {
+      wakeLock?: { request: (t: string) => Promise<{ release: () => Promise<void> }> };
+    };
+    nav.wakeLock?.request("screen").then((lock) => { wakeRef.current = lock; }).catch(() => undefined);
+  }, []);
+
+  useEffect(() => {
+    if (endsAt === null) return;
+    const tick = () => {
+      const left = Math.ceil((endsAt - Date.now()) / 1000);
+      if (left <= 0) {
+        setRemaining(0);
+        setEndsAt(null);
+        try {
+          const ctx = new AudioContext();
+          const osc = ctx.createOscillator();
+          const gain = ctx.createGain();
+          osc.connect(gain); gain.connect(ctx.destination);
+          osc.frequency.value = 880; gain.gain.value = 0.4;
+          osc.start(); osc.stop(ctx.currentTime + 0.7);
+        } catch { /* sem áudio: vibração tenta */ }
+        navigator.vibrate?.([300, 100, 300, 100, 500]);
+        void wakeRef.current?.release().catch(() => undefined);
+        wakeRef.current = null;
+      } else {
+        setRemaining(left);
+      }
+    };
+    tick();
+    const id = window.setInterval(tick, 250);
+    return () => window.clearInterval(id);
+  }, [endsAt]);
+
+  const mmss = remaining === null ? "--:--"
+    : `${Math.floor(remaining / 60)}:${String(remaining % 60).padStart(2, "0")}`;
+  return (
+    <section className="card timer" aria-label="Cronômetro de descanso">
+      <div className="row-between">
+        <strong>Descanso</strong>
+        <span className="timer-clock" role="timer">{mmss}</span>
+        {endsAt !== null
+          ? <button type="button" className="ghost" onClick={stop}>Parar</button>
+          : <span className="hint">início manual</span>}
+      </div>
+      <div className="chips">
+        {shortcuts.map((s) => (
+          <button key={s.label} type="button" className="chip" onClick={() => start(s.seconds)}>
+            {s.label}
+          </button>
+        ))}
+        {[60, 90, 120].map((s) => (
+          <button key={s} type="button" className="chip" onClick={() => start(s)}>{s}s</button>
+        ))}
+        <span className="row timer-custom">
+          <input type="number" min={1} placeholder="segundos" aria-label="Tempo ajustável em segundos"
+            value={custom} onChange={(e) => setCustom(e.target.value)} />
+          <button type="button" className="chip"
+            onClick={() => start(numOrNull(custom) ?? 0)}>Iniciar tempo</button>
+        </span>
+      </div>
+    </section>
+  );
+}
+
+// ---------------- Tela de treino ----------------
+
+export default function Training() {
+  const [data, setData] = useState<Snapshot>(() => loadCache<Snapshot>() ?? EMPTY);
+  const [loading, setLoading] = useState(true);
+  const [offline, setOffline] = useState(false);
+  const [pending, setPending] = useState(0);
+  const [message, setMessage] = useState<string | null>(null);
+  const [execId, setExecId] = useState<string | null>(null);
+  const [weekNumber, setWeekNumber] = useState<number | null>(null);
+  const [execDayId, setExecDayId] = useState<string | null>(null);
+  const [editing, setEditing] = useState<string[] | null>(null); // plan_item ids (grupo)
+  const [startPlanId, setStartPlanId] = useState<string | null>(null);
+  const [startDate, setStartDate] = useState(todayIso());
+  const [swapWith, setSwapWith] = useState<string | null>(null);
+  const [closeMode, setCloseMode] = useState<DayStatus | null>(null);
+  const [closeComment, setCloseComment] = useState("");
+  const [timerShortcuts, setTimerShortcuts] = useState<{ label: string; seconds: number }[]>([]);
+
+  useEffect(() => onQueueChange(setPending), []);
+
+  const reload = useCallback(async () => {
+    if (!supabase) return;
+    try {
+      await flushQueue();
+      const { data: session } = await supabase.auth.getSession();
+      const ownerId = session.session?.user.id ?? "";
+      await Promise.race([
+        supabase.rpc("import_seed_plans"),
+        new Promise((r) => setTimeout(r, 8000)),
+      ]);
+      const [plans, weeks, planDays, items, itemTechs, planOwn, exercises,
+        techniques, executions, execDays, records, execOwn] = await Promise.all([
+        fetchAll<Plan>("plans"), fetchAll<Week>("plan_weeks"),
+        fetchAll<PlanDay>("plan_days"), fetchAll<Item>("plan_items"),
+        fetchAll<ItemTech>("plan_item_techniques"), fetchAll<PlanOwn>("plan_day_own_items"),
+        fetchAll<Exercise>("exercises"), fetchAll<Technique>("techniques"),
+        fetchAll<Execution>("executions"), fetchAll<ExecDay>("execution_days"),
+        fetchAll<RecordRow>("execution_records"), fetchAll<ExecOwn>("execution_own_items"),
+      ]);
+      const snap: Snapshot = {
+        ownerId, plans, weeks, planDays, items, itemTechs, planOwn, exercises,
+        techniques, executions, execDays, records, execOwn,
+      };
+      setData(snap);
+      saveCache(snap);
+      setOffline(false);
+    } catch {
+      setOffline(true);
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => { void reload(); }, [reload]);
+
+  const mutate = useCallback((next: Snapshot, ops: [string, "upsert" | "delete", Record<string, unknown>][]) => {
+    setData(next);
+    saveCache(next);
+    for (const [table, kind, row] of ops) queueMutation(table, kind, row);
+  }, []);
+
+  const exerciseById = useMemo(() => new Map(data.exercises.map((e) => [e.id, e])), [data.exercises]);
+  const techniqueById = useMemo(() => new Map(data.techniques.map((t) => [t.id, t])), [data.techniques]);
+  const planById = useMemo(() => new Map(data.plans.map((p) => [p.id, p])), [data.plans]);
+
+  const active = data.executions.find((e) => e.status === "active") ?? null;
+  const execution = data.executions.find((e) => e.id === execId) ?? active;
+  const execDays = useMemo(
+    () => data.execDays.filter((d) => d.execution_id === execution?.id)
+      .sort((a, b) => a.week_number - b.week_number || a.planned_date.localeCompare(b.planned_date)),
+    [data.execDays, execution],
+  );
+  const coreDays = execDays.map((d) => ({
+    id: d.id, weekNumber: d.week_number, dayKey: d.day_key,
+    plannedDate: d.planned_date, status: d.status,
+  }));
+  const currentOpenWeek = openWeek(coreDays);
+  const shownWeek = weekNumber ?? currentOpenWeek
+    ?? Math.max(1, ...execDays.map((d) => d.week_number), 1);
+  const weekDays = execDays.filter((d) => d.week_number === shownWeek);
+  const execDay = weekDays.find((d) => d.id === execDayId)
+    ?? weekDays.find((d) => d.status === "pending") ?? weekDays[0] ?? null;
+  const weekUnlocked = isWeekUnlocked(coreDays, shownWeek);
+  const planDay = data.planDays.find((d) => d.id === execDay?.plan_day_id) ?? null;
+  const dayItems = useMemo(
+    () => data.items.filter((i) => i.day_id === planDay?.id).sort((a, b) => a.position - b.position),
+    [data.items, planDay],
+  );
+  const dayRecords = data.records.filter((r) => r.execution_day_id === execDay?.id);
+  const recordOf = (itemId: string) => dayRecords.find((r) => r.plan_item_id === itemId) ?? null;
+  const dayOwn = data.execOwn.filter((o) => o.execution_day_id === execDay?.id)
+    .sort((a, b) => a.position - b.position);
+
+  const techsOf = useCallback((itemId: string): PrescribedTechnique[] =>
+    data.itemTechs.filter((t) => t.item_id === itemId).sort((a, b) => a.position - b.position)
+      .map((t) => ({
+        techniqueId: t.technique_id,
+        name: techniqueById.get(t.technique_id)?.name ?? "Técnica",
+        kind: techniqueById.get(t.technique_id)?.kind ?? "",
+        scope: t.scope, setIndex: t.set_index, params: t.params ?? {},
+      })), [data.itemTechs, techniqueById]);
+
+  // ---- ações de execução ----
+
+  const startExecution = (plan: Plan) => {
+    const now = new Date().toISOString();
+    const executionRow: Execution = {
+      id: crypto.randomUUID(), owner_id: data.ownerId, plan_id: plan.id,
+      status: "active", started_on: startDate, updated_at: now,
+    };
+    const planWeeks = data.weeks.filter((w) => w.plan_id === plan.id);
+    const newDays: ExecDay[] = [];
+    const newOwn: ExecOwn[] = [];
+    for (const week of planWeeks) {
+      for (const pd of data.planDays.filter((d) => d.week_id === week.id)) {
+        const dayRow: ExecDay = {
+          id: crypto.randomUUID(), owner_id: data.ownerId,
+          execution_id: executionRow.id, plan_day_id: pd.id,
+          week_number: week.week_number, day_key: pd.day_key,
+          planned_date: plannedDate(startDate, week.week_number, pd.day_key),
+          status: "pending", comment: "", closed_at: null,
+        };
+        newDays.push(dayRow);
+        for (const own of data.planOwn.filter((o) => o.day_id === pd.id)) {
+          newOwn.push({
+            id: crypto.randomUUID(), owner_id: data.ownerId,
+            execution_day_id: dayRow.id, plan_own_item_id: own.id,
+            kind: own.kind, name: own.name, minutes: own.minutes,
+            done: false, position: own.position,
+          });
+        }
+      }
+    }
+    const paused = data.executions.map((e) =>
+      e.status === "active" ? { ...e, status: "paused" as ExecutionStatus, updated_at: now } : e);
+    const ops: [string, "upsert" | "delete", Record<string, unknown>][] = [
+      ...paused.filter((e) => e.status === "paused" && data.executions.find((x) => x.id === e.id)?.status === "active")
+        .map((e) => ["executions", "upsert", { ...e }] as [string, "upsert", Record<string, unknown>]),
+      ["executions", "upsert", { ...executionRow }],
+      ...newDays.map((d) => ["execution_days", "upsert", { ...d }] as [string, "upsert", Record<string, unknown>]),
+      ...newOwn.map((o) => ["execution_own_items", "upsert", { ...o }] as [string, "upsert", Record<string, unknown>]),
+    ];
+    mutate({
+      ...data, executions: [...paused, executionRow],
+      execDays: [...data.execDays, ...newDays], execOwn: [...data.execOwn, ...newOwn],
+    }, ops);
+    setExecId(executionRow.id); setWeekNumber(1); setExecDayId(null);
+    setStartPlanId(null);
+    setMessage(`Execução de ${plan.name} iniciada. Bom treino!`);
+  };
+
+  const setExecutionStatus = (exec: Execution, status: ExecutionStatus) => {
+    const now = new Date().toISOString();
+    const executions = data.executions.map((e) => {
+      if (e.id === exec.id) return { ...e, status, updated_at: now };
+      if (status === "active" && e.status === "active") {
+        return { ...e, status: "paused" as ExecutionStatus, updated_at: now };
+      }
+      return e;
+    });
+    const changed = executions.filter((e) =>
+      data.executions.find((x) => x.id === e.id)?.status !== e.status);
+    mutate({ ...data, executions },
+      changed.map((e) => ["executions", "upsert", { ...e }]));
+    setExecId(exec.id);
+  };
+
+  const updateDays = (nextDays: ExecDay[], note: string) => {
+    const changed = nextDays.filter((d) => {
+      const before = data.execDays.find((x) => x.id === d.id);
+      return before && JSON.stringify(before) !== JSON.stringify(d);
+    });
+    const byId = new Map(nextDays.map((d) => [d.id, d]));
+    mutate(
+      { ...data, execDays: data.execDays.map((d) => byId.get(d.id) ?? d) },
+      changed.map((d) => ["execution_days", "upsert", { ...d }]),
+    );
+    setMessage(note);
+  };
+
+  const afterDayChange = (nextDays: ExecDay[]) => {
+    // Último dia encerrado conclui; reabrir reativa.
+    if (!execution) return;
+    const finished = isExecutionFinished(nextDays.map((d) => ({
+      id: d.id, weekNumber: d.week_number, dayKey: d.day_key,
+      plannedDate: d.planned_date, status: d.status,
+    })));
+    if (finished && execution.status !== "completed") {
+      setExecutionStatus(execution, "completed");
+      setMessage("Planilha concluída. Parabéns! 🎉");
+    } else if (!finished && execution.status === "completed") {
+      if (active && active.id !== execution.id) {
+        setMessage("Dia reaberto. Para reativar esta planilha, pause a ativa antes.");
+      } else {
+        setExecutionStatus(execution, "active");
+      }
+    }
+  };
+
+  const closeDay = (status: DayStatus) => {
+    if (!execDay) return;
+    const next = execDays.map((d) => d.id === execDay.id
+      ? { ...d, status, comment: closeComment, closed_at: new Date().toISOString() } : d);
+    updateDays(next, `Dia ${STATUS_LABEL[status]}.`);
+    setCloseMode(null); setCloseComment("");
+    afterDayChange(next);
+  };
+
+  const reopenDay = (day: ExecDay) => {
+    const next = execDays.map((d) => d.id === day.id
+      ? { ...d, status: "pending" as DayStatus, closed_at: null } : d);
+    updateDays(next, "Dia reaberto para edição.");
+    afterDayChange(next);
+  };
+
+  // ---- progresso do dia ----
+  const doneCount = dayItems.filter((i) => recordOf(i.id)).length;
+  const daySets = dayRecords.reduce((acc, r) => acc + countedSets(r.sets), 0);
+  const dayVolume = dayRecords.reduce((acc, r) => acc + setsVolume(r.sets), 0);
+  const currentItemId = dayItems.find((i) => !recordOf(i.id))?.id ?? null;
+
+  const shortcutsFor = (items: Item[]): { label: string; seconds: number }[] => {
+    const out: { label: string; seconds: number }[] = [];
+    for (const item of items) {
+      const name = exerciseById.get(item.exercise_id)?.name ?? "exercício";
+      if (item.group_rest_sec) {
+        out.push({ label: `entre exercícios ${item.group_rest_sec}s`, seconds: item.group_rest_sec });
+      }
+      const rest = item.rest_max ?? item.rest_min;
+      if (rest) out.push({ label: `${name}: ${rest}s`, seconds: rest });
+      for (const tech of techsOf(item.id)) {
+        const pause = tech.params.pauseSec;
+        if (typeof pause === "number" && pause > 0) {
+          out.push({ label: `${tech.name}: ${pause}s`, seconds: pause });
+        }
+      }
+    }
+    return [...new Map(out.map((s) => [s.label, s])).values()].slice(0, 4);
+  };
+
+  if (loading && data.plans.length === 0) return <p>Carregando treino…</p>;
+
+  const availablePlans = data.plans.filter((p) => p.availability === "available");
+  const otherExecutions = data.executions.filter((e) => e.id !== execution?.id);
+
+  return (
+    <div className="plans">
+      {(offline || pending > 0) && (
+        <p className="hint" role="status">
+          {offline ? "Sem rede: mostrando o cache do aparelho. " : ""}
+          {pending > 0 ? `${pending} alteração(ões) aguardando sincronização.` : ""}
+        </p>
+      )}
+      {message && <p className="hint" role="status">{message}</p>}
+
+      {!execution && (
+        <>
+          <h2>Começar um treino</h2>
+          <p className="hint">Escolha uma planilha para iniciar a execução. Só uma fica ativa por vez.</p>
+          <ul className="items">
+            {availablePlans.map((plan) => (
+              <li key={plan.id} className="card">
+                <span className="item-name">{plan.name}</span>
+                <button type="button" className="ghost" onClick={() => setStartPlanId(plan.id)}>
+                  Iniciar
+                </button>
+              </li>
+            ))}
+          </ul>
+        </>
+      )}
+
+      {execution && (
+        <>
+          <div className="row-between">
+            <h2>{planById.get(execution.plan_id)?.name ?? "Treino"}</h2>
+            <ContextMenu label="Ações da execução" actions={[
+              ...(execution.status === "active"
+                ? [{ label: "Pausar execução", onClick: () => setExecutionStatus(execution, "paused") }]
+                : execution.status === "paused"
+                  ? [{ label: "Retomar execução", onClick: () => setExecutionStatus(execution, "active") }]
+                  : []),
+              { label: "Iniciar outra planilha", onClick: () => setExecId(null) },
+              ...otherExecutions.map((e) => ({
+                label: `Abrir: ${planById.get(e.plan_id)?.name ?? "planilha"} (${e.status === "active" ? "ativa" : e.status === "paused" ? "pausada" : "concluída"})`,
+                onClick: () => { setExecId(e.id); setWeekNumber(null); setExecDayId(null); },
+              })),
+            ]} />
+          </div>
+          <p className="hint">
+            {execution.status === "active" ? "Execução ativa" : execution.status === "paused" ? "Execução pausada" : "Execução concluída"}
+            {" · início em "}{fmtDate(execution.started_on)}
+            {currentOpenWeek ? ` · semana aberta: ${currentOpenWeek}` : " · todas as semanas fechadas"}
+          </p>
+
+          <div className="row-between">
+            <label className="filter-label grow">Semana
+              <select aria-label="Semana" value={shownWeek}
+                onChange={(e) => { setWeekNumber(Number(e.target.value)); setExecDayId(null); }}>
+                {[...new Set(execDays.map((d) => d.week_number))].sort((a, b) => a - b).map((n) => (
+                  <option key={n} value={n}>
+                    Semana {n}{isWeekClosed(coreDays, n) ? " ✓ fechada" : n === currentOpenWeek ? " · aberta" : " · bloqueada"}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <ContextMenu label="Ações da semana" actions={[
+              {
+                label: "Pular semana (pendentes)",
+                onClick: () => {
+                  const next = skipWeek(coreDays, shownWeek).map((cd) => {
+                    const orig = execDays.find((d) => d.id === cd.id)!;
+                    return cd.status !== orig.status
+                      ? { ...orig, status: cd.status, closed_at: new Date().toISOString() } : orig;
+                  });
+                  updateDays(next, `Semana ${shownWeek} pulada nos treinos pendentes.`);
+                  afterDayChange(next);
+                },
+              },
+              {
+                label: "Empurrar semana (+7 dias)",
+                onClick: () => {
+                  const next = pushWeek(coreDays, shownWeek).map((cd) => {
+                    const orig = execDays.find((d) => d.id === cd.id)!;
+                    return { ...orig, planned_date: cd.plannedDate };
+                  });
+                  updateDays(next, `Semana ${shownWeek} empurrada em 7 dias.`);
+                },
+              },
+            ]} />
+          </div>
+
+          <div className="day-tabs" role="tablist" aria-label="Dias da semana">
+            {weekDays.map((d) => (
+              <button key={d.id} type="button" role="tab"
+                aria-selected={execDay?.id === d.id}
+                className={execDay?.id === d.id ? "day-tab active" : "day-tab"}
+                onClick={() => { setExecDayId(d.id); setEditing(null); }}>
+                {DAY_SHORT[d.day_key]}{d.status === "completed" ? " ✓" : d.status === "skipped" ? " ⏭" : d.status === "incomplete" ? " ◐" : ""}
+              </button>
+            ))}
+          </div>
+
+          {execDay && (
+            <section className="card">
+              <div className="row-between">
+                <h3>{DAY_LABELS[execDay.day_key]}{planDay?.focus ? ` · ${planDay.focus}` : ""}</h3>
+                <ContextMenu label="Ações do dia" actions={[
+                  ...(execDay.status === "pending" && weekUnlocked ? [
+                    { label: "Trocar com outro dia…", onClick: () => setSwapWith("") },
+                    { label: "Encerrar concluído", onClick: () => { setCloseMode("completed"); setCloseComment(execDay.comment); } },
+                    { label: "Encerrar incompleto", onClick: () => { setCloseMode("incomplete"); setCloseComment(execDay.comment); } },
+                    { label: "Pular dia", onClick: () => { setCloseMode("skipped"); setCloseComment(execDay.comment); } },
+                  ] : []),
+                  ...(execDay.status !== "pending"
+                    ? [{ label: "Reabrir dia", onClick: () => reopenDay(execDay) }] : []),
+                ]} />
+              </div>
+              <p className="hint">
+                Planejado para {fmtDate(execDay.planned_date)} · {STATUS_LABEL[execDay.status]}
+                {execDay.comment ? ` · “${execDay.comment}”` : ""}
+                {!weekUnlocked && execDay.status === "pending"
+                  ? " · semana bloqueada: feche a atual para registrar" : ""}
+              </p>
+              <div className="progress" aria-label="Progresso do dia">
+                <div className="progress-bar"
+                  style={{ width: `${dayItems.length ? (doneCount / dayItems.length) * 100 : 0}%` }} />
+              </div>
+              <p className="hint">
+                {doneCount}/{dayItems.length} exercícios · {daySets} séries · volume {dayVolume.toLocaleString("pt-BR")} kg
+              </p>
+
+              {swapWith !== null && (
+                <div className="form" role="dialog" aria-label="Trocar dias">
+                  <p>Trocar <strong>{DAY_LABELS[execDay.day_key]} ({fmtDate(execDay.planned_date)})</strong> com:</p>
+                  <select aria-label="Dia para trocar" value={swapWith}
+                    onChange={(e) => setSwapWith(e.target.value)}>
+                    <option value="">Escolha o outro dia…</option>
+                    {weekDays.filter((d) => d.id !== execDay.id).map((d) => (
+                      <option key={d.id} value={d.id}>
+                        {DAY_LABELS[d.day_key]} ({fmtDate(d.planned_date)})
+                      </option>
+                    ))}
+                  </select>
+                  {swapWith && (() => {
+                    const other = weekDays.find((d) => d.id === swapWith)!;
+                    return (
+                      <p className="hint">
+                        Confirmar troca: {DAY_LABELS[execDay.day_key]} vai para {fmtDate(other.planned_date)} e{" "}
+                        {DAY_LABELS[other.day_key]} vai para {fmtDate(execDay.planned_date)}.
+                      </p>
+                    );
+                  })()}
+                  <div className="row">
+                    <button type="button" disabled={!swapWith} onClick={() => {
+                      const next = swapDays(coreDays, execDay.id, swapWith).map((cd) => {
+                        const orig = execDays.find((d) => d.id === cd.id)!;
+                        return { ...orig, planned_date: cd.plannedDate };
+                      });
+                      updateDays(next, "Dias trocados.");
+                      setSwapWith(null);
+                    }}>Confirmar troca</button>
+                    <button type="button" className="ghost" onClick={() => setSwapWith(null)}>Cancelar</button>
+                  </div>
+                </div>
+              )}
+
+              {closeMode && (
+                <div className="form" role="dialog" aria-label="Encerrar dia">
+                  <label>Comentário (opcional)
+                    <input value={closeComment} onChange={(e) => setCloseComment(e.target.value)}
+                      placeholder="Ex.: academia fechada" />
+                  </label>
+                  <div className="row">
+                    <button type="button" onClick={() => closeDay(closeMode)}>
+                      Encerrar {STATUS_LABEL[closeMode]}
+                    </button>
+                    <button type="button" className="ghost" onClick={() => setCloseMode(null)}>Cancelar</button>
+                  </div>
+                </div>
+              )}
+
+              <ol className="plan-items">
+                {dayItems.map((item, index) => {
+                  const exercise = exerciseById.get(item.exercise_id);
+                  const record = recordOf(item.id);
+                  const techs = techsOf(item.id);
+                  const groupItems = item.group_key
+                    ? dayItems.filter((i) => i.group_key === item.group_key) : [item];
+                  const isGroupStart = !item.group_key || groupItems[0].id === item.id;
+                  const pr = personalRecord(
+                    data.records.map((r) => ({
+                      exerciseId: r.exercise_id,
+                      techniqueIds: r.techniques.map((t) => t.id),
+                      recordedOn: r.recorded_on, sets: r.sets,
+                    })),
+                    item.exercise_id, techs.map((t) => t.techniqueId),
+                  );
+                  return (
+                    <li key={item.id} className={item.group_key ? "plan-item grouped" : "plan-item"}>
+                      {item.group_key && isGroupStart && (
+                        <p className="group-label">
+                          {item.group_kind === "tri-set" ? "Tri-set" : "Bi-set"}
+                          {item.group_rest_sec ? ` · descanso do conjunto ${item.group_rest_sec}s` : ""}
+                        </p>
+                      )}
+                      <div className="row-between item-head">
+                        <span className="item-name">
+                          {index + 1}. {item.display_name || exercise?.name}
+                          {item.id === currentItemId && execDay.status === "pending" ? " · atual" : ""}
+                          {record?.status === "done" ? " ✓" : record?.status === "skipped" ? " ⏭ pulado" : ""}
+                        </span>
+                        <ContextMenu label={`Ações de ${item.display_name || exercise?.name}`} actions={[
+                          ...(weekUnlocked && execDay.status === "pending" ? [{
+                            label: record ? "Editar registro" : "Registrar",
+                            onClick: () => {
+                              setEditing(groupItems.map((i) => i.id));
+                              setTimerShortcuts(shortcutsFor(groupItems));
+                            },
+                          }] : []),
+                          ...(weekUnlocked && execDay.status === "pending" && !record ? [{
+                            label: "Pular exercício",
+                            onClick: () => saveRecord(item, {
+                              status: "skipped", techniques: [], sets: [], comment: "",
+                            }),
+                          }] : []),
+                          ...(record ? [{
+                            label: "Apagar registro", danger: true,
+                            onClick: () => {
+                              if (window.confirm("Apagar o registro deste exercício?")) {
+                                mutate(
+                                  { ...data, records: data.records.filter((r) => r.id !== record.id) },
+                                  [["execution_records", "delete", { id: record.id }]],
+                                );
+                                setMessage("Registro apagado.");
+                              }
+                            },
+                          }] : []),
+                        ]} />
+                      </div>
+                      <span className="hint">
+                        {prescriptionLabel({
+                          sets: item.sets, repsLabel: item.reps_label,
+                          restMin: item.rest_min, restMax: item.rest_max,
+                        })}
+                        {item.variation ? ` · ${item.variation}` : ""}
+                        {pr !== null ? ` · máxima ${pr} kg` : ""}
+                      </span>
+                      {techs.map((t) => (
+                        <span key={t.techniqueId} className="hint">
+                          ⚠️ {t.name} — {SCOPE_LABELS[t.scope]}
+                        </span>
+                      ))}
+                      {record?.status === "done" && (
+                        <span className="hint">
+                          {record.sets.map((s) =>
+                            `${s.kind === "warmup" ? "aq. " : s.kind === "other_side" ? "outro lado " : s.kind === "extra" ? "extra " : ""}${s.reps ?? "-"}${s.loadKg !== null ? `×${s.loadKg}kg` : ""}${s.drops.map((d) => ` → ${d.reps ?? "-"}×${d.loadKg ?? "-"}kg${d.pauseSec ? ` (pausa ${d.pauseSec}s)` : ""}`).join("")}`,
+                          ).join(" · ")}
+                          {record.comment ? ` · “${record.comment}”` : ""}
+                        </span>
+                      )}
+                      {editing?.includes(item.id) && isGroupStart && (
+                        <RecordEditor
+                          items={groupItems}
+                          exerciseById={exerciseById}
+                          techniqueById={techniqueById}
+                          allTechniques={data.techniques}
+                          techsOf={techsOf}
+                          recordOf={recordOf}
+                          allRecords={data.records}
+                          onCancel={() => setEditing(null)}
+                          onSave={(itemId, payload) => {
+                            const target = dayItems.find((i) => i.id === itemId)!;
+                            saveRecord(target, payload);
+                          }}
+                          onDone={() => { setEditing(null); setMessage("Registro salvo."); }}
+                        />
+                      )}
+                    </li>
+                  );
+                })}
+              </ol>
+
+              {dayOwn.length > 0 && (
+                <ul className="items">
+                  {dayOwn.map((own) => (
+                    <li key={own.id} className="own-item row-between">
+                      <span>{own.kind === "aerobico" ? "🏃" : "🧘"} {own.name}
+                        {own.minutes ? ` · ${own.minutes} min` : ""}{own.done ? " ✓ feito" : ""}</span>
+                      <button type="button" className="ghost" disabled={!weekUnlocked}
+                        onClick={() => {
+                          const next = { ...own, done: !own.done };
+                          mutate(
+                            { ...data, execOwn: data.execOwn.map((o) => o.id === own.id ? next : o) },
+                            [["execution_own_items", "upsert", { ...next }]],
+                          );
+                        }}>
+                        {own.done ? "Desmarcar" : "Marcar feito"}
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              )}
+              <AddOwnItem disabled={!weekUnlocked || execDay.status !== "pending"}
+                onAdd={(kind, name, minutes) => {
+                  const row: ExecOwn = {
+                    id: crypto.randomUUID(), owner_id: data.ownerId,
+                    execution_day_id: execDay.id, plan_own_item_id: null,
+                    kind, name, minutes, done: false, position: dayOwn.length,
+                  };
+                  mutate({ ...data, execOwn: [...data.execOwn, row] },
+                    [["execution_own_items", "upsert", { ...row }]]);
+                }} />
+            </section>
+          )}
+          <RestTimer shortcuts={timerShortcuts} />
+        </>
+      )}
+
+      {startPlanId && (
+        <div className="card form" role="dialog" aria-label="Iniciar execução">
+          <h3>Iniciar {planById.get(startPlanId)?.name}</h3>
+          {active && <p className="hint">A execução ativa atual será pausada.</p>}
+          <label>Data de início
+            <input type="date" value={startDate} onChange={(e) => setStartDate(e.target.value)} />
+          </label>
+          <div className="row">
+            <button type="button" onClick={() => startExecution(planById.get(startPlanId)!)}>
+              Iniciar execução
+            </button>
+            <button type="button" className="ghost" onClick={() => setStartPlanId(null)}>Cancelar</button>
+          </div>
+        </div>
+      )}
+      {!execution && <RestTimer shortcuts={[]} />}
+    </div>
+  );
+
+  function saveRecord(item: Item, payload: {
+    status: "done" | "skipped"; techniques: DoneTechnique[];
+    sets: RecordedSet[]; comment: string;
+  }) {
+    if (!execDay) return;
+    const existing = recordOf(item.id);
+    const row: RecordRow = {
+      id: existing?.id ?? crypto.randomUUID(),
+      owner_id: data.ownerId, execution_day_id: execDay.id,
+      plan_item_id: item.id, exercise_id: item.exercise_id,
+      status: payload.status, techniques: payload.techniques,
+      sets: payload.sets, comment: payload.comment,
+      recorded_on: todayIso(), updated_at: new Date().toISOString(),
+    };
+    mutate(
+      {
+        ...data,
+        records: existing
+          ? data.records.map((r) => r.id === row.id ? row : r)
+          : [...data.records, row],
+      },
+      [["execution_records", "upsert", { ...row }]],
+    );
+  }
+}
+
+function AddOwnItem({ disabled, onAdd }: {
+  disabled: boolean;
+  onAdd: (kind: string, name: string, minutes: number | null) => void;
+}) {
+  const [name, setName] = useState("");
+  const [kind, setKind] = useState("aerobico");
+  const [minutes, setMinutes] = useState("");
+  if (disabled) return null;
+  return (
+    <Collapsible title="Adicionar aeróbico/alongamento">
+      <div className="form">
+        <label>Tipo
+          <select value={kind} onChange={(e) => setKind(e.target.value)}>
+            <option value="aerobico">Aeróbico</option>
+            <option value="alongamento">Alongamento</option>
+          </select>
+        </label>
+        <label>Nome<input value={name} onChange={(e) => setName(e.target.value)}
+          placeholder="Ex.: Bike" /></label>
+        <label>Minutos<input type="number" min={0} value={minutes}
+          onChange={(e) => setMinutes(e.target.value)} /></label>
+        <button type="button" disabled={!name.trim()} onClick={() => {
+          onAdd(kind, name.trim(), numOrNull(minutes)); setName(""); setMinutes("");
+        }}>Adicionar</button>
+      </div>
+    </Collapsible>
+  );
+}
+
+// ---------------- Editor de registro (exercício ou grupo) ----------------
+
+interface EditorPayload {
+  status: "done" | "skipped"; techniques: DoneTechnique[];
+  sets: RecordedSet[]; comment: string;
+}
+
+function RecordEditor({ items, exerciseById, techniqueById, allTechniques, techsOf,
+  recordOf, allRecords, onCancel, onSave, onDone }: {
+  items: Item[];
+  exerciseById: Map<number, Exercise>;
+  techniqueById: Map<number, Technique>;
+  allTechniques: Technique[];
+  techsOf: (itemId: string) => PrescribedTechnique[];
+  recordOf: (itemId: string) => RecordRow | null;
+  allRecords: RecordRow[];
+  onCancel: () => void;
+  onSave: (itemId: string, payload: EditorPayload) => void;
+  onDone: () => void;
+}) {
+  return (
+    <div className="editor form">
+      {items.map((item) => (
+        <ItemEditor key={item.id} item={item}
+          exercise={exerciseById.get(item.exercise_id)}
+          prescribed={techsOf(item.id)}
+          existing={recordOf(item.id)}
+          allTechniques={allTechniques}
+          techniqueById={techniqueById}
+          allRecords={allRecords}
+          onSave={(payload) => onSave(item.id, payload)} />
+      ))}
+      <div className="row">
+        <button type="button" onClick={onDone}>Concluir registro</button>
+        <button type="button" className="ghost" onClick={onCancel}>Fechar</button>
+      </div>
+      <p className="hint">Cada parte salva ao tocar em “Salvar” dela; série em branco sai ao completar.</p>
+    </div>
+  );
+}
+
+function ItemEditor({ item, exercise, prescribed, existing, allTechniques,
+  techniqueById, allRecords, onSave }: {
+  item: Item;
+  exercise: Exercise | undefined;
+  prescribed: PrescribedTechnique[];
+  existing: RecordRow | null;
+  allTechniques: Technique[];
+  techniqueById: Map<number, Technique>;
+  allRecords: RecordRow[];
+  onSave: (payload: EditorPayload) => void;
+}) {
+  const structural = prescribed.find((t) => t.kind === "estrutura");
+  const [techniqueIds, setTechniqueIds] = useState<number[]>(
+    existing ? existing.techniques.map((t) => t.id) : prescribed.map((t) => t.techniqueId),
+  );
+  const [sets, setSets] = useState<RecordedSet[]>(() => {
+    if (existing && existing.sets.length > 0) return existing.sets;
+    const drops = typeof structural?.params.drops === "number" ? structural.params.drops : 0;
+    const pause = typeof structural?.params.pauseSec === "number" ? structural.params.pauseSec : 0;
+    return initialSets({
+      prescribedSets: item.sets, drops, pauseSec: pause,
+      scope: structural?.scope ?? null, setIndex: structural?.setIndex ?? null,
+    });
+  });
+  const [comment, setComment] = useState(existing?.comment ?? "");
+  const [video, setVideo] = useState<string | null>(null);
+  const [techQuery, setTechQuery] = useState("");
+  const bodyweight = exercise?.modality === "peso corporal";
+
+  const last = lastRecordFor(
+    allRecords.filter((r) => r.id !== existing?.id).map((r) => ({
+      exerciseId: r.exercise_id, techniqueIds: r.techniques.map((t) => t.id),
+      recordedOn: r.recorded_on, sets: r.sets,
+    })),
+    item.exercise_id, techniqueIds,
+  );
+  const pr = personalRecord(
+    allRecords.map((r) => ({
+      exerciseId: r.exercise_id, techniqueIds: r.techniques.map((t) => t.id),
+      recordedOn: r.recorded_on, sets: r.sets,
+    })),
+    item.exercise_id, techniqueIds,
+  );
+
+  const patchSet = (index: number, patch: Partial<RecordedSet>) =>
+    setSets(sets.map((s, i) => (i === index ? { ...s, ...patch } : s)));
+  const patchDrop = (index: number, dropIndex: number, patch: Partial<RecordedSet["drops"][number]>) =>
+    setSets(sets.map((s, i) => i === index
+      ? { ...s, drops: s.drops.map((d, j) => (j === dropIndex ? { ...d, ...patch } : d)) } : s));
+
+  const toggleTechnique = (id: number) =>
+    setTechniqueIds(techniqueIds.includes(id)
+      ? techniqueIds.filter((x) => x !== id) : [...techniqueIds, id]);
+
+  const errors = validateTechniques(techniqueIds.map((id) => ({
+    techniqueId: id, name: techniqueById.get(id)?.name ?? "",
+    kind: techniqueById.get(id)?.kind ?? "", scope: "exercise" as TechniqueScope,
+    setIndex: null, params: {},
+  })));
+
+  const save = () => {
+    onSave({
+      status: "done",
+      techniques: techniqueIds.map((id) => {
+        const tech = techniqueById.get(id)!;
+        const fromPrescription = prescribed.find((t) => t.techniqueId === id);
+        return { id, name: tech.name, kind: tech.kind, params: fromPrescription?.params ?? tech.params ?? {} };
+      }),
+      sets: cleanSets(sets),
+      comment,
+    });
+  };
+
+  const embed = youtubeEmbedUrl(video);
+  return (
+    <section className="card">
+      <h4>{item.display_name || exercise?.name}</h4>
+      <p className="hint">
+        {exercise?.muscle_group}{bodyweight ? " · peso corporal (métrica por repetições)" : ""}
+        {pr !== null ? ` · máxima nesta combinação: ${pr} kg` : ""}
+        {item.note ? ` · ${item.note}` : ""}
+      </p>
+      {prescribed.map((t) => (
+        <p key={t.techniqueId} className="hint">
+          ⚠️ {t.name} — {SCOPE_LABELS[t.scope]}
+          {techniqueById.get(t.techniqueId)?.description
+            ? `: ${techniqueById.get(t.techniqueId)!.description}` : ""}
+        </p>
+      ))}
+      <div className="chips">
+        {exercise?.video_url && (
+          <button type="button" className="chip" onClick={() => setVideo(exercise.video_url)}>
+            Vídeo do exercício
+          </button>
+        )}
+        {prescribed.filter((t) => techniqueById.get(t.techniqueId)?.video_url).map((t) => (
+          <button key={t.techniqueId} type="button" className="chip"
+            onClick={() => setVideo(techniqueById.get(t.techniqueId)!.video_url)}>
+            Vídeo: {t.name}
+          </button>
+        ))}
+      </div>
+      {embed && (
+        <div className="video"><iframe src={embed} title="Vídeo" allowFullScreen /></div>
+      )}
+      {last && (
+        <p className="hint">
+          Última vez ({fmtDate(last.recordedOn)}):{" "}
+          {last.sets.map((s) => `${s.reps ?? "-"}${s.loadKg !== null ? `×${s.loadKg}kg` : ""}`).join(" · ")}
+          {" "}
+          <button type="button" className="chip"
+            onClick={() => setSets(last.sets.map((s) => ({ ...s, drops: s.drops.map((d) => ({ ...d })) })))}>
+            Usar como sugestão
+          </button>
+        </p>
+      )}
+
+      {sets.map((set, index) => (
+        <div key={index} className="set-block">
+          <div className="row">
+            <strong>
+              {set.kind === "warmup" ? "Aquecimento" : set.kind === "extra" ? "Extra"
+                : set.kind === "other_side" ? "Outro lado" : `Série ${index + 1}`}
+            </strong>
+            <label>reps
+              <input type="number" min={0} inputMode="numeric"
+                aria-label={`Repetições da série ${index + 1}`}
+                value={set.reps ?? ""} onChange={(e) => patchSet(index, { reps: numOrNull(e.target.value) })} />
+            </label>
+            {!bodyweight && (
+              <label>carga (kg)
+                <input type="number" min={0} step="0.5" inputMode="decimal"
+                  aria-label={`Carga da série ${index + 1}`}
+                  value={set.loadKg ?? ""} onChange={(e) => patchSet(index, { loadKg: numOrNull(e.target.value) })} />
+              </label>
+            )}
+          </div>
+          {set.drops.map((drop, dropIndex) => (
+            <div key={dropIndex} className="row drop-row">
+              <span className="hint">
+                ↳ queda {dropIndex + 1}{drop.pauseSec > 0 ? ` (pausa ${drop.pauseSec}s)` : " (sem pausa)"}
+              </span>
+              <label>reps
+                <input type="number" min={0} inputMode="numeric"
+                  aria-label={`Repetições da queda ${dropIndex + 1} da série ${index + 1}`}
+                  value={drop.reps ?? ""}
+                  onChange={(e) => patchDrop(index, dropIndex, { reps: numOrNull(e.target.value) })} />
+              </label>
+              {!bodyweight && (
+                <label>carga (kg)
+                  <input type="number" min={0} step="0.5" inputMode="decimal"
+                    aria-label={`Carga da queda ${dropIndex + 1} da série ${index + 1}`}
+                    value={drop.loadKg ?? ""}
+                    onChange={(e) => patchDrop(index, dropIndex, { loadKg: numOrNull(e.target.value) })} />
+                </label>
+              )}
+              <button type="button" className="chip"
+                onClick={() => patchSet(index, { drops: set.drops.filter((_, j) => j !== dropIndex) })}>
+                Remover queda
+              </button>
+            </div>
+          ))}
+          <div className="chips">
+            {index > 0 && (
+              <button type="button" className="chip" onClick={() => {
+                const prev = sets[index - 1];
+                patchSet(index, {
+                  reps: prev.reps, loadKg: prev.loadKg,
+                  drops: prev.drops.map((d) => ({ ...d })),
+                });
+              }}>Copiar série anterior</button>
+            )}
+            <button type="button" className="chip" onClick={() =>
+              patchSet(index, { drops: [...set.drops, { reps: null, loadKg: null, pauseSec: set.drops[0]?.pauseSec ?? 0 }] })}>
+              + Queda
+            </button>
+            <button type="button" className="chip"
+              onClick={() => setSets(sets.filter((_, i) => i !== index))}>
+              Remover série
+            </button>
+          </div>
+          {(item.rest_min || item.rest_max) && index < sets.length - 1 && (
+            <p className="hint">descanso sugerido: {item.rest_min ?? item.rest_max}
+              {item.rest_max && item.rest_max !== item.rest_min ? `–${item.rest_max}` : ""}s</p>
+          )}
+        </div>
+      ))}
+      <div className="chips">
+        <button type="button" className="chip"
+          onClick={() => setSets([...sets, { kind: "normal", reps: null, loadKg: null, drops: [] }])}>
+          + Série
+        </button>
+        <button type="button" className="chip"
+          onClick={() => setSets([{ kind: "warmup", reps: null, loadKg: null, drops: [] }, ...sets])}>
+          + Aquecimento
+        </button>
+        <button type="button" className="chip" onClick={() => {
+          const lastSet = [...sets].reverse().find((s) => s.kind === "normal");
+          setSets([...sets, {
+            kind: "other_side", reps: lastSet?.reps ?? null,
+            loadKg: lastSet?.loadKg ?? null, drops: [],
+          }]);
+        }}>+ Outro lado</button>
+        <button type="button" className="chip"
+          onClick={() => setSets([...sets, { kind: "extra", reps: null, loadKg: null, drops: [] }])}>
+          + Extra
+        </button>
+      </div>
+
+      <Collapsible title={`Técnicas feitas (${techniqueIds.length})`}>
+        <input className="search" placeholder="Buscar técnica" aria-label="Buscar técnica"
+          value={techQuery} onChange={(e) => setTechQuery(e.target.value)} />
+        <div className="chips">
+          {allTechniques
+            .filter((t) => t.name.toLowerCase().includes(techQuery.toLowerCase()))
+            .slice(0, 30)
+            .map((t) => (
+              <button key={t.id} type="button"
+                className={techniqueIds.includes(t.id) ? "chip active" : "chip"}
+                aria-pressed={techniqueIds.includes(t.id)}
+                onClick={() => toggleTechnique(t.id)}>
+                {t.name}
+              </button>
+            ))}
+        </div>
+        {errors.map((e) => <p key={e} className="missing">{e}</p>)}
+      </Collapsible>
+      <label>Comentário
+        <input value={comment} onChange={(e) => setComment(e.target.value)} />
+      </label>
+      <button type="button" disabled={errors.length > 0} onClick={save}>
+        Salvar {item.display_name || exercise?.name}
+      </button>
+      {maxLoad(cleanSets(sets)) !== null && (
+        <p className="hint">Maior carga deste registro: {maxLoad(cleanSets(sets))} kg</p>
+      )}
+    </section>
+  );
+}

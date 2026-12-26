@@ -1,0 +1,151 @@
+import { describe, expect, it } from "vitest";
+import { addDays, cleanSets, countedSets, dequeueOp, enqueueOp, initialSets, isExecutionFinished, isWeekClosed, isWeekUnlocked, lastRecordFor, maxLoad, nextOp, openWeek, personalRecord, plannedDate, pushWeek, setsVolume, skipWeek, swapDays, techniqueComboKey, } from "./execution.js";
+const day = (id, weekNumber, status, planned = "2026-12-28") => ({ id, weekNumber, dayKey: "seg", plannedDate: planned, status });
+const set = (partial) => ({ kind: "normal", reps: null, loadKg: null, drops: [], ...partial });
+describe("datas planejadas", () => {
+    it("semana 1 cai nos dias da semana a partir do início", () => {
+        // 2026-12-27 é domingo.
+        expect(plannedDate("2026-12-27", 1, "dom")).toBe("2026-12-27");
+        expect(plannedDate("2026-12-27", 1, "seg")).toBe("2026-12-28");
+        expect(plannedDate("2026-12-27", 1, "sex")).toBe("2027-01-01");
+        expect(plannedDate("2026-12-27", 2, "dom")).toBe("2027-01-03");
+        expect(plannedDate("2026-12-30", 1, "seg")).toBe("2027-01-04");
+    });
+    it("addDays atravessa mês e ano", () => {
+        expect(addDays("2026-12-31", 1)).toBe("2027-01-01");
+        expect(addDays("2027-01-01", -1)).toBe("2026-12-31");
+    });
+});
+describe("semana aberta e bloqueio", () => {
+    const days = [day("a", 1, "completed"), day("b", 1, "pending"), day("c", 2, "pending")];
+    it("semana aberta é a primeira com pendente", () => {
+        expect(openWeek(days)).toBe(1);
+        expect(isWeekUnlocked(days, 1)).toBe(true);
+        expect(isWeekUnlocked(days, 2)).toBe(false);
+        expect(isWeekClosed(days, 1)).toBe(false);
+    });
+    it("fechar a semana libera a seguinte", () => {
+        const closed = [day("a", 1, "completed"), day("b", 1, "skipped"), day("c", 2, "pending")];
+        expect(openWeek(closed)).toBe(2);
+        expect(isWeekUnlocked(closed, 2)).toBe(true);
+        expect(isWeekClosed(closed, 1)).toBe(true);
+        expect(isWeekClosed(closed, 3)).toBe(false);
+        expect(isExecutionFinished(closed)).toBe(false);
+    });
+    it("tudo encerrado conclui a execução", () => {
+        const done = [day("a", 1, "completed"), day("b", 2, "incomplete")];
+        expect(openWeek(done)).toBeNull();
+        expect(isWeekUnlocked(done, 2)).toBe(true);
+        expect(isExecutionFinished(done)).toBe(true);
+        expect(isExecutionFinished([])).toBe(false);
+    });
+});
+describe("pular, empurrar e trocar dias", () => {
+    it("pular mexe só nos pendentes da semana", () => {
+        const days = [day("a", 1, "completed"), day("b", 1, "pending"), day("c", 2, "pending")];
+        const out = skipWeek(days, 1);
+        expect(out.map((d) => d.status)).toEqual(["completed", "skipped", "pending"]);
+    });
+    it("empurrar atrasa pendentes da semana e das seguintes, sem pular", () => {
+        const days = [
+            day("a", 1, "completed", "2026-12-28"),
+            day("b", 1, "pending", "2026-12-29"),
+            day("c", 2, "pending", "2027-01-04"),
+        ];
+        const out = pushWeek(days, 1);
+        expect(out.map((d) => d.plannedDate)).toEqual(["2026-12-28", "2027-01-05", "2027-01-11"]);
+        expect(out.map((d) => d.status)).toEqual(["completed", "pending", "pending"]);
+        expect(out[1].weekNumber).toBe(1);
+    });
+    it("troca de dias troca as datas planejadas", () => {
+        const days = [day("a", 1, "pending", "2026-12-28"), day("b", 1, "pending", "2026-12-29"), day("c", 1, "pending", "2026-12-30")];
+        const out = swapDays(days, "a", "b");
+        expect(out[0].plannedDate).toBe("2026-12-29");
+        expect(out[1].plannedDate).toBe("2026-12-28");
+        expect(out[2].plannedDate).toBe("2026-12-30");
+        expect(swapDays(days, "a", "a")).toBe(days);
+        expect(swapDays(days, "a", "zzz")).toBe(days);
+    });
+});
+describe("volume, séries e carga máxima", () => {
+    const sets = [
+        set({ kind: "warmup", reps: 10, loadKg: 20 }),
+        set({ reps: 8, loadKg: 100, drops: [{ reps: 6, loadKg: 80, pauseSec: 0 }] }),
+        set({ kind: "other_side", reps: 8, loadKg: 100 }),
+        set({ kind: "extra", reps: 5, loadKg: 60 }),
+        set({ reps: 12, loadKg: null }), // peso corporal
+        set({ reps: null, loadKg: 50 }),
+    ];
+    it("volume soma válidas com drops, outro lado e extras; fora aquecimento e peso corporal", () => {
+        expect(setsVolume(sets)).toBe(8 * 100 + 6 * 80 + 8 * 100 + 5 * 60);
+    });
+    it("séries contadas excluem aquecimento e em branco", () => {
+        expect(countedSets(sets)).toBe(4);
+    });
+    it("carga máxima ignora aquecimento", () => {
+        expect(maxLoad(sets)).toBe(100);
+        expect(maxLoad([set({ reps: 10, loadKg: null })])).toBeNull();
+        expect(maxLoad([])).toBeNull();
+    });
+});
+describe("combinação exata de técnicas", () => {
+    it("chave ordena e deduplica", () => {
+        expect(techniqueComboKey([3, 1, 3])).toBe("1+3");
+        expect(techniqueComboKey([])).toBe("");
+    });
+    const records = [
+        { exerciseId: 1, techniqueIds: [2], recordedOn: "2026-12-20", sets: [set({ reps: 8, loadKg: 90 })] },
+        { exerciseId: 1, techniqueIds: [2], recordedOn: "2026-12-24", sets: [set({ reps: 8, loadKg: 95 })] },
+        { exerciseId: 1, techniqueIds: [], recordedOn: "2026-12-25", sets: [set({ reps: 8, loadKg: 120 })] },
+        { exerciseId: 2, techniqueIds: [2], recordedOn: "2026-12-26", sets: [set({ reps: 8, loadKg: 200 })] },
+    ];
+    it("última vez é da mesma combinação, mesmo de outra planilha", () => {
+        expect(lastRecordFor(records, 1, [2])?.recordedOn).toBe("2026-12-24");
+        expect(lastRecordFor(records, 1, [9])).toBeNull();
+    });
+    it("máxima é por combinação", () => {
+        expect(personalRecord(records, 1, [2])).toBe(95);
+        expect(personalRecord(records, 1, [])).toBe(120);
+        expect(personalRecord(records, 3, [])).toBeNull();
+    });
+});
+describe("séries iniciais e limpeza", () => {
+    it("pré-preenche prescritas com quedas só onde a técnica vale", () => {
+        const last = initialSets({ prescribedSets: 3, drops: 1, pauseSec: 0, scope: "last_set", setIndex: null });
+        expect(last).toHaveLength(3);
+        expect(last[0].drops).toHaveLength(0);
+        expect(last[2].drops).toEqual([{ reps: null, loadKg: null, pauseSec: 0 }]);
+        const all = initialSets({ prescribedSets: 2, drops: 2, pauseSec: 15, scope: "exercise", setIndex: null });
+        expect(all.every((s) => s.drops.length === 2 && s.drops[0].pauseSec === 15)).toBe(true);
+        const one = initialSets({ prescribedSets: 4, drops: 1, pauseSec: 10, scope: "set", setIndex: 2 });
+        expect(one.map((s) => s.drops.length)).toEqual([0, 1, 0, 0]);
+        expect(initialSets({ prescribedSets: null, drops: 0, pauseSec: 0, scope: null, setIndex: null })).toHaveLength(1);
+    });
+    it("limpeza remove série prescrita não feita e queda em branco", () => {
+        const cleaned = cleanSets([
+            set({ reps: 8, loadKg: 100, drops: [{ reps: null, loadKg: null, pauseSec: 0 }] }),
+            set({}),
+            set({ reps: null, loadKg: null, drops: [{ reps: 6, loadKg: 80, pauseSec: 15 }] }),
+        ]);
+        expect(cleaned).toHaveLength(2);
+        expect(cleaned[0].drops).toHaveLength(0);
+        expect(cleaned[1].drops).toHaveLength(1);
+    });
+});
+describe("fila offline", () => {
+    const op = (id, rowId, kind = "upsert") => ({ id, table: "records", kind, row: { id: rowId }, queuedAt: 1 });
+    it("upsert novo substitui o pendente do mesmo registro", () => {
+        let queue = enqueueOp([], op("1", "a"));
+        queue = enqueueOp(queue, op("2", "b"));
+        queue = enqueueOp(queue, op("3", "a"));
+        expect(queue.map((q) => q.id)).toEqual(["2", "3"]);
+        expect(nextOp(queue)?.id).toBe("2");
+        queue = dequeueOp(queue, "2");
+        expect(nextOp(queue)?.id).toBe("3");
+    });
+    it("delete remove upsert pendente e entra na fila", () => {
+        const queue = enqueueOp([op("1", "a")], op("2", "a", "delete"));
+        expect(queue.map((q) => q.id)).toEqual(["2"]);
+        expect(nextOp([])).toBeNull();
+    });
+});

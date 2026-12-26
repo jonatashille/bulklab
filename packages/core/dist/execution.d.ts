@@ -1,0 +1,108 @@
+export type ExecutionStatus = "active" | "paused" | "completed";
+export type DayStatus = "pending" | "completed" | "incomplete" | "skipped";
+export type SetKind = "normal" | "warmup" | "extra" | "other_side";
+export interface SetDrop {
+    reps: number | null;
+    loadKg: number | null;
+    pauseSec: number;
+}
+export interface RecordedSet {
+    kind: SetKind;
+    reps: number | null;
+    loadKg: number | null;
+    drops: SetDrop[];
+}
+export interface ExecutionDayLike {
+    id: string;
+    weekNumber: number;
+    dayKey: string;
+    plannedDate: string;
+    status: DayStatus;
+}
+export declare const DAY_ORDER: readonly ["dom", "seg", "ter", "qua", "qui", "sex", "sab"];
+export declare function addDays(iso: string, days: number): string;
+/**
+ * Data planejada de um dia da execução: a semana 1 começa na data de
+ * início e cada dia cai no seu dia da semana dentro daquela semana;
+ * semanas seguintes somam 7 dias por semana. Recalculável a qualquer
+ * momento a partir da data de início.
+ */
+export declare function plannedDate(startDate: string, weekNumber: number, dayKey: string): string;
+/** Semana aberta: a primeira com treino pendente. null = tudo encerrado. */
+export declare function openWeek(days: ExecutionDayLike[]): number | null;
+/** Só a semana aberta libera registro; as seguintes ficam bloqueadas. */
+export declare function isWeekUnlocked(days: ExecutionDayLike[], weekNumber: number): boolean;
+export declare function isWeekClosed(days: ExecutionDayLike[], weekNumber: number): boolean;
+export declare function isExecutionFinished(days: ExecutionDayLike[]): boolean;
+/**
+ * Pular a semana: só os pendentes daquela semana viram pulados; o já
+ * feito não é reescrito.
+ */
+export declare function skipWeek<T extends ExecutionDayLike>(days: T[], weekNumber: number): T[];
+/**
+ * Empurrar a semana: pendentes da semana (e das seguintes, que atrasam
+ * junto) ganham 7 dias na data planejada, mantendo o número da semana.
+ * Nada vira pulado.
+ */
+export declare function pushWeek<T extends ExecutionDayLike>(days: T[], weekNumber: number): T[];
+/** Troca de dias: os dois dias trocam a data planejada entre si. */
+export declare function swapDays<T extends ExecutionDayLike>(days: T[], aId: string, bId: string): T[];
+/**
+ * Volume do dia em kg: repetições × carga das séries válidas, incluindo
+ * drops, outro lado e extras. Aquecimento e peso corporal (sem carga)
+ * ficam fora.
+ */
+export declare function setsVolume(sets: RecordedSet[]): number;
+/** Séries que contam no progresso (aquecimento fora). */
+export declare function countedSets(sets: RecordedSet[]): number;
+/** Maior carga do registro, sem aquecimento. null se peso corporal. */
+export declare function maxLoad(sets: RecordedSet[]): number | null;
+/**
+ * Chave da combinação exata de técnicas realmente feitas: sugestão da
+ * última vez e carga máxima seguem esta combinação.
+ */
+export declare function techniqueComboKey(techniqueIds: number[]): string;
+export interface LastRecordLike {
+    exerciseId: number;
+    techniqueIds: number[];
+    recordedOn: string;
+    sets: RecordedSet[];
+}
+/** Último registro do exercício com a mesma combinação de técnicas. */
+export declare function lastRecordFor<T extends LastRecordLike>(records: T[], exerciseId: number, techniqueIds: number[]): T | null;
+/** Carga máxima histórica do exercício na combinação exata de técnicas. */
+export declare function personalRecord(records: LastRecordLike[], exerciseId: number, techniqueIds: number[]): number | null;
+/**
+ * Monta as séries iniciais do registro a partir da prescrição: séries
+ * prescritas em branco, com as quedas da técnica estrutural já vinculadas
+ * nas séries em que ela vale (exercício inteiro, uma série ou só a
+ * última). Pausa 0 = drop sem pausa; pausa > 0 = rest-pause/1 Rest.
+ */
+export declare function initialSets(input: {
+    prescribedSets: number | null;
+    drops: number;
+    pauseSec: number;
+    scope: "exercise" | "set" | "last_set" | null;
+    setIndex: number | null;
+}): RecordedSet[];
+/**
+ * Limpa o registro ao completar: série prescrita não feita (em branco,
+ * sem quedas preenchidas) sai; o que foi feito fica.
+ */
+export declare function cleanSets(sets: RecordedSet[]): RecordedSet[];
+export interface SyncOp {
+    id: string;
+    table: string;
+    kind: "upsert" | "delete";
+    row: Record<string, unknown>;
+    queuedAt: number;
+}
+/**
+ * Enfileira uma mutação. Upsert do mesmo registro substitui o anterior
+ * (só o estado final importa); delete remove upserts pendentes do mesmo
+ * registro. A fila é persistida no aparelho e drenada ao voltar a rede.
+ */
+export declare function enqueueOp(queue: SyncOp[], op: SyncOp): SyncOp[];
+/** Próxima operação a enviar (ordem de chegada), ou null se vazia. */
+export declare function nextOp(queue: SyncOp[]): SyncOp | null;
+export declare function dequeueOp(queue: SyncOp[], opId: string): SyncOp[];
