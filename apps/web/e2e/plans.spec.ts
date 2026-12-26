@@ -69,13 +69,7 @@ test("planilhas: lista, detalhe, clone e montador", async ({ page }) => {
   await page.route("**/rest/v1/exercise_aliases*", (route) => route.fulfill({ json: [] }));
 
   page.on("response", (r) => { if (r.url().includes("/rest/")) console.log("RESP", r.status(), r.url()); });
-  page.on("console", (m) => console.log("CONSOLE", m.type(), m.text()));
-  page.on("pageerror", (e) => console.log("PAGEERROR", e.message));
   await page.goto("/");
-  console.log("DIRECT", await page.evaluate(async () => {
-    const r = await fetch("https://example.supabase.co/rest/v1/plans?select=*");
-    return `${r.status} ${(await r.text()).slice(0, 120)}`;
-  }));
   await expect(page.getByRole("heading", { name: "Planilhas" })).toBeVisible();
   await expect(page.getByText("somente leitura")).toBeVisible();
 

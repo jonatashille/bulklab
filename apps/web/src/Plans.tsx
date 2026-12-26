@@ -90,8 +90,7 @@ export default function Plans() {
       })));
       setTechniques(tech.sort((a, b) => a.name.localeCompare(b.name, "pt-BR")));
       setError(null);
-    } catch (err) {
-      console.error("plans reload", err);
+    } catch {
       setError("Não consegui carregar as planilhas. Tente recarregar a página.");
     } finally {
       setLoading(false);
