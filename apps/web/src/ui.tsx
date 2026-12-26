@@ -9,7 +9,21 @@ export interface MenuAction {
 /** Botão ⋯ que abre as ações secundárias de um item, sem poluir a tela. */
 export function ContextMenu({ label, actions }: { label: string; actions: MenuAction[] }) {
   const [open, setOpen] = useState(false);
+  const [pos, setPos] = useState<{ top: number; left: number } | null>(null);
   const ref = useRef<HTMLDivElement>(null);
+  const buttonRef = useRef<HTMLButtonElement>(null);
+
+  const toggle = () => {
+    if (!open && buttonRef.current) {
+      const rect = buttonRef.current.getBoundingClientRect();
+      const width = Math.min(260, window.innerWidth - 32);
+      setPos({
+        top: rect.bottom + 6,
+        left: Math.max(16, Math.min(rect.right - width, window.innerWidth - width - 16)),
+      });
+    }
+    setOpen(!open);
+  };
 
   useEffect(() => {
     if (!open) return;
@@ -31,17 +45,18 @@ export function ContextMenu({ label, actions }: { label: string; actions: MenuAc
   return (
     <div className="menu-wrap" ref={ref}>
       <button
+        ref={buttonRef}
         type="button"
         className="icon-button"
         aria-label={label}
         aria-haspopup="menu"
         aria-expanded={open}
-        onClick={() => setOpen(!open)}
+        onClick={toggle}
       >
         ⋯
       </button>
       {open && (
-        <div className="menu" role="menu">
+        <div className="menu" role="menu" style={pos ? { top: pos.top, left: pos.left } : undefined}>
           {actions.map((action) => (
             <button
               key={action.label}
@@ -79,7 +94,7 @@ export function Collapsible({
         type="button"
         className="collapsible-head"
         aria-expanded={open}
-        onClick={() => setOpen(!open)}
+        onClick={toggle}
       >
         <span>{title}</span>
         <span aria-hidden="true">{open ? "▾" : "▸"}</span>
