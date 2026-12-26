@@ -1,0 +1,119 @@
+import { expect, test, type Page } from "@playwright/test";
+
+// Responsividade no celular: nenhuma tela pode estourar a largura da
+// viewport nem gerar rolagem horizontal (regressão reportada no montador).
+test.use({ viewport: { width: 390, height: 844 } });
+
+async function expectNoHorizontalOverflow(page: Page, screen: string) {
+  const offenders = await page.evaluate(() => {
+    const limit = window.innerWidth + 1;
+    const bad: string[] = [];
+    if (document.documentElement.scrollWidth > limit) {
+      bad.push(`documento: scrollWidth ${document.documentElement.scrollWidth} > ${window.innerWidth}`);
+    }
+    document.querySelectorAll<HTMLElement>("body *").forEach((el) => {
+      const rect = el.getBoundingClientRect();
+      if (rect.width > 0 && (rect.right > limit || rect.left < -1)) {
+        bad.push(
+          `${el.tagName.toLowerCase()}.${el.className} "${(el.textContent ?? "").trim().slice(0, 40)}" ` +
+            `left=${Math.round(rect.left)} right=${Math.round(rect.right)} viewport=${window.innerWidth}`,
+        );
+      }
+    });
+    return bad.slice(0, 10);
+  });
+  expect(offenders, `overflow horizontal em ${screen}`).toEqual([]);
+}
+
+test("celular: login sem rolagem horizontal", async ({ page }) => {
+  await page.goto("/");
+  await expect(page.getByRole("button", { name: "Entrar com Google" })).toBeVisible();
+  await expectNoHorizontalOverflow(page, "login");
+});
+
+test("celular: planilhas, montador, edição de item e catálogo sem overflow", async ({ page }) => {
+  const email = "um.email.bem.comprido.para.testar@example.com";
+  await page.addInitScript(
+    ([key, session]) => window.localStorage.setItem(key, session),
+    [
+      "sb-example-auth-token",
+      JSON.stringify({
+        access_token: "token-de-teste",
+        refresh_token: "refresh-de-teste",
+        expires_at: Math.floor(Date.now() / 1000) + 3600,
+        token_type: "bearer",
+        user: { id: "00000000-0000-0000-0000-000000000001", email, aud: "authenticated", role: "authenticated" },
+      }),
+    ] as const,
+  );
+
+  const planName = "Planilha de Hipertrofia com Nome Bem Comprido Para Testar";
+  await page.route("**/rest/v1/invites*", (route) => route.fulfill({ json: { email, status: "approved" } }));
+  await page.route("**/rest/v1/rpc/import_seed_plans", (route) => route.fulfill({ body: "0", contentType: "application/json" }));
+  await page.route("**/rest/v1/plans*", (route) =>
+    route.fulfill({ json: [{ id: "plan-1", name: planName, readonly: false, draft: true, availability: "available" }] }));
+  await page.route("**/rest/v1/plan_weeks*", (route) =>
+    route.fulfill({ json: [{ id: "week-1", plan_id: "plan-1", week_number: 1 }] }));
+  await page.route("**/rest/v1/plan_days*", (route) =>
+    route.fulfill({ json: [
+      { id: "day-1", plan_id: "plan-1", week_id: "week-1", day_key: "seg", focus: "Bíceps, peito, ombro e abdômen", position: 0 },
+    ] }));
+  await page.route("**/rest/v1/plan_items*", (route) =>
+    route.fulfill({ json: [
+      { id: "item-1", plan_id: "plan-1", day_id: "day-1", exercise_id: 1,
+        display_name: "Rosca Direta com Barra W e Pegada Bem Aberta", position: 0, sets: 3,
+        reps_label: "8-12", rest_min: 60, rest_max: 90, variation: "banco inclinado 45 graus",
+        note: "observação comprida do exercício prescrito", group_key: null, group_kind: null, group_rest_sec: null },
+    ] }));
+  await page.route("**/rest/v1/plan_item_techniques*", (route) => route.fulfill({ json: [] }));
+  await page.route("**/rest/v1/plan_day_own_items*", (route) => route.fulfill({ json: [] }));
+  await page.route("**/rest/v1/exercises*", (route) =>
+    route.fulfill({ json: [
+      { id: 1, name: "Rosca Direta com Barra W e Pegada Bem Aberta", muscle_group: "Bíceps", subgroup: null,
+        modality: "musculação", video_url: "https://www.youtube.com/watch?v=apmprS8H1MY",
+        video_status: "ok", video_note: null, archived: false },
+      { id: 2, name: "Tríceps Testa Unilateral na Polia Alta com Corda", muscle_group: "Tríceps", subgroup: null,
+        modality: "musculação", video_url: null, video_status: "missing",
+        video_note: "sem vídeo confiável encontrado", archived: false },
+    ] }));
+  await page.route("**/rest/v1/techniques*", (route) =>
+    route.fulfill({ json: [
+      { id: 1, name: "10 Normais + 10 Curtas", kind: "estrutura", description: "Descrição da técnica.",
+        video_url: null, video_status: "missing", video_note: null, params: { drops: 1, pauseSec: 0 } },
+      { id: 2, name: "Contração de Pico", kind: "execucao", description: "Segurar 3 segundos no pico.",
+        video_url: null, video_status: "missing", video_note: null, params: {} },
+    ] }));
+  await page.route("**/rest/v1/exercise_aliases*", (route) => route.fulfill({ json: [] }));
+  await page.route("**/rest/v1/technique_aliases*", (route) => route.fulfill({ json: [] }));
+
+  await page.goto("/");
+  await expect(page.getByRole("heading", { name: "Planilhas" })).toBeVisible();
+  await expectNoHorizontalOverflow(page, "lista de planilhas");
+
+  await page.getByRole("button", { name: "Montar planilha nova" }).click();
+  await expect(page.getByLabel("Nome da planilha")).toBeVisible();
+  await expectNoHorizontalOverflow(page, "formulário do montador");
+
+  await page.getByText(planName, { exact: true }).click();
+  await expect(page.getByText(/Rosca Direta com Barra W/)).toBeVisible();
+  await expectNoHorizontalOverflow(page, "detalhe da planilha");
+
+  await page.getByRole("button", { name: "Editar" }).click();
+  await expect(page.getByLabel("Séries")).toBeVisible();
+  await expect(page.getByLabel("Repetições")).toBeVisible();
+  await expect(page.getByLabel("Descanso mín. (s)")).toBeVisible();
+  await expect(page.getByLabel("Descanso máx. (s)")).toBeVisible();
+  await expectNoHorizontalOverflow(page, "edição de exercício do montador");
+
+  await page.getByRole("button", { name: "10 Normais + 10 Curtas" }).click();
+  await expect(page.getByLabel("Escopo de 10 Normais + 10 Curtas")).toBeVisible();
+  await expectNoHorizontalOverflow(page, "edição de técnica do item");
+
+  await page.getByRole("tab", { name: "Catálogo" }).click();
+  await expect(page.getByText(/Tríceps Testa Unilateral/)).toBeVisible();
+  await expectNoHorizontalOverflow(page, "lista do catálogo");
+
+  await page.getByText(/Tríceps Testa Unilateral/).click();
+  await expect(page.getByText(/Ainda sem vídeo confiável/)).toBeVisible();
+  await expectNoHorizontalOverflow(page, "detalhe do catálogo");
+});
