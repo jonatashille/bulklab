@@ -68,6 +68,8 @@ test("planilhas: lista, detalhe, clone e montador", async ({ page }) => {
     route.fulfill({ json: [{ id: 1, name: "Drop-Set", kind: "estrutura", params: { drops: 1, pauseSec: 0 } }] }));
   await page.route("**/rest/v1/exercise_aliases*", (route) => route.fulfill({ json: [] }));
 
+  page.on("requestfailed", (r) => console.log("REQFAIL", r.url(), r.failure()?.errorText));
+  page.on("response", (r) => { if (r.url().includes("/rest/")) console.log("RESP", r.status(), r.url()); });
   page.on("pageerror", (e) => console.log("PAGEERROR", e.message));
   page.on("console", (m) => { if (m.type() === "error") console.log("CONSOLE", m.text()); });
   await page.goto("/");

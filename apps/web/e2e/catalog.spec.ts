@@ -53,6 +53,8 @@ test("catálogo busca, filtra e abre detalhe com vídeo", async ({ page }) => {
   }
   await page.route("**/rest/v1/rpc/import_seed_plans", (route) => route.fulfill({ body: "0", contentType: "application/json" }));
 
+  page.on("requestfailed", (r) => console.log("REQFAIL", r.url(), r.failure()?.errorText));
+  page.on("response", (r) => { if (r.url().includes("/rest/")) console.log("RESP", r.status(), r.url()); });
   page.on("pageerror", (e) => console.log("PAGEERROR", e.message));
   page.on("console", (m) => { if (m.type() === "error") console.log("CONSOLE", m.text()); });
   await page.goto("/");
