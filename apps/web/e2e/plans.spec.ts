@@ -76,15 +76,19 @@ test("planilhas: lista, detalhe, clone e montador", async ({ page }) => {
   await page.getByText("Minha Planilha", { exact: true }).click();
   await expect(page.getByText("1. Supino Reto")).toBeVisible();
   await expect(page.getByText(/⚠️ Drop-Set — só a última série/)).toBeVisible();
-  await page.getByRole("button", { name: "Vídeo" }).click();
+  await page.getByRole("button", { name: "Ações de Supino Reto" }).click();
+  await page.getByRole("menuitem", { name: "Vídeo" }).click();
   await expect(page.locator("iframe")).toHaveAttribute("src", "https://www.youtube.com/embed/apmprS8H1MY");
 
-  await page.getByRole("button", { name: "Clonar" }).click();
+  await page.getByRole("button", { name: "Ações da planilha" }).click();
+  await page.getByRole("menuitem", { name: "Clonar" }).click();
   await expect(page.getByText("Clone editável criado.")).toBeVisible();
-  await expect(page.getByRole("button", { name: "Editar" })).toBeVisible();
+  await page.getByRole("button", { name: "Ações de Supino Reto" }).click();
+  await expect(page.getByRole("menuitem", { name: "Editar" })).toBeVisible();
+  await page.keyboard.press("Escape");
 
-  await page.getByRole("button", { name: "← Voltar às planilhas" }).click();
-  await page.getByRole("button", { name: "Montar planilha nova" }).click();
+  await page.getByRole("button", { name: "← Planilhas" }).click();
+  await page.getByRole("button", { name: "+ Nova planilha" }).click();
   await page.getByLabel("Nome da planilha").fill("Planilha do Montador");
   await page.getByRole("button", { name: "Criar rascunho" }).click();
   await expect(page.getByText("Rascunho criado. Ele salva a cada alteração.")).toBeVisible();

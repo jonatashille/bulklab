@@ -13,6 +13,7 @@ type State =
 export default function App() {
   const [state, setState] = useState<State>({ kind: "loading" });
   const [area, setArea] = useState<"catalog" | "plans">("plans");
+  const [menuOpen, setMenuOpen] = useState(false);
 
   useEffect(() => {
     const client = supabase;
@@ -56,27 +57,40 @@ export default function App() {
   };
 
   if (state.kind === "signed-in") {
+    const go = (next: "catalog" | "plans") => { setArea(next); setMenuOpen(false); };
     return (
       <main className="catalog">
-        <header className="catalog-header">
-          <img className="logo-small" src="/logo.png" alt="BulkLab" />
-          <div>
-            <h1>BulkLab</h1>
-            <p className="hint">{state.email}</p>
-          </div>
-          <button className="ghost" onClick={signOut}>Sair</button>
+        <header className="app-header">
+          <button type="button" className="icon-button" aria-label="Abrir menu"
+            aria-expanded={menuOpen} onClick={() => setMenuOpen(true)}>☰</button>
+          <h1>{area === "plans" ? "Planilhas" : "Catálogo"}</h1>
+          <img className="logo-mini" src="/logo.png" alt="" />
         </header>
-        <div className="tabs" role="tablist" aria-label="Áreas do app">
-          <button role="tab" aria-selected={area === "plans"}
-            className={area === "plans" ? "tab active" : "tab"} onClick={() => setArea("plans")}>
-            Planilhas
-          </button>
-          <button role="tab" aria-selected={area === "catalog"}
-            className={area === "catalog" ? "tab active" : "tab"} onClick={() => setArea("catalog")}>
-            Catálogo
-          </button>
-        </div>
-        {area === "plans" ? <Plans /> : <Catalog email={state.email} onSignOut={signOut} embedded />}
+        {menuOpen && (
+          <>
+            <button type="button" className="drawer-overlay" aria-label="Fechar menu"
+              onClick={() => setMenuOpen(false)} />
+            <nav className="drawer" aria-label="Funções do app">
+              <div className="drawer-head">
+                <img className="logo-small" src="/logo.png" alt="BulkLab" />
+                <div>
+                  <p className="drawer-title">BulkLab</p>
+                  <p className="hint">{state.email}</p>
+                </div>
+              </div>
+              <button type="button" className={area === "plans" ? "drawer-item active" : "drawer-item"}
+                onClick={() => go("plans")}>Planilhas</button>
+              <button type="button" className={area === "catalog" ? "drawer-item active" : "drawer-item"}
+                onClick={() => go("catalog")}>Catálogo</button>
+              <button type="button" className="drawer-item" disabled>Treino · em breve</button>
+              <button type="button" className="drawer-item" disabled>Histórico · em breve</button>
+              <div className="drawer-foot">
+                <button type="button" className="drawer-item" onClick={() => void signOut()}>Sair</button>
+              </div>
+            </nav>
+          </>
+        )}
+        {area === "plans" ? <Plans /> : <Catalog embedded />}
       </main>
     );
   }

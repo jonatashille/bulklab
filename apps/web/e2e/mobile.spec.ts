@@ -90,7 +90,13 @@ test("celular: planilhas, montador, edição de item e catálogo sem overflow", 
   await expect(page.getByRole("heading", { name: "Planilhas" })).toBeVisible();
   await expectNoHorizontalOverflow(page, "lista de planilhas");
 
-  await page.getByRole("button", { name: "Montar planilha nova" }).click();
+  await page.getByRole("button", { name: "Abrir menu" }).click();
+  await expect(page.getByRole("button", { name: "Planilhas", exact: true })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Catálogo", exact: true })).toBeVisible();
+  await expectNoHorizontalOverflow(page, "menu lateral");
+  await page.getByRole("button", { name: "Planilhas", exact: true }).click();
+
+  await page.getByRole("button", { name: "+ Nova planilha" }).click();
   await expect(page.getByLabel("Nome da planilha")).toBeVisible();
   await expectNoHorizontalOverflow(page, "formulário do montador");
 
@@ -98,18 +104,22 @@ test("celular: planilhas, montador, edição de item e catálogo sem overflow", 
   await expect(page.getByText(/1\. Rosca Direta com Barra W/)).toBeVisible();
   await expectNoHorizontalOverflow(page, "detalhe da planilha");
 
-  await page.getByRole("button", { name: "Editar" }).click();
+  await page.getByRole("button", { name: /Ações de Rosca Direta/ }).click();
+  await expectNoHorizontalOverflow(page, "menu de contexto do exercício");
+  await page.getByRole("menuitem", { name: "Editar" }).click();
   await expect(page.getByLabel("Séries")).toBeVisible();
   await expect(page.getByLabel("Repetições")).toBeVisible();
   await expect(page.getByLabel("Descanso mín. (s)")).toBeVisible();
   await expect(page.getByLabel("Descanso máx. (s)")).toBeVisible();
   await expectNoHorizontalOverflow(page, "edição de exercício do montador");
 
+  await page.getByRole("button", { name: /^Técnicas/ }).click();
   await page.getByRole("button", { name: "10 Normais + 10 Curtas" }).click();
   await expect(page.getByLabel("Escopo de 10 Normais + 10 Curtas")).toBeVisible();
   await expectNoHorizontalOverflow(page, "edição de técnica do item");
 
-  await page.getByRole("tab", { name: "Catálogo" }).click();
+  await page.getByRole("button", { name: "Abrir menu" }).click();
+  await page.getByRole("button", { name: "Catálogo", exact: true }).click();
   await expect(page.getByText(/Tríceps Testa Unilateral/)).toBeVisible();
   await expectNoHorizontalOverflow(page, "lista do catálogo");
 

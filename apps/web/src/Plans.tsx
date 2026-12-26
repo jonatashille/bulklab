@@ -5,6 +5,7 @@ import {
   type CatalogExercise, type GroupKind, type PrescribedTechnique, type TechniqueScope,
 } from "@bulklab/core";
 import { supabase } from "./supabase";
+import { Collapsible, ContextMenu } from "./ui";
 
 interface Plan { id: string; name: string; readonly: boolean; draft: boolean; availability: string; }
 interface Week { id: string; plan_id: string; week_number: number; }
@@ -317,10 +318,9 @@ export default function Plans() {
   if (!plan) {
     return (
       <section className="plans">
-        <div className="row-between">
-          <h2>Planilhas</h2>
-          <button onClick={() => setShowCreate(!showCreate)}>Montar planilha nova</button>
-        </div>
+        <button className="primary-action" onClick={() => setShowCreate(!showCreate)}>
+          {showCreate ? "Fechar" : "+ Nova planilha"}
+        </button>
         {message && <p className="hint">{message}</p>}
         {showCreate && (
           <div className="card form">
@@ -360,7 +360,8 @@ export default function Plans() {
                   </span>
                 </button>
                 {p.availability !== "unavailable" && (
-                  <button className="ghost" onClick={() => void clone(p)}>Clonar</button>
+                  <ContextMenu label={`Ações de ${p.name}`}
+                    actions={[{ label: "Clonar", onClick: () => void clone(p) }]} />
                 )}
               </li>
             );
@@ -375,12 +376,22 @@ export default function Plans() {
 
   return (
     <section className="plans">
-      <button className="ghost" onClick={() => setSelectedPlanId(null)}>← Voltar às planilhas</button>
+      <button className="back-link" onClick={() => setSelectedPlanId(null)}>← Planilhas</button>
       <div className="row-between">
         <h2>{plan.name}</h2>
-        {plan.availability !== "unavailable" && (
-          <button className="ghost" onClick={() => void clone(plan)}>Clonar</button>
-        )}
+        <ContextMenu label="Ações da planilha" actions={[
+          ...(plan.availability !== "unavailable"
+            ? [{ label: "Clonar", onClick: () => void clone(plan) }] : []),
+          ...(editable ? [
+            { label: plan.draft ? "Marcar como pronta" : "Voltar para rascunho",
+              onClick: () => void run(() => supabase!.from("plans").update({ draft: !plan.draft }).eq("id", plan.id)) },
+            { label: "Excluir planilha", danger: true, onClick: () => {
+              if (window.confirm("Excluir esta planilha?")) {
+                void run(() => supabase!.from("plans").delete().eq("id", plan.id)).then(() => setSelectedPlanId(null));
+              }
+            } },
+          ] : []),
+        ]} />
       </div>
       <p className="hint">
         {plan.availability === "unavailable"
@@ -391,77 +402,72 @@ export default function Plans() {
       </p>
       {message && <p className="hint">{message}</p>}
       {editable && (
-        <div className="card form">
-          <label>Nome
-            <input defaultValue={plan.name} key={plan.id}
-              onBlur={(e) => { if (e.target.value.trim() && e.target.value !== plan.name) void run(() => supabase!.from("plans").update({ name: e.target.value.trim() }).eq("id", plan.id), "Nome salvo."); }} />
-          </label>
-          <div className="row">
-            <button className="ghost" onClick={() => void run(() => supabase!.from("plans").update({ draft: !plan.draft }).eq("id", plan.id))}>
-              {plan.draft ? "Marcar como pronta" : "Voltar para rascunho"}
-            </button>
-            <button className="ghost danger" onClick={() => {
-              if (window.confirm("Excluir esta planilha?")) {
-                void run(() => supabase!.from("plans").delete().eq("id", plan.id)).then(() => setSelectedPlanId(null));
-              }
-            }}>Excluir planilha</button>
+        <Collapsible title="Configurações da planilha">
+          <div className="form">
+            <label>Nome
+              <input defaultValue={plan.name} key={plan.id}
+                onBlur={(e) => { if (e.target.value.trim() && e.target.value !== plan.name) void run(() => supabase!.from("plans").update({ name: e.target.value.trim() }).eq("id", plan.id), "Nome salvo."); }} />
+            </label>
+            {warnings.length > 0 && (
+              <ul className="warnings">{warnings.slice(0, 8).map((w) => <li key={w}>⚠️ {w}</li>)}</ul>
+            )}
           </div>
-          {warnings.length > 0 && (
-            <ul className="warnings">{warnings.slice(0, 8).map((w) => <li key={w}>⚠️ {w}</li>)}</ul>
-          )}
-        </div>
+        </Collapsible>
       )}
       {plan.availability !== "unavailable" && (
         <>
-          <div className="chips" role="tablist" aria-label="Semanas">
-            {planWeeks.map((w) => (
-              <button key={w.id} role="tab" aria-selected={week?.id === w.id}
-                className={week?.id === w.id ? "chip active" : "chip"}
-                onClick={() => { setWeekNumber(w.week_number); setDayId(null); }}>
-                Semana {w.week_number}
-              </button>
-            ))}
+          <div className="row-between">
+            <label className="filter-label grow">
+              Semana
+              <select value={week?.week_number ?? 1} aria-label="Semana"
+                onChange={(e) => { setWeekNumber(Number(e.target.value)); setDayId(null); }}>
+                {planWeeks.map((w) => (
+                  <option key={w.id} value={w.week_number}>Semana {w.week_number}</option>
+                ))}
+              </select>
+            </label>
+            {editable && week && (
+              <ContextMenu label="Ações da semana" actions={[
+                { label: "Adicionar semana", onClick: () => void addWeek(false) },
+                { label: "Duplicar semana", onClick: () => void addWeek(true) },
+                { label: "Remover semana", danger: true, onClick: () => void removeWeek() },
+              ]} />
+            )}
           </div>
-          {editable && week && (
-            <div className="row">
-              <button className="ghost" onClick={() => void addWeek(false)}>+ Semana</button>
-              <button className="ghost" onClick={() => void addWeek(true)}>Duplicar semana</button>
-              <button className="ghost danger" onClick={() => void removeWeek()}>Remover semana</button>
-            </div>
-          )}
-          <div className="chips" aria-label="Dias">
+          <div className="day-tabs" aria-label="Dias">
             {weekDays.map((d) => (
-              <button key={d.id} className={day?.id === d.id ? "chip active" : "chip"}
-                onClick={() => setDayId(d.id)}>
+              <button key={d.id} className={day?.id === d.id ? "day-tab active" : "day-tab"}
+                aria-pressed={day?.id === d.id} onClick={() => setDayId(d.id)}>
                 {DAY_LABELS[d.day_key].slice(0, 3)}
               </button>
             ))}
+            {editable && week && DAY_KEYS.filter((k) => !weekDays.some((d) => d.day_key === k)).length > 0 && (
+              <ContextMenu label="Adicionar dia" actions={
+                DAY_KEYS.filter((k) => !weekDays.some((d) => d.day_key === k))
+                  .map((k) => ({ label: `+ ${DAY_LABELS[k]}`, onClick: () => void addDay(k) }))
+              } />
+            )}
           </div>
-          {editable && week && (
-            <div className="row wrap">
-              {DAY_KEYS.filter((k) => !weekDays.some((d) => d.day_key === k)).map((k) => (
-                <button key={k} className="ghost" onClick={() => void addDay(k)}>+ {DAY_LABELS[k].slice(0, 3)}</button>
-              ))}
-            </div>
-          )}
           {day && (
             <div className="card">
               <h3>{DAY_LABELS[day.day_key]}{day.focus ? ` — ${day.focus}` : ""}</h3>
               {editable && (
-                <div className="form">
-                  <label>Foco do dia
-                    <input defaultValue={day.focus} key={day.id}
-                      onBlur={(e) => { if (e.target.value !== day.focus) void run(() => supabase!.from("plan_days").update({ focus: e.target.value }).eq("id", day.id), "Foco salvo."); }} />
-                  </label>
-                  <div className="row wrap">
-                    <label>Duplicar dia para a semana
-                      <input type="number" min={1} max={planWeeks.length} value={dupTargetWeek}
-                        onChange={(e) => setDupTargetWeek(Number(e.target.value))} />
+                <Collapsible title="Opções do dia">
+                  <div className="form">
+                    <label>Foco do dia
+                      <input defaultValue={day.focus} key={day.id}
+                        onBlur={(e) => { if (e.target.value !== day.focus) void run(() => supabase!.from("plan_days").update({ focus: e.target.value }).eq("id", day.id), "Foco salvo."); }} />
                     </label>
-                    <button className="ghost" onClick={() => void duplicateDay()}>Duplicar dia</button>
-                    <button className="ghost danger" onClick={() => void removeDay()}>Remover dia</button>
+                    <div className="row wrap">
+                      <label>Duplicar dia para a semana
+                        <input type="number" min={1} max={planWeeks.length} value={dupTargetWeek}
+                          onChange={(e) => setDupTargetWeek(Number(e.target.value))} />
+                      </label>
+                      <button className="ghost" onClick={() => void duplicateDay()}>Duplicar dia</button>
+                    </div>
+                    <button className="text-danger" onClick={() => void removeDay()}>Remover dia</button>
                   </div>
-                </div>
+                </Collapsible>
               )}
               {dayItems.length === 0 && dayOwn.length === 0 && <p className="hint">Dia vazio (descanso).</p>}
               <ol className="plan-items">
@@ -478,10 +484,29 @@ export default function Plans() {
                           {item.group_rest_sec !== null ? ` · descanso do conjunto ${item.group_rest_sec}s` : ""}
                         </p>
                       )}
-                      <p className="item-name">
-                        {idx + 1}. {item.display_name || exercise?.name}
-                        {item.variation ? ` (${item.variation})` : ""}
-                      </p>
+                      <div className="row-between item-head">
+                        <p className="item-name">
+                          {idx + 1}. {item.display_name || exercise?.name}
+                          {item.variation ? ` (${item.variation})` : ""}
+                        </p>
+                        <ContextMenu label={`Ações de ${item.display_name || exercise?.name}`} actions={[
+                          ...(exercise && youtubeEmbedUrl(exercise.videoUrl)
+                            ? [{ label: videoItemId === item.id ? "Fechar vídeo" : "Vídeo",
+                                 onClick: () => setVideoItemId(videoItemId === item.id ? null : item.id) }] : []),
+                          ...(editable ? [
+                            { label: editingItemId === item.id ? "Fechar edição" : "Editar",
+                              onClick: () => setEditingItemId(editingItemId === item.id ? null : item.id) },
+                            ...(!grouped ? [
+                              { label: "Agrupar em bi-set", onClick: () => void groupItem(item, "bi-set") },
+                              { label: "Agrupar em tri-set", onClick: () => void groupItem(item, "tri-set") },
+                            ] : [
+                              { label: "Desagrupar", onClick: () => void groupItem(item, null) },
+                            ]),
+                            { label: "Remover exercício", danger: true,
+                              onClick: () => void run(() => supabase!.from("plan_items").delete().eq("id", item.id), "Exercício removido.") },
+                          ] : []),
+                        ]} />
+                      </div>
                       <p className="hint">
                         {prescriptionLabel({ sets: item.sets, repsLabel: item.reps_label, restMin: item.rest_min, restMax: item.rest_max })}
                       </p>
@@ -494,24 +519,6 @@ export default function Plans() {
                         </p>
                       ))}
                       {item.note && <p className="hint">{item.note}</p>}
-                      <div className="row wrap">
-                        {exercise && youtubeEmbedUrl(exercise.videoUrl) && (
-                          <button className="ghost" onClick={() => setVideoItemId(videoItemId === item.id ? null : item.id)}>
-                            Vídeo
-                          </button>
-                        )}
-                        {editable && (
-                          <>
-                            <button className="ghost" onClick={() => setEditingItemId(editingItemId === item.id ? null : item.id)}>Editar</button>
-                            {!grouped && <button className="ghost" onClick={() => void groupItem(item, "bi-set")}>Bi-set</button>}
-                            {!grouped && <button className="ghost" onClick={() => void groupItem(item, "tri-set")}>Tri-set</button>}
-                            {grouped && <button className="ghost" onClick={() => void groupItem(item, null)}>Desagrupar</button>}
-                            <button className="ghost danger" onClick={() => void run(() => supabase!.from("plan_items").delete().eq("id", item.id), "Exercício removido.")}>
-                              Remover
-                            </button>
-                          </>
-                        )}
-                      </div>
                       {videoItemId === item.id && exercise && youtubeEmbedUrl(exercise.videoUrl) && (
                         <div className="video">
                           <iframe src={youtubeEmbedUrl(exercise.videoUrl)!} title={`Vídeo de ${exercise.name}`}
@@ -541,55 +548,65 @@ export default function Plans() {
                 })}
               </ol>
               {dayOwn.map((o) => (
-                <p key={o.id} className="hint">
+                <div key={o.id} className="row-between own-item">
                   {o.kind === "aerobico" ? "🚴" : "🧘"} {o.name}
                   {o.minutes ? ` · ${o.minutes} min` : ""}{o.note ? ` · ${o.note}` : ""}
                   {editable && (
-                    <button className="ghost danger" onClick={() => void run(() => supabase!.from("plan_day_own_items").delete().eq("id", o.id))}>
-                      Remover
-                    </button>
+                    <ContextMenu label={`Ações de ${o.name}`} actions={[
+                      { label: "Remover", danger: true,
+                        onClick: () => void run(() => supabase!.from("plan_day_own_items").delete().eq("id", o.id)) },
+                    ]} />
                   )}
-                </p>
+                </div>
               ))}
               {editable && (
-                <div className="form">
-                  <h4>Adicionar exercício do catálogo</h4>
-                  <input className="search" value={addQuery} onChange={(e) => setAddQuery(e.target.value)}
-                    placeholder="Buscar exercício ou apelido…" aria-label="Buscar exercício para adicionar" />
-                  <div className="chips">
-                    <button className={addGroup === null ? "chip active" : "chip"} onClick={() => setAddGroup(null)}>Todos</button>
-                    {muscleGroups(exercises).map((g) => (
-                      <button key={g} className={addGroup === g ? "chip active" : "chip"} onClick={() => setAddGroup(g)}>{g}</button>
-                    ))}
-                  </div>
-                  <ul className="items">
-                    {addCandidates.map((e) => (
-                      <li key={e.id}>
-                        <button className="item" onClick={() => void addItem(e)}>
-                          <span className="item-name">+ {e.name}</span>
-                          <span className="hint">{e.muscleGroup}</span>
-                        </button>
-                      </li>
-                    ))}
-                  </ul>
-                  <h4>Aeróbico / alongamento prescrito</h4>
-                  <div className="row wrap">
-                    <select value={ownKind} onChange={(e) => setOwnKind(e.target.value)} aria-label="Tipo do item próprio">
-                      <option value="aerobico">Aeróbico</option>
-                      <option value="alongamento">Alongamento</option>
-                    </select>
-                    <input value={ownName} onChange={(e) => setOwnName(e.target.value)} placeholder="Ex.: Bike" aria-label="Nome do item próprio" />
-                    <input type="number" min={0} value={ownMinutes} onChange={(e) => setOwnMinutes(e.target.value)}
-                      placeholder="min" aria-label="Minutos" />
-                    <button className="ghost" onClick={() => {
-                      if (!ownName.trim()) return;
-                      void run(() => supabase!.from("plan_day_own_items").insert({
-                        plan_id: plan.id, day_id: day.id, kind: ownKind, name: ownName.trim(),
-                        minutes: ownMinutes ? Number(ownMinutes) : null, position: dayOwn.length,
-                      }), "Item prescrito adicionado.").then(() => { setOwnName(""); setOwnMinutes(""); });
-                    }}>Adicionar</button>
-                  </div>
-                </div>
+                <>
+                  <Collapsible title="+ Adicionar exercício">
+                    <div className="form">
+                      <input className="search" value={addQuery} onChange={(e) => setAddQuery(e.target.value)}
+                        placeholder="Buscar exercício ou apelido…" aria-label="Buscar exercício para adicionar" />
+                      <label className="filter-label">
+                        Grupo muscular
+                        <select value={addGroup ?? ""} onChange={(e) => setAddGroup(e.target.value || null)}>
+                          <option value="">Todos os grupos</option>
+                          {muscleGroups(exercises).map((g) => (
+                            <option key={g} value={g}>{g}</option>
+                          ))}
+                        </select>
+                      </label>
+                      <ul className="items">
+                        {addCandidates.map((e) => (
+                          <li key={e.id}>
+                            <button className="item" onClick={() => void addItem(e)}>
+                              <span className="item-name">+ {e.name}</span>
+                              <span className="hint">{e.muscleGroup}</span>
+                            </button>
+                          </li>
+                        ))}
+                      </ul>
+                    </div>
+                  </Collapsible>
+                  <Collapsible title="+ Aeróbico / alongamento">
+                    <div className="form">
+                      <div className="row wrap">
+                        <select value={ownKind} onChange={(e) => setOwnKind(e.target.value)} aria-label="Tipo do item próprio">
+                          <option value="aerobico">Aeróbico</option>
+                          <option value="alongamento">Alongamento</option>
+                        </select>
+                        <input value={ownName} onChange={(e) => setOwnName(e.target.value)} placeholder="Ex.: Bike" aria-label="Nome do item próprio" />
+                        <input type="number" min={0} value={ownMinutes} onChange={(e) => setOwnMinutes(e.target.value)}
+                          placeholder="min" aria-label="Minutos" />
+                      </div>
+                      <button className="ghost" onClick={() => {
+                        if (!ownName.trim()) return;
+                        void run(() => supabase!.from("plan_day_own_items").insert({
+                          plan_id: plan.id, day_id: day.id, kind: ownKind, name: ownName.trim(),
+                          minutes: ownMinutes ? Number(ownMinutes) : null, position: dayOwn.length,
+                        }), "Item prescrito adicionado.").then(() => { setOwnName(""); setOwnMinutes(""); });
+                      }}>Adicionar</button>
+                    </div>
+                  </Collapsible>
+                </>
               )}
             </div>
           )}
@@ -612,6 +629,7 @@ function ItemEditor({ item, techniques, current, onSave }: {
   const [note, setNote] = useState(item.note);
   const [groupRest, setGroupRest] = useState(item.group_rest_sec?.toString() ?? "");
   const [selected, setSelected] = useState<PrescribedTechnique[]>(current);
+  const [techQuery, setTechQuery] = useState("");
   const num = (v: string) => (v.trim() === "" ? null : Number(v));
 
   const toggle = (t: Technique) => {
@@ -627,47 +645,65 @@ function ItemEditor({ item, techniques, current, onSave }: {
   const patchTech = (id: number, patch: Partial<PrescribedTechnique>) =>
     setSelected(selected.map((s) => (s.techniqueId === id ? { ...s, ...patch } : s)));
 
+  const visibleTechniques = techniques.filter((t) =>
+    t.name.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "")
+      .includes(techQuery.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "")));
+
   return (
-    <div className="form card">
+    <div className="form editor">
       <div className="grid2">
         <label>Séries<input type="number" min={1} value={sets} onChange={(e) => setSets(e.target.value)} /></label>
         <label>Repetições<input value={reps} onChange={(e) => setReps(e.target.value)} placeholder="8-12, NO REPS…" /></label>
         <label>Descanso mín. (s)<input type="number" min={0} value={restMin} onChange={(e) => setRestMin(e.target.value)} /></label>
         <label>Descanso máx. (s)<input type="number" min={0} value={restMax} onChange={(e) => setRestMax(e.target.value)} /></label>
-        <label>Ângulo/variação<input value={variation} onChange={(e) => setVariation(e.target.value)} /></label>
-        <label>Observação<input value={note} onChange={(e) => setNote(e.target.value)} /></label>
-        {item.group_key && (
-          <label>Descanso do conjunto (s)<input type="number" min={0} value={groupRest} onChange={(e) => setGroupRest(e.target.value)} /></label>
-        )}
       </div>
-      <h4>Técnicas (0–3, só 1 estrutural)</h4>
-      <div className="chips">
-        {techniques.map((t) => (
-          <button key={t.id} className={selected.some((s) => s.techniqueId === t.id) ? "chip active" : "chip"}
-            onClick={() => toggle(t)}>{t.name}</button>
-        ))}
-      </div>
-      {selected.map((s) => (
-        <div key={s.techniqueId} className="row wrap">
-          <span>⚠️ {s.name}</span>
-          <select value={s.scope} aria-label={`Escopo de ${s.name}`}
-            onChange={(e) => patchTech(s.techniqueId, { scope: e.target.value as TechniqueScope })}>
-            <option value="exercise">exercício inteiro</option>
-            <option value="set">uma série</option>
-            <option value="last_set">só a última série</option>
-          </select>
-          {s.scope === "set" && (
-            <input type="number" min={1} placeholder="série nº" aria-label="Número da série"
-              value={s.setIndex ?? ""} onChange={(e) => patchTech(s.techniqueId, { setIndex: num(e.target.value) })} />
+      <Collapsible title={`Técnicas${selected.length ? ` (${selected.length})` : ""}`}>
+        <div className="form">
+          {selected.length > 0 && (
+            <p className="hint">Selecionadas: {selected.map((t) => t.name).join(", ")}</p>
           )}
-          <label>quedas<input type="number" min={0} aria-label={`Quedas de ${s.name}`}
-            value={typeof s.params.drops === "number" ? s.params.drops : ""}
-            onChange={(e) => patchTech(s.techniqueId, { params: { ...s.params, drops: num(e.target.value) } })} /></label>
-          <label>pausa (s)<input type="number" min={0} aria-label={`Pausa de ${s.name}`}
-            value={typeof s.params.pauseSec === "number" ? s.params.pauseSec : ""}
-            onChange={(e) => patchTech(s.techniqueId, { params: { ...s.params, pauseSec: num(e.target.value) } })} /></label>
+          <input className="search" value={techQuery} onChange={(e) => setTechQuery(e.target.value)}
+            placeholder="Buscar técnica…" aria-label="Buscar técnica" />
+          <div className="chips">
+            {visibleTechniques.map((t) => (
+              <button key={t.id} className={selected.some((sel) => sel.techniqueId === t.id) ? "chip active" : "chip"}
+                aria-pressed={selected.some((sel) => sel.techniqueId === t.id)}
+                onClick={() => toggle(t)}>{t.name}</button>
+            ))}
+          </div>
+          {selected.map((sel) => (
+            <div key={sel.techniqueId} className="row wrap">
+              <span>⚠️ {sel.name}</span>
+              <select value={sel.scope} aria-label={`Escopo de ${sel.name}`}
+                onChange={(e) => patchTech(sel.techniqueId, { scope: e.target.value as TechniqueScope })}>
+                <option value="exercise">exercício inteiro</option>
+                <option value="set">uma série</option>
+                <option value="last_set">só a última série</option>
+              </select>
+              {sel.scope === "set" && (
+                <input type="number" min={1} placeholder="série nº" aria-label="Número da série"
+                  value={sel.setIndex ?? ""} onChange={(e) => patchTech(sel.techniqueId, { setIndex: num(e.target.value) })} />
+              )}
+              <label>quedas<input type="number" min={0} aria-label={`Quedas de ${sel.name}`}
+                value={typeof sel.params.drops === "number" ? sel.params.drops : ""}
+                onChange={(e) => patchTech(sel.techniqueId, { params: { ...sel.params, drops: num(e.target.value) } })} /></label>
+              <label>pausa (s)<input type="number" min={0} aria-label={`Pausa de ${sel.name}`}
+                value={typeof sel.params.pauseSec === "number" ? sel.params.pauseSec : ""}
+                onChange={(e) => patchTech(sel.techniqueId, { params: { ...sel.params, pauseSec: num(e.target.value) } })} /></label>
+            </div>
+          ))}
+          <p className="hint">Até 3 técnicas, só 1 estrutural.</p>
         </div>
-      ))}
+      </Collapsible>
+      <Collapsible title="Mais opções">
+        <div className="grid2">
+          <label>Ângulo/variação<input value={variation} onChange={(e) => setVariation(e.target.value)} /></label>
+          <label>Observação<input value={note} onChange={(e) => setNote(e.target.value)} /></label>
+          {item.group_key && (
+            <label>Descanso do conjunto (s)<input type="number" min={0} value={groupRest} onChange={(e) => setGroupRest(e.target.value)} /></label>
+          )}
+        </div>
+      </Collapsible>
       <button onClick={() => void onSave({
         sets: num(sets), reps_label: reps, rest_min: num(restMin), rest_max: num(restMax),
         variation, note, group_rest_sec: num(groupRest),

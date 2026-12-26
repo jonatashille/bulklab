@@ -11,6 +11,7 @@ import {
   type VideoStatus,
 } from "@bulklab/core";
 import { supabase } from "./supabase";
+import { Collapsible } from "./ui";
 
 interface ExerciseRow {
   id: number;
@@ -59,7 +60,7 @@ type Selected =
   | { type: "exercise"; item: CatalogExercise }
   | { type: "technique"; item: CatalogTechnique };
 
-export default function Catalog({ email, onSignOut, embedded = false }: { email: string; onSignOut: () => void; embedded?: boolean }) {
+export default function Catalog({ embedded = false }: { embedded?: boolean }) {
   const [tab, setTab] = useState<"exercises" | "techniques">("exercises");
   const [exercises, setExercises] = useState<CatalogExercise[]>([]);
   const [techniques, setTechniques] = useState<CatalogTechnique[]>([]);
@@ -218,38 +219,26 @@ export default function Catalog({ email, onSignOut, embedded = false }: { email:
       {selected.item.videoStatus === "review" && (
         <p className="missing">⚠️ Vídeo marcado para revisar{selected.item.videoNote ? `: ${selected.item.videoNote}` : "."}</p>
       )}
-      <label className="video-form">
-        URL do vídeo no YouTube
-        <input
-          value={videoDraft}
-          onChange={(event) => setVideoDraft(event.target.value)}
-          placeholder="https://www.youtube.com/watch?v=…"
-          inputMode="url"
-        />
-      </label>
-      <button onClick={saveVideo} disabled={saving}>
-        {saving ? "Salvando…" : selected.item.videoUrl ? "Trocar vídeo" : "Adicionar vídeo"}
-      </button>
+      <Collapsible title={selected.item.videoUrl ? "Trocar vídeo" : "Adicionar vídeo"}>
+        <label className="video-form">
+          URL do vídeo no YouTube
+          <input
+            value={videoDraft}
+            onChange={(event) => setVideoDraft(event.target.value)}
+            placeholder="https://www.youtube.com/watch?v=…"
+            inputMode="url"
+          />
+        </label>
+        <button onClick={saveVideo} disabled={saving}>
+          {saving ? "Salvando…" : "Salvar vídeo"}
+        </button>
+      </Collapsible>
       {videoMessage && <p className="hint">{videoMessage}</p>}
     </section>
   );
 
   return (
     <main className={embedded ? "embedded" : "catalog"}>
-      {!embedded && (
-      <header className="catalog-header">
-        <img className="logo-small" src="/logo.png" alt="BulkLab" />
-        <div>
-          <h1>Catálogo</h1>
-          <p className="hint">{email}</p>
-        </div>
-        <button className="ghost" onClick={onSignOut}>
-          Sair
-        </button>
-      </header>
-      )}
-
-      {embedded && <h2>Catálogo</h2>}
       {selected ? (
         detail
       ) : (
@@ -282,20 +271,15 @@ export default function Catalog({ email, onSignOut, embedded = false }: { email:
           />
 
           {tab === "exercises" && (
-            <div className="chips">
-              <button className={group === null ? "chip active" : "chip"} onClick={() => setGroup(null)}>
-                Todos
-              </button>
-              {groups.map((name) => (
-                <button
-                  key={name}
-                  className={group === name ? "chip active" : "chip"}
-                  onClick={() => setGroup(group === name ? null : name)}
-                >
-                  {name}
-                </button>
-              ))}
-            </div>
+            <label className="filter-label">
+              Grupo muscular
+              <select value={group ?? ""} onChange={(e) => setGroup(e.target.value || null)}>
+                <option value="">Todos os grupos</option>
+                {groups.map((name) => (
+                  <option key={name} value={name}>{name}</option>
+                ))}
+              </select>
+            </label>
           )}
 
           {loading && <p>Carregando o catálogo…</p>}

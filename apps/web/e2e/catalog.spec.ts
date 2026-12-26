@@ -55,7 +55,8 @@ test("catálogo busca, filtra e abre detalhe com vídeo", async ({ page }) => {
 
   page.on("response", (r) => { if (r.url().includes("/rest/")) console.log("RESP", r.status(), r.url()); });
   await page.goto("/");
-  await page.getByRole("tab", { name: "Catálogo", exact: true }).click();
+  await page.getByRole("button", { name: "Abrir menu" }).click();
+  await page.getByRole("button", { name: "Catálogo", exact: true }).click();
   await expect(page.getByRole("heading", { name: "Catálogo" })).toBeVisible();
   await expect(page.getByText("Tríceps Testa")).toBeVisible();
   await expect(page.getByText("sem vídeo")).toBeVisible();
@@ -65,10 +66,10 @@ test("catálogo busca, filtra e abre detalhe com vídeo", async ({ page }) => {
   await expect(page.getByText("Rosca Direta")).toHaveCount(0);
   await page.getByLabel("Buscar no catálogo").fill("");
 
-  await page.getByRole("button", { name: "Bíceps", exact: true }).click();
+  await page.getByLabel("Grupo muscular").selectOption("Bíceps");
   await expect(page.getByText("Rosca Direta")).toBeVisible();
   await expect(page.getByText("Tríceps Testa")).toHaveCount(0);
-  await page.getByRole("button", { name: "Todos" }).click();
+  await page.getByLabel("Grupo muscular").selectOption("");
 
   await page.getByText("Tríceps Testa").click();
   const frame = page.locator("iframe");
