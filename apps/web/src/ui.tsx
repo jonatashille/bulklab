@@ -17,8 +17,9 @@ export function ContextMenu({ label, actions }: { label: string; actions: MenuAc
     if (!open && buttonRef.current) {
       const rect = buttonRef.current.getBoundingClientRect();
       const width = Math.min(260, window.innerWidth - 32);
+      const menuHeight = actions.length * 46 + 12;
       setPos({
-        top: rect.bottom + 6,
+        top: Math.max(16, Math.min(rect.bottom + 6, window.innerHeight - menuHeight - 16)),
         left: Math.max(16, Math.min(rect.right - width, window.innerWidth - width - 16)),
       });
     }
