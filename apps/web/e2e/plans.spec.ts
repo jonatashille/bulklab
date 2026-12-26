@@ -71,6 +71,7 @@ test("planilhas: lista, detalhe, clone e montador", async ({ page }) => {
   page.on("pageerror", (e) => console.log("PAGEERROR", e.message));
   page.on("console", (m) => { if (m.type() === "error") console.log("CONSOLE", m.text()); });
   await page.goto("/");
+  console.log("BODY", (await page.locator("body").innerText()).slice(0, 500));
   await expect(page.getByRole("heading", { name: "Planilhas" })).toBeVisible();
   await expect(page.getByText("somente leitura")).toBeVisible();
 
