@@ -37,7 +37,11 @@ export default function App() {
       else setState({ kind: "denied", message: ACCESS_MESSAGES[decision.reason] });
     };
     void check();
-    const { data: sub } = client.auth.onAuthStateChange(() => void check());
+    // Não chamar o Supabase dentro do callback de auth: pode travar o
+    // lock de sessão e congelar as consultas seguintes.
+    const { data: sub } = client.auth.onAuthStateChange(() => {
+      setTimeout(() => void check(), 0);
+    });
     return () => sub.subscription.unsubscribe();
   }, []);
 

@@ -53,26 +53,20 @@ test("catálogo busca, filtra e abre detalhe com vídeo", async ({ page }) => {
   }
   await page.route("**/rest/v1/rpc/import_seed_plans", (route) => route.fulfill({ body: "0", contentType: "application/json" }));
 
-  page.on("requestfailed", (r) => console.log("REQFAIL", r.url(), r.failure()?.errorText));
   page.on("response", (r) => { if (r.url().includes("/rest/")) console.log("RESP", r.status(), r.url()); });
-  page.on("pageerror", (e) => console.log("PAGEERROR", e.message));
-  page.on("console", (m) => { if (m.type() === "error") console.log("CONSOLE", m.text()); });
   await page.goto("/");
   await page.getByRole("tab", { name: "Catálogo", exact: true }).click();
   await expect(page.getByRole("heading", { name: "Catálogo" })).toBeVisible();
-  console.log("BODY", (await page.locator("body").innerText()).slice(0, 500));
   await expect(page.getByText("Tríceps Testa")).toBeVisible();
   await expect(page.getByText("sem vídeo")).toBeVisible();
 
   await page.getByLabel("Buscar no catálogo").fill("barra w");
-  console.log("BODY", (await page.locator("body").innerText()).slice(0, 500));
   await expect(page.getByText("Tríceps Testa")).toBeVisible();
   await expect(page.getByText("Rosca Direta")).toHaveCount(0);
   await page.getByLabel("Buscar no catálogo").fill("");
 
   await page.getByRole("button", { name: "Bíceps", exact: true }).click();
   await expect(page.getByText("Rosca Direta")).toBeVisible();
-  console.log("BODY", (await page.locator("body").innerText()).slice(0, 500));
   await expect(page.getByText("Tríceps Testa")).toHaveCount(0);
   await page.getByRole("button", { name: "Todos" }).click();
 
