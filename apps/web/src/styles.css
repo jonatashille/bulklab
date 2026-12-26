@@ -155,4 +155,39 @@ li.card { padding: 8px 8px 8px 16px; }
   font-size: .85rem; color: #9db8a6; flex: 1 1 110px; min-width: 0; }
 .set-block input { width: 100%; min-width: 0; padding: 11px 12px; border-radius: 12px;
   border: 1px solid #2c4a36; background: #0b0f0c; color: #e8f5ec; font-size: 1rem; }
-.drop-row { padding-left: 14px; }
+
+/* --- Registro compacto: série/queda numa linha só, cronômetro enxuto --- */
+.set-row { display: grid; grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr) minmax(0, 1fr) 34px;
+  gap: 8px; align-items: center; min-width: 0; }
+.set-row.bodyweight { grid-template-columns: minmax(0, 1.6fr) minmax(0, 1fr) 34px; }
+.set-head { font-size: .8rem; font-weight: 700; color: #9db8a6; margin-top: 4px; }
+.set-head span { text-align: center; }
+.set-label { min-width: 0; overflow-wrap: break-word; font-size: .95rem; }
+.set-input { width: 100%; min-width: 0; height: 48px; padding: 8px 10px; border-radius: 12px;
+  border: 1px solid #2c4a36; background: #0b0f0c; color: #e8f5ec; font-size: 1.15rem;
+  font-weight: 700; text-align: center; font-variant-numeric: tabular-nums; }
+.set-remove { width: 34px; height: 34px; padding: 0; border-radius: 10px; background: transparent;
+  color: #9db8a6; border: 1px solid #22362a; font-size: .95rem; line-height: 1;
+  display: inline-flex; align-items: center; justify-content: center; }
+.drop-row .set-label { padding-left: 14px; }
+.set-block { gap: 8px; padding-top: 12px; }
+.set-block .chips { gap: 6px; }
+.set-block .chip { padding: 7px 12px; font-size: .88rem; }
+
+/* Cronômetro: enxuto, atalhos numa linha rolável, sem cobrir o conteúdo */
+.plans { padding-bottom: 170px; }
+.timer { padding: 12px 14px; gap: 8px; bottom: max(10px, env(safe-area-inset-bottom)); }
+.timer-clock { font-size: 1.45rem; }
+.timer-shortcuts { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; min-width: 0; }
+.timer-shortcuts .chip { flex: 0 0 auto; white-space: nowrap; padding: 8px 13px; }
+.timer-custom { flex: 0 0 auto; display: inline-flex; gap: 6px; align-items: center; }
+.timer-custom input { height: 38px; }
+.timer .ghost { padding: 8px 14px; }
+
+@media (max-width: 480px) {
+  .set-row { gap: 6px; grid-template-columns: minmax(0, 1.05fr) minmax(0, 1fr) minmax(0, 1fr) 32px; }
+  .set-row.bodyweight { grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr) 32px; }
+  .set-label { font-size: .9rem; }
+  .set-input { height: 46px; font-size: 1.1rem; padding: 6px 6px; }
+  .drop-row .set-label { padding-left: 10px; }
+}

@@ -11,10 +11,40 @@ type State =
   | { kind: "denied"; message: string }
   | { kind: "signed-in"; email: string };
 
+type InstallPrompt = Event & {
+  prompt: () => Promise<void>;
+  userChoice: Promise<{ outcome: "accepted" | "dismissed" }>;
+};
+
 export default function App() {
   const [state, setState] = useState<State>({ kind: "loading" });
   const [area, setArea] = useState<"catalog" | "plans" | "training">("plans");
   const [menuOpen, setMenuOpen] = useState(false);
+  const [installPrompt, setInstallPrompt] = useState<InstallPrompt | null>(null);
+
+  // Convite de instalação do PWA: só aparece no menu quando o
+  // navegador oferece instalar (e some depois de instalado).
+  useEffect(() => {
+    const onPrompt = (event: Event) => {
+      event.preventDefault();
+      setInstallPrompt(event as InstallPrompt);
+    };
+    const onInstalled = () => setInstallPrompt(null);
+    window.addEventListener("beforeinstallprompt", onPrompt);
+    window.addEventListener("appinstalled", onInstalled);
+    return () => {
+      window.removeEventListener("beforeinstallprompt", onPrompt);
+      window.removeEventListener("appinstalled", onInstalled);
+    };
+  }, []);
+
+  const install = async () => {
+    if (!installPrompt) return;
+    await installPrompt.prompt();
+    const choice = await installPrompt.userChoice;
+    if (choice.outcome === "accepted") setInstallPrompt(null);
+    setMenuOpen(false);
+  };
 
   useEffect(() => {
     const client = supabase;
@@ -87,6 +117,11 @@ export default function App() {
                 onClick={() => go("training")}>Treino</button>
               <button type="button" className="drawer-item" disabled>Histórico · em breve</button>
               <div className="drawer-foot">
+                {installPrompt && (
+                  <button type="button" className="drawer-item" onClick={() => void install()}>
+                    ⬇ Instalar app
+                  </button>
+                )}
                 <button type="button" className="drawer-item" onClick={() => void signOut()}>Sair</button>
               </div>
             </nav>

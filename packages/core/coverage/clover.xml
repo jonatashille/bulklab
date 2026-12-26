@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<coverage generated="1798306728106" clover="3.2.0">
-  <project timestamp="1798306728106" name="All files">
+<coverage generated="1798310683704" clover="3.2.0">
+  <project timestamp="1798310683704" name="All files">
     <metrics statements="341" coveredstatements="341" conditionals="195" coveredconditionals="195" methods="40" coveredmethods="40" elements="576" coveredelements="576" complexity="0" loc="341" ncloc="341" packages="1" files="4" classes="4"/>
     <file name="access.ts" path="/home/hatch/workspace/bulklab-repo/packages/core/src/access.ts">
       <metrics statements="27" coveredstatements="27" conditionals="10" coveredconditionals="10" methods="2" coveredmethods="2"/>

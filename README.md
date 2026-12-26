@@ -88,3 +88,19 @@ pipeline, desde que o token tenha permissão.
 <!-- token supabase novo com api keys read -->
 
 <!-- secret anon homologacao ajustado -->
+
+## Instalar como app (PWA)
+
+O BulkLab é um PWA instalável: abre em tela cheia, com ícone próprio,
+e funciona offline depois do primeiro acesso (o registro sincroniza
+quando a rede volta).
+
+No Android com Chrome:
+
+1. Abra o endereço do ambiente (ex.: https://bulklab-homolog.pages.dev)
+   e entre com o Google.
+2. Toque no menu ☰ do app e em **⬇ Instalar app**, se aparecer.
+3. Se não aparecer, use o menu ⋮ do Chrome → **Instalar app** ou
+   **Adicionar à tela inicial**.
+4. Confirme: o ícone do BulkLab aparece na tela inicial e o app abre
+   sem a barra do navegador.

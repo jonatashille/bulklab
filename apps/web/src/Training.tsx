@@ -161,7 +161,7 @@ export function RestTimer({ shortcuts }: { shortcuts: { label: string; seconds: 
           ? <button type="button" className="ghost" onClick={stop}>Parar</button>
           : <span className="hint">início manual</span>}
       </div>
-      <div className="chips">
+      <div className="timer-shortcuts">
         {shortcuts.map((s) => (
           <button key={s.label} type="button" className="chip" onClick={() => start(s.seconds)}>
             {s.label}
@@ -973,49 +973,48 @@ function ItemEditor({ item, exercise, prescribed, existing, allTechniques,
         </p>
       )}
 
+      <div className={bodyweight ? "set-row set-head bodyweight" : "set-row set-head"} aria-hidden="true">
+        <span />
+        <span>reps</span>
+        {!bodyweight && <span>carga (kg)</span>}
+        <span />
+      </div>
       {sets.map((set, index) => (
         <div key={index} className="set-block">
-          <div className="row">
-            <strong>
+          <div className={bodyweight ? "set-row bodyweight" : "set-row"}>
+            <strong className="set-label">
               {set.kind === "warmup" ? "Aquecimento" : set.kind === "extra" ? "Extra"
                 : set.kind === "other_side" ? "Outro lado" : `Série ${index + 1}`}
             </strong>
-            <label>reps
-              <input type="number" min={0} inputMode="numeric"
-                aria-label={`Repetições da série ${index + 1}`}
-                value={set.reps ?? ""} onChange={(e) => patchSet(index, { reps: numOrNull(e.target.value) })} />
-            </label>
+            <input type="number" min={0} inputMode="numeric" className="set-input"
+              aria-label={`Repetições da série ${index + 1}`}
+              value={set.reps ?? ""} onChange={(e) => patchSet(index, { reps: numOrNull(e.target.value) })} />
             {!bodyweight && (
-              <label>carga (kg)
-                <input type="number" min={0} step="0.5" inputMode="decimal"
-                  aria-label={`Carga da série ${index + 1}`}
-                  value={set.loadKg ?? ""} onChange={(e) => patchSet(index, { loadKg: numOrNull(e.target.value) })} />
-              </label>
+              <input type="number" min={0} step="0.5" inputMode="decimal" className="set-input"
+                aria-label={`Carga da série ${index + 1}`}
+                value={set.loadKg ?? ""} onChange={(e) => patchSet(index, { loadKg: numOrNull(e.target.value) })} />
             )}
+            <button type="button" className="set-remove" aria-label={`Remover série ${index + 1}`}
+              onClick={() => setSets(sets.filter((_, i) => i !== index))}>✕</button>
           </div>
           {set.drops.map((drop, dropIndex) => (
-            <div key={dropIndex} className="row drop-row">
-              <span className="hint">
+            <div key={dropIndex} className={bodyweight ? "set-row drop-row bodyweight" : "set-row drop-row"}>
+              <span className="set-label hint">
                 ↳ queda {dropIndex + 1}{drop.pauseSec > 0 ? ` (pausa ${drop.pauseSec}s)` : " (sem pausa)"}
               </span>
-              <label>reps
-                <input type="number" min={0} inputMode="numeric"
-                  aria-label={`Repetições da queda ${dropIndex + 1} da série ${index + 1}`}
-                  value={drop.reps ?? ""}
-                  onChange={(e) => patchDrop(index, dropIndex, { reps: numOrNull(e.target.value) })} />
-              </label>
+              <input type="number" min={0} inputMode="numeric" className="set-input"
+                aria-label={`Repetições da queda ${dropIndex + 1} da série ${index + 1}`}
+                value={drop.reps ?? ""}
+                onChange={(e) => patchDrop(index, dropIndex, { reps: numOrNull(e.target.value) })} />
               {!bodyweight && (
-                <label>carga (kg)
-                  <input type="number" min={0} step="0.5" inputMode="decimal"
-                    aria-label={`Carga da queda ${dropIndex + 1} da série ${index + 1}`}
-                    value={drop.loadKg ?? ""}
-                    onChange={(e) => patchDrop(index, dropIndex, { loadKg: numOrNull(e.target.value) })} />
-                </label>
+                <input type="number" min={0} step="0.5" inputMode="decimal" className="set-input"
+                  aria-label={`Carga da queda ${dropIndex + 1} da série ${index + 1}`}
+                  value={drop.loadKg ?? ""}
+                  onChange={(e) => patchDrop(index, dropIndex, { loadKg: numOrNull(e.target.value) })} />
               )}
-              <button type="button" className="chip"
-                onClick={() => patchSet(index, { drops: set.drops.filter((_, j) => j !== dropIndex) })}>
-                Remover queda
-              </button>
+              <button type="button" className="set-remove"
+                aria-label={`Remover queda ${dropIndex + 1} da série ${index + 1}`}
+                onClick={() => patchSet(index, { drops: set.drops.filter((_, j) => j !== dropIndex) })}>✕</button>
             </div>
           ))}
           <div className="chips">
@@ -1031,10 +1030,6 @@ function ItemEditor({ item, exercise, prescribed, existing, allTechniques,
             <button type="button" className="chip" onClick={() =>
               patchSet(index, { drops: [...set.drops, { reps: null, loadKg: null, pauseSec: set.drops[0]?.pauseSec ?? 0 }] })}>
               + Queda
-            </button>
-            <button type="button" className="chip"
-              onClick={() => setSets(sets.filter((_, i) => i !== index))}>
-              Remover série
             </button>
           </div>
           {(item.rest_min || item.rest_max) && index < sets.length - 1 && (

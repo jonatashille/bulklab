@@ -127,3 +127,112 @@ test("celular: planilhas, montador, edição de item e catálogo sem overflow", 
   await expect(page.getByText(/Ainda sem vídeo confiável/)).toBeVisible();
   await expectNoHorizontalOverflow(page, "detalhe do catálogo");
 });
+
+test("celular: registro com queda compacto, sem overflow, e PWA instalável", async ({ page }) => {
+  const email = "teste@example.com";
+  const owner = "00000000-0000-0000-0000-000000000001";
+  await page.addInitScript(
+    ([key, session]) => window.localStorage.setItem(key, session),
+    [
+      "sb-example-auth-token",
+      JSON.stringify({
+        access_token: "token-de-teste",
+        refresh_token: "refresh-de-teste",
+        expires_at: Math.floor(Date.now() / 1000) + 3600,
+        token_type: "bearer",
+        user: { id: owner, email, aud: "authenticated", role: "authenticated" },
+      }),
+    ] as const,
+  );
+  const tables: Record<string, Record<string, unknown>[]> = {
+    plans: [{ id: "plan-1", name: "Planilha Teste", readonly: true, draft: false, availability: "available" }],
+    plan_weeks: [{ id: "week-1", plan_id: "plan-1", week_number: 1 }],
+    plan_days: [{ id: "day-1", plan_id: "plan-1", week_id: "week-1", day_key: "seg", focus: "Braço", position: 0 }],
+    plan_items: [{
+      id: "item-1", plan_id: "plan-1", day_id: "day-1", exercise_id: 1,
+      display_name: "Tríceps Pulley com Corda c/ Mãos Juntas", position: 0, sets: 3,
+      reps_label: "8-12", rest_min: 60, rest_max: 90, variation: "", note: "",
+      group_key: null, group_kind: null, group_rest_sec: null,
+    }],
+    plan_item_techniques: [{
+      id: "pt-1", plan_id: "plan-1", item_id: "item-1", technique_id: 1,
+      scope: "exercise", set_index: null, params: { drops: 1, pauseSec: 0 }, position: 0,
+    }],
+    plan_day_own_items: [],
+    exercises: [{
+      id: 1, name: "Tríceps Pulley com Corda", muscle_group: "Tríceps", modality: "musculação",
+      video_url: null, video_status: "missing",
+    }],
+    techniques: [{
+      id: 1, name: "Drop-Set", kind: "estrutura", description: "Queda sem pausa.",
+      params: { drops: 1, pauseSec: 0 }, video_url: null,
+    }],
+    exercise_aliases: [],
+    executions: [], execution_days: [], execution_records: [], execution_own_items: [],
+  };
+  await page.route("**/rest/v1/*", (route) => {
+    const url = new URL(route.request().url());
+    const table = url.pathname.split("/").pop() ?? "";
+    const rows = tables[table];
+    if (!rows) return route.fulfill({ json: [] });
+    if (route.request().method() === "GET") return route.fulfill({ json: rows });
+    const body = route.request().postDataJSON() as Record<string, unknown> | Record<string, unknown>[];
+    for (const row of Array.isArray(body) ? body : [body]) {
+      const index = rows.findIndex((r) => r.id === row.id);
+      if (index >= 0) rows[index] = { ...rows[index], ...row };
+      else rows.push(row);
+    }
+    return route.fulfill({ status: 201, json: body });
+  });
+  await page.route("**/rest/v1/invites*", (route) =>
+    route.fulfill({ json: { email, status: "approved" } }));
+  await page.route("**/rest/v1/rpc/import_seed_plans", (route) =>
+    route.fulfill({ body: "0", contentType: "application/json" }));
+
+  await page.goto("/");
+  await page.getByRole("button", { name: "Abrir menu" }).click();
+  await page.getByRole("button", { name: "Treino", exact: true }).click();
+  await page.getByRole("button", { name: "Iniciar", exact: true }).click();
+  await page.getByRole("button", { name: "Iniciar execução" }).click();
+  await page.getByRole("button", { name: /Ações de Tríceps Pulley/ }).click();
+  await page.getByRole("menuitem", { name: "Registrar" }).click();
+  await expect(page.getByLabel("Repetições da queda 1 da série 1")).toBeVisible();
+
+  // Campos compactos: altura de input normal, nunca quadradão.
+  const heights = await page.evaluate(() =>
+    [...document.querySelectorAll<HTMLElement>(".set-input")].map(
+      (el) => el.getBoundingClientRect().height));
+  expect(heights.length).toBeGreaterThan(0);
+  expect(Math.max(...heights)).toBeLessThanOrEqual(56);
+
+  // Série e queda numa linha só: reps e carga lado a lado, alinhados.
+  const alignment = await page.evaluate(() => {
+    const reps = document.querySelector<HTMLElement>(
+      '[aria-label="Repetições da queda 1 da série 1"]')!.getBoundingClientRect();
+    const load = document.querySelector<HTMLElement>(
+      '[aria-label="Carga da queda 1 da série 1"]')!.getBoundingClientRect();
+    const setReps = document.querySelector<HTMLElement>(
+      '[aria-label="Repetições da série 1"]')!.getBoundingClientRect();
+    return { sameRow: Math.abs(reps.top - load.top) < 2, aligned: Math.abs(reps.left - setReps.left) < 2 };
+  });
+  expect(alignment).toEqual({ sameRow: true, aligned: true });
+  await expectNoHorizontalOverflow(page, "registro com queda aberta");
+
+  // PWA: manifest válido, ícones respondendo e service worker registrado.
+  const pwa = await page.evaluate(async () => {
+    const manifest = await (await fetch("/manifest.webmanifest")).json();
+    const iconsOk = await Promise.all(
+      manifest.icons.map(async (icon: { src: string }) => (await fetch(icon.src)).ok));
+    const registration = await navigator.serviceWorker.ready;
+    return {
+      name: manifest.name, display: manifest.display, startUrl: manifest.start_url,
+      scope: manifest.scope, iconsOk, swActive: Boolean(registration.active),
+    };
+  });
+  expect(pwa.name).toBe("BulkLab");
+  expect(pwa.display).toBe("standalone");
+  expect(pwa.startUrl).toBe("/");
+  expect(pwa.scope).toBe("/");
+  expect(pwa.iconsOk.every(Boolean)).toBe(true);
+  expect(pwa.swActive).toBe(true);
+});
