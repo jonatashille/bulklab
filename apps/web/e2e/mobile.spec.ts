@@ -217,6 +217,20 @@ test("celular: registro com queda compacto, sem overflow, e PWA instalável", as
   expect(timerBox).not.toBeNull();
   expect(Math.abs(timerBox!.y + timerBox!.height - 844)).toBeLessThanOrEqual(1);
 
+  // Rolando até o fim da lista, o cronômetro continua fixo no rodapé
+  // da viewport (não sobe junto com a página) e o último card não fica
+  // escondido atrás dele.
+  await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight));
+  await page.waitForTimeout(300);
+  const scrolledTimer = await page.locator(".timer").boundingBox();
+  expect(Math.abs(scrolledTimer!.y + scrolledTimer!.height - 844)).toBeLessThanOrEqual(1);
+  const lastCardBottom = await page.evaluate(() => {
+    const cards = [...document.querySelectorAll<HTMLElement>(".exercise-card")];
+    return cards[cards.length - 1].getBoundingClientRect().bottom;
+  });
+  expect(lastCardBottom).toBeLessThanOrEqual(scrolledTimer!.y + 1);
+  await page.evaluate(() => window.scrollTo(0, 0));
+
   // Botão direto de registro, alvo de toque confortável, um toque só.
   const register = page.getByRole("button", { name: /Registrar Tríceps Pulley/ });
   const registerBox = await register.boundingBox();
