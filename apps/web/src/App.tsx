@@ -1,10 +1,16 @@
 import { useEffect, useRef, useState } from "react";
-import { decideAccess, ACCESS_MESSAGES, type Invite } from "@bulklab/core";
+import {
+  decideAccess, ACCESS_MESSAGES, THEME_PREFERENCES,
+  type Invite, type ThemePreference,
+} from "@bulklab/core";
 import { supabase } from "./supabase";
 import Catalog from "./Catalog";
 import Plans from "./Plans";
 import Training from "./Training";
 import { loadCache } from "./sync";
+import {
+  applyTheme, loadThemePreference, saveThemePreference, watchSystemTheme,
+} from "./theme";
 
 // Abrir o app com execução ativa cai direto no Treino (dia de hoje).
 function initialArea(): "catalog" | "plans" | "training" {
@@ -28,6 +34,18 @@ export default function App() {
   const [area, setArea] = useState<"catalog" | "plans" | "training">(initialArea);
   const navigatedRef = useRef(false);
   const [menuOpen, setMenuOpen] = useState(false);
+  const [theme, setTheme] = useState<ThemePreference>(loadThemePreference);
+  const themeRef = useRef(theme);
+  themeRef.current = theme;
+
+  const chooseTheme = (preference: ThemePreference) => {
+    setTheme(preference);
+    saveThemePreference(preference);
+    applyTheme(preference);
+  };
+
+  // Em Sistema, acompanha a troca de tema do aparelho na hora.
+  useEffect(() => watchSystemTheme(() => themeRef.current), []);
   const [installPrompt, setInstallPrompt] = useState<InstallPrompt | null>(null);
 
   // Convite de instalação do PWA: só aparece no menu quando o
@@ -133,6 +151,7 @@ export default function App() {
               <button type="button" className={area === "training" ? "drawer-item active" : "drawer-item"}
                 onClick={() => go("training")}>Treino</button>
               <button type="button" className="drawer-item" disabled>Histórico · em breve</button>
+              <ThemePicker value={theme} onChange={chooseTheme} />
               <div className="drawer-foot">
                 {installPrompt && (
                   <button type="button" className="drawer-item" onClick={() => void install()}>
@@ -160,6 +179,7 @@ export default function App() {
           <button onClick={signIn} disabled={!supabase}>Entrar com Google</button>
         </>
       )}
+      <ThemePicker value={theme} onChange={chooseTheme} />
       {state.kind === "denied" && (
         <>
           <p>{state.message}</p>
@@ -167,5 +187,28 @@ export default function App() {
         </>
       )}
     </main>
+  );
+}
+
+
+/** Tema do app: Sistema, Claro ou Escuro, salvo no aparelho. */
+function ThemePicker({ value, onChange }: {
+  value: ThemePreference;
+  onChange: (preference: ThemePreference) => void;
+}) {
+  return (
+    <div className="theme-picker">
+      <span className="hint">Tema</span>
+      <div className="theme-options" role="group" aria-label="Tema do app">
+        {THEME_PREFERENCES.map((option) => (
+          <button key={option.value} type="button"
+            className={value === option.value ? "theme-option active" : "theme-option"}
+            aria-pressed={value === option.value}
+            onClick={() => onChange(option.value)}>
+            {option.label}
+          </button>
+        ))}
+      </div>
+    </div>
   );
 }

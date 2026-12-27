@@ -158,3 +158,25 @@ Decisões fechadas com ele, nesta ordem:
   descrição; "Aquecer Antes" libera o aquecimento; exercício
   unilateral/alternado libera o outro lado; todo o resto nasce
   desligado.
+
+## Tema claro, escuro e sistema (27/12/2026)
+
+Pedido do Jonatas junto com a tela clean: opção de tema claro e
+escuro no app, podendo escolher no app ou usar a do sistema.
+
+- Seletor **Sistema / Claro / Escuro** no menu ☰ (e na tela de
+  login), salvo no aparelho (`localStorage`).
+- Em Sistema, segue `prefers-color-scheme` e reage na hora à troca
+  do tema do aparelho. Escolha manual vence o sistema e sobrevive ao
+  recarregar.
+- Tema aplicado antes do primeiro paint (script no `index.html`),
+  sem piscar o tema errado; `meta theme-color` acompanha o tema
+  efetivo. O manifest do PWA mantém o fundo escuro da marca — é o
+  limite do formato, que não aceita tema por esquema.
+- Cores viraram variáveis CSS; o claro mantém a identidade verde
+  (destaque verde escuro sobre fundo claro) com contraste legível em
+  login, catálogo, planilhas, montador, treino, modal, cronômetro e
+  menus.
+- Regra pura em `packages/core/src/theme.ts`, com testes; cenário
+  Playwright cobre os três modos, persistência, reação ao sistema e
+  ausência de overflow nos dois temas.
