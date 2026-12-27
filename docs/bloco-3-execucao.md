@@ -277,3 +277,29 @@ Quatro ajustes anotados por Jonatas testando, implementados de uma vez:
    configuração de exibição do descanso da planilha: desligada, fica
    só a linha. Regra pura `setDividerAfter` em
    `packages/core/src/execution.ts`, com testes.
+
+## Lista de ajustes de 27/12/2026 à noite
+
+Três ajustes anotados por Jonatas testando, implementados de uma vez:
+
+1. **Cronômetro mais limpo**: saíram os textos "Descanso" e "início
+   manual"; o relógio fica centralizado e maior, aproveitando o
+   espaço. Atalhos e play/pausa/stop como antes.
+2. **Copiar série anterior por série**: um botão só, embaixo da série
+   completa (depois do outro lado), copiando a série anterior inteira
+   — os dois lados e as quedas — em vez de um botão por linha.
+   Respeita a configuração por planilha. Regra pura
+   `copyPreviousSeries` em `packages/core/src/execution.ts`, com
+   testes.
+3. **Seletor de semanas em grade**: saiu o combo box. No Treino, texto
+   "Você está na Semana X de N · faltam Y semanas · termina na semana
+   de DD/MM a DD/MM", grade com todas as semanas numeradas e
+   clicáveis, estado por cor (concluída com ✓, atual com contorno,
+   futura planejada, futura sem planilha) e legenda embaixo, nas cores
+   dos temas claro/escuro. Semana bloqueada continua clicável para
+   ver; o registro segue bloqueado até a atual fechar. Ações da
+   semana (pular/empurrar) continuam no ⋯ ao lado do resumo. No
+   detalhe da planilha, a mesma grade (sem resumo nem legenda;
+   semana sem dias aparece vazia), com adicionar/duplicar/remover
+   semana no ⋯. Regra pura `weekSummary` em
+   `packages/core/src/execution.ts`, com testes.

@@ -104,3 +104,52 @@ export function Collapsible({
     </div>
   );
 }
+
+export interface WeekGridCell {
+  weekNumber: number;
+  state: "completed" | "current" | "future" | "empty" | "planned";
+}
+
+/**
+ * Grade de semanas: todas visíveis e clicáveis, estado por cor.
+ * Concluída com ✓, atual com contorno, futura planejada, futura sem
+ * planilha vazia. Semana bloqueada continua clicável para ver — quem
+ * bloqueia o registro é a tela de treino, como antes.
+ */
+export function WeekGrid({ cells, selected, onSelect, legend = true }: {
+  cells: WeekGridCell[];
+  selected: number;
+  onSelect: (weekNumber: number) => void;
+  legend?: boolean;
+}) {
+  const stateLabel: Record<WeekGridCell["state"], string> = {
+    completed: "concluída", current: "atual", future: "futura planejada",
+    empty: "futura sem planilha", planned: "planejada",
+  };
+  return (
+    <div className="week-grid-wrap">
+      <div className="week-grid" role="group" aria-label="Semanas">
+        {cells.map((cell) => (
+          <button key={cell.weekNumber} type="button"
+            className={[
+              "week-cell", `week-${cell.state}`,
+              cell.weekNumber === selected ? "selected" : "",
+            ].filter(Boolean).join(" ")}
+            aria-label={`Semana ${cell.weekNumber}, ${stateLabel[cell.state]}`}
+            aria-pressed={cell.weekNumber === selected}
+            onClick={() => onSelect(cell.weekNumber)}>
+            {cell.weekNumber}{cell.state === "completed" ? "✓" : ""}
+          </button>
+        ))}
+      </div>
+      {legend && (
+        <p className="week-legend" aria-hidden="true">
+          <span><i className="week-dot week-completed" /> concluída</span>
+          <span><i className="week-dot week-current" /> atual</span>
+          <span><i className="week-dot week-future" /> futura planejada</span>
+          <span><i className="week-dot week-empty" /> futura sem planilha</span>
+        </p>
+      )}
+    </div>
+  );
+}

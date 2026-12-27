@@ -1,17 +1,18 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
-  DAY_LABELS, SCOPE_LABELS, cleanSets, countedSets, ensureOtherSidePerSet, initialSets,
-  initialTrainingDay, isExecutionFinished, isWeekClosed, isWeekUnlocked, lastRecordFor,
+  DAY_LABELS, SCOPE_LABELS, cleanSets, copyPreviousSeries, countedSets,
+  ensureOtherSidePerSet, initialSets,
+  initialTrainingDay, isExecutionFinished, isWeekUnlocked, lastRecordFor,
   maxLoad, openWeek, personalRecord, plannedDate, prescriptionLabel,
   pushWeek, resolveRecordDisplay, setDividerAfter, setsVolume, skipWeek, swapDays,
-  techniqueAppliesToSet,
+  techniqueAppliesToSet, weekSummary,
   validateTechniques, withTechniqueParamDefaults, youtubeEmbedUrl,
   type DayStatus, type ExecutionStatus, type PrescribedTechnique,
   type RecordDisplayOverrides, type RecordedSet, type SetKind,
   type TechniqueScope,
 } from "@bulklab/core";
 import { supabase } from "./supabase";
-import { Collapsible, ContextMenu } from "./ui";
+import { Collapsible, ContextMenu, WeekGrid } from "./ui";
 import { flushQueue, loadCache, onQueueChange, queueMutation, saveCache } from "./sync";
 
 interface Plan { id: string; name: string; readonly: boolean; draft: boolean; availability: string; record_display: RecordDisplayOverrides | null; }
@@ -84,6 +85,10 @@ function todayIso(): string {
 function fmtDate(iso: string): string {
   const [y, m, d] = iso.split("-");
   return `${d}/${m}/${y}`;
+}
+function fmtDayMonth(iso: string): string {
+  const [, m, d] = iso.split("-");
+  return `${d}/${m}`;
 }
 async function fetchAll<T>(table: string): Promise<T[]> {
   const rows: T[] = [];
@@ -249,10 +254,8 @@ export function RestTimer({ shortcuts }: { shortcuts: { label: string; seconds: 
     : `${Math.floor(remaining / 60)}:${String(remaining % 60).padStart(2, "0")}`;
   return (
     <section className="card timer" aria-label="Cronômetro de descanso">
-      <div className="row-between">
-        <strong>Descanso</strong>
+      <div className="timer-head">
         <span className="timer-clock" role="timer">{mmss}</span>
-        <span className="hint">início manual</span>
       </div>
       <div className="timer-shortcuts">
         {shortcuts.map((s) => (
@@ -659,42 +662,49 @@ export default function Training() {
             {currentOpenWeek ? ` · semana aberta: ${currentOpenWeek}` : " · todas as semanas fechadas"}
           </p>
 
-          <div className="row-between">
-            <label className="filter-label grow">Semana
-              <select aria-label="Semana" value={shownWeek}
-                onChange={(e) => { setWeekNumber(Number(e.target.value)); setExecDayId(null); }}>
-                {[...new Set(execDays.map((d) => d.week_number))].sort((a, b) => a - b).map((n) => (
-                  <option key={n} value={n}>
-                    Semana {n}{isWeekClosed(coreDays, n) ? " ✓ fechada" : n === currentOpenWeek ? " · aberta" : " · bloqueada"}
-                  </option>
-                ))}
-              </select>
-            </label>
-            <ContextMenu label="Ações da semana" actions={[
-              {
-                label: "Pular semana (pendentes)",
-                onClick: () => {
-                  const next = skipWeek(coreDays, shownWeek).map((cd) => {
-                    const orig = execDays.find((d) => d.id === cd.id)!;
-                    return cd.status !== orig.status
-                      ? { ...orig, status: cd.status, closed_at: new Date().toISOString() } : orig;
-                  });
-                  updateDays(next, `Semana ${shownWeek} pulada nos treinos pendentes.`);
-                  afterDayChange(next);
-                },
-              },
-              {
-                label: "Empurrar semana (+7 dias)",
-                onClick: () => {
-                  const next = pushWeek(coreDays, shownWeek).map((cd) => {
-                    const orig = execDays.find((d) => d.id === cd.id)!;
-                    return { ...orig, planned_date: cd.plannedDate };
-                  });
-                  updateDays(next, `Semana ${shownWeek} empurrada em 7 dias.`);
-                },
-              },
-            ]} />
-          </div>
+          {(() => {
+            const summary = weekSummary(coreDays,
+              data.weeks.filter((w) => w.plan_id === execution.plan_id).length);
+            return (
+              <>
+                <div className="row-between">
+                  <p className="week-summary">
+                    Você está na Semana {summary.current} de {summary.total}
+                    {" · "}faltam {summary.remaining} semana{summary.remaining === 1 ? "" : "s"}
+                    {summary.endsOn
+                      ? ` · termina na semana de ${fmtDayMonth(summary.endsOn.start)} a ${fmtDayMonth(summary.endsOn.end)}`
+                      : ""}.
+                  </p>
+                  <ContextMenu label="Ações da semana" actions={[
+                    {
+                      label: "Pular semana (pendentes)",
+                      onClick: () => {
+                        const next = skipWeek(coreDays, shownWeek).map((cd) => {
+                          const orig = execDays.find((d) => d.id === cd.id)!;
+                          return cd.status !== orig.status
+                            ? { ...orig, status: cd.status, closed_at: new Date().toISOString() } : orig;
+                        });
+                        updateDays(next, `Semana ${shownWeek} pulada nos treinos pendentes.`);
+                        afterDayChange(next);
+                      },
+                    },
+                    {
+                      label: "Empurrar semana (+7 dias)",
+                      onClick: () => {
+                        const next = pushWeek(coreDays, shownWeek).map((cd) => {
+                          const orig = execDays.find((d) => d.id === cd.id)!;
+                          return { ...orig, planned_date: cd.plannedDate };
+                        });
+                        updateDays(next, `Semana ${shownWeek} empurrada em 7 dias.`);
+                      },
+                    },
+                  ]} />
+                </div>
+                <WeekGrid cells={summary.cells} selected={shownWeek}
+                  onSelect={(n) => { setWeekNumber(n); setExecDayId(null); }} />
+              </>
+            );
+          })()}
 
           <div className="day-tabs" role="tablist" aria-label="Dias da semana">
             {weekDays.map((d) => (
@@ -1318,6 +1328,15 @@ function ItemEditor({ item, exercise, prescribed, existing, allTechniques,
           || (x.kind === "other_side" && display.otherSide)
           || (x.kind === "extra" && display.extraSet));
         const divider = setDividerAfter(set.kind, nextVisible?.kind ?? null);
+        // Copiar série anterior: um botão só, embaixo da série
+        // completa (depois do outro lado), copiando a série toda.
+        const isSeriesEnd = (set.kind === "normal" || set.kind === "extra"
+            || set.kind === "other_side")
+          && nextVisible?.kind !== "other_side";
+        const seriesStartsBefore = sets.slice(0, index)
+          .filter((x) => x.kind === "normal" || x.kind === "extra").length;
+        const hasPreviousSeries = set.kind === "other_side"
+          ? seriesStartsBefore >= 2 : seriesStartsBefore >= 1;
         const restText = divider === "rest" && display.restHint && (item.rest_min || item.rest_max)
           ? `descanso ${item.rest_min ?? item.rest_max}${
             item.rest_max && item.rest_max !== item.rest_min ? `–${item.rest_max}` : ""}s`
@@ -1370,14 +1389,11 @@ function ItemEditor({ item, exercise, prescribed, existing, allTechniques,
             </div>
           ))}
           <div className="chips">
-            {display.copyPrevious && sets.slice(0, index).some((x) => x.kind === set.kind) && (
-              <button type="button" className="chip" onClick={() => {
-                const prev = [...sets.slice(0, index)].reverse().find((x) => x.kind === set.kind)!;
-                patchSet(index, {
-                  reps: prev.reps, loadKg: prev.loadKg,
-                  drops: prev.drops.map((d) => ({ ...d })),
-                });
-              }}>Copiar série anterior</button>
+            {display.copyPrevious && isSeriesEnd && hasPreviousSeries && (
+              <button type="button" className="chip"
+                onClick={() => setSets(copyPreviousSeries(sets, index))}>
+                Copiar série anterior
+              </button>
             )}
             {display.drops && (
               <button type="button" className="chip" onClick={() =>

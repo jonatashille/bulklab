@@ -1,9 +1,9 @@
 import { describe, expect, it } from "vitest";
 import {
-  addDays, cleanSets, countedSets, dequeueOp, enqueueOp, ensureOtherSidePerSet, initialSets, initialTrainingDay,
+  addDays, cleanSets, copyPreviousSeries, countedSets, dequeueOp, enqueueOp, ensureOtherSidePerSet, initialSets, initialTrainingDay,
   isExecutionFinished, isWeekClosed, isWeekUnlocked, lastRecordFor, maxLoad,
   nextOp, openWeek, personalRecord, plannedDate, pushWeek, setDividerAfter, setsVolume,
-  skipWeek, swapDays, techniqueComboKey,
+  skipWeek, swapDays, techniqueComboKey, weekSummary,
   type ExecutionDayLike, type RecordedSet, type SyncOp,
 } from "./execution.js";
 
@@ -249,5 +249,76 @@ describe("fila offline", () => {
     const queue = enqueueOp([op("1", "a")], op("2", "a", "delete"));
     expect(queue.map((q) => q.id)).toEqual(["2"]);
     expect(nextOp([])).toBeNull();
+  });
+});
+
+describe("grade de semanas", () => {
+  it("resumo: semana atual, restantes, término e estado de cada semana", () => {
+    // Semana 1 fechada, 2 aberta, 3 futura com dias, 4 vazia na planilha.
+    const days = [
+      day("a", 1, "completed", "2026-12-28"),
+      day("b", 2, "pending", "2027-01-04"),
+      day("c", 3, "pending", "2027-01-11"),
+    ];
+    const summary = weekSummary(days, 4);
+    expect(summary.total).toBe(4);
+    expect(summary.current).toBe(2);
+    expect(summary.remaining).toBe(2);
+    expect(summary.cells.map((c) => c.state)).toEqual(
+      ["completed", "current", "future", "empty"]);
+    // Termina na semana final (domingo a sábado), mesmo ela sendo vazia.
+    expect(summary.endsOn).toEqual({ start: "2027-01-17", end: "2027-01-23" });
+  });
+  it("tudo fechado: está na última e não falta nenhuma", () => {
+    const days = [day("a", 1, "completed", "2026-12-28"), day("b", 2, "skipped", "2027-01-04")];
+    const summary = weekSummary(days, 2);
+    expect(summary.current).toBe(2);
+    expect(summary.remaining).toBe(0);
+    expect(summary.cells.map((c) => c.state)).toEqual(["completed", "completed"]);
+    expect(summary.endsOn).toEqual({ start: "2027-01-03", end: "2027-01-09" });
+  });
+  it("sem dias nem semanas: resumo vazio", () => {
+    expect(weekSummary([], 0)).toEqual(
+      { total: 0, current: 0, remaining: 0, endsOn: null, cells: [] });
+  });
+});
+
+describe("copiar série anterior inteira", () => {
+  it("copia os dois lados e as quedas da série anterior de uma vez", () => {
+    const sets = [
+      set({ kind: "warmup", reps: 10, loadKg: 10 }),
+      set({ reps: 10, loadKg: 20, drops: [{ reps: 6, loadKg: 15, pauseSec: 0 }] }),
+      set({ kind: "other_side", reps: 9, loadKg: 20, drops: [{ reps: 5, loadKg: 15, pauseSec: 0 }] }),
+      set({ reps: null, loadKg: null, drops: [{ reps: null, loadKg: null, pauseSec: 0 }] }),
+      set({ kind: "other_side", reps: null, loadKg: null, drops: [{ reps: null, loadKg: null, pauseSec: 0 }] }),
+    ];
+    // Tanto faz tocar a partir da série ou do outro lado dela.
+    for (const target of [3, 4]) {
+      const out = copyPreviousSeries(sets, target);
+      expect(out[3]).toMatchObject({ reps: 10, loadKg: 20 });
+      expect(out[3].drops).toEqual([{ reps: 6, loadKg: 15, pauseSec: 0 }]);
+      expect(out[4]).toMatchObject({ reps: 9, loadKg: 20 });
+      expect(out[4].drops).toEqual([{ reps: 5, loadKg: 15, pauseSec: 0 }]);
+      expect(out[0]).toEqual(sets[0]); // aquecimento intacto
+    }
+  });
+  it("primeira série e aquecimento não copiam nada", () => {
+    const sets = [set({ kind: "warmup", reps: 10, loadKg: 10 }), set({ reps: 10, loadKg: 20 })];
+    expect(copyPreviousSeries(sets, 1)).toBe(sets);
+    expect(copyPreviousSeries(sets, 0)).toBe(sets);
+  });
+  it("extra copia da série anterior; linha sem correspondente fica como está", () => {
+    const sets = [
+      set({ reps: 10, loadKg: 20 }),
+      set({ kind: "extra", reps: null, loadKg: null }),
+      set({ kind: "other_side", reps: 7, loadKg: 18 }),
+    ];
+    const out = copyPreviousSeries(sets, 1);
+    expect(out[1]).toMatchObject({ reps: 10, loadKg: 20 });
+    expect(out[2]).toMatchObject({ reps: 7, loadKg: 18 }); // anterior sem outro lado
+    const afterExtra = copyPreviousSeries([
+      set({ kind: "extra", reps: 6, loadKg: 22 }), set({ reps: null, loadKg: null }),
+    ], 1);
+    expect(afterExtra[1]).toMatchObject({ reps: 6, loadKg: 22 });
   });
 });

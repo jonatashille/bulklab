@@ -25,7 +25,7 @@ test("treino: execução, registro com drop, semana seguinte e offline", async (
       { id: "plan-1", name: "Planilha Teste", readonly: true, draft: false, availability: "available", record_display: {} },
       // Outra planilha com comentário e série extra ligados na planilha.
       { id: "plan-2", name: "Outra Planilha", readonly: false, draft: false, availability: "available",
-        record_display: { comment: true, extraSet: true, restHint: true } },
+        record_display: { comment: true, extraSet: true, restHint: true, copyPrevious: true } },
     ],
     plan_weeks: [
       { id: "week-1", plan_id: "plan-1", week_number: 1 },
@@ -134,6 +134,12 @@ test("treino: execução, registro com drop, semana seguinte e offline", async (
   await page.getByRole("button", { name: "Iniciar", exact: true }).first().click();
   await page.getByRole("button", { name: "Iniciar execução" }).click();
   await expect(page.getByText(/Execução ativa/)).toBeVisible();
+  // Grade de semanas: resumo, todas visíveis com estado por cor e legenda.
+  await expect(page.getByText(/Você está na Semana 1 de 2 · faltam 1 semana · termina na semana de \d{2}\/\d{2} a \d{2}\/\d{2}\./)).toBeVisible();
+  await expect(page.getByRole("button", { name: "Semana 1, atual" })).toHaveClass(/week-current/);
+  await expect(page.getByRole("button", { name: "Semana 2, futura planejada" })).toHaveClass(/week-future/);
+  await expect(page.locator(".week-legend")).toContainText("concluída");
+  await expect(page.locator(".week-legend")).toContainText("futura sem planilha");
   await expect(page.getByText("1. Supino Reto")).toBeVisible();
   // Exercício atual: card destacado com halter, sem o texto "atual".
   await expect(page.locator(".exercise-card.current-card")).toHaveCount(1);
@@ -191,8 +197,18 @@ test("treino: execução, registro com drop, semana seguinte e offline", async (
   // a linha, sem texto e sem "descanso sugerido".
   await expect(page.getByRole("dialog").locator(".set-divider")).toHaveCount(1);
   await expect(page.getByRole("dialog").getByText(/descanso/)).toHaveCount(0);
-  // Cronômetro continua visível com o modal aberto.
+  // Cronômetro continua visível com o modal aberto, sem os textos
+  // "Descanso"/"início manual" e com o relógio centralizado e maior.
   await expect(page.locator(".timer")).toBeVisible();
+  await expect(page.locator(".timer").getByText("Descanso", { exact: true })).toHaveCount(0);
+  await expect(page.locator(".timer").getByText("início manual")).toHaveCount(0);
+  const clock = page.getByRole("timer");
+  const clockBox = await clock.boundingBox();
+  const timerBox2 = await page.locator(".timer").boundingBox();
+  expect(Math.abs((clockBox!.x + clockBox!.width / 2)
+    - (timerBox2!.x + timerBox2!.width / 2))).toBeLessThanOrEqual(2);
+  expect(parseFloat(await clock.evaluate((el) => getComputedStyle(el).fontSize)))
+    .toBeGreaterThanOrEqual(32);
   await page.getByLabel("Repetições da série 1").fill("10");
   await page.getByLabel("Carga da série 1").fill("80");
   await page.getByLabel("Repetições da série 2").fill("8");
@@ -263,7 +279,9 @@ test("treino: execução, registro com drop, semana seguinte e offline", async (
   await page.getByRole("button", { name: "Ações do dia" }).click();
   await page.getByRole("menuitem", { name: "Encerrar concluído" }).click();
   await page.getByRole("button", { name: "Encerrar concluído" }).click();
-  await page.getByLabel("Semana", { exact: true }).selectOption("2");
+  // Semana 1 concluída na grade (✓) e clique na 2 abre a semana.
+  await expect(page.getByRole("button", { name: "Semana 1, concluída" })).toHaveText("1✓");
+  await page.getByRole("button", { name: "Semana 2, atual" }).click();
   await expect(page.getByText(/semana aberta: 2/)).toBeVisible();
 
   // Offline: registra na semana 2 sem rede e sincroniza ao voltar.
@@ -335,15 +353,21 @@ test("treino: execução, registro com drop, semana seguinte e offline", async (
   ]);
   await expect(page.getByRole("button", { name: "+ Queda" })).toHaveCount(4);
   await expect(page.getByRole("button", { name: "+ Série", exact: true })).toHaveCount(0);
-  // Salva com outro lado nas duas séries: ordem gravada intercalada.
+  // Copiar série anterior: um botão só, embaixo da série completa,
+  // copiando os dois lados de uma vez (não linha a linha).
+  await expect(page.getByRole("button", { name: "Copiar série anterior" })).toHaveCount(1);
   await page.getByLabel("Repetições da série 1").fill("10");
   await page.getByLabel("Carga da série 1").fill("20");
   await page.getByLabel("Repetições da outro lado da série 1").fill("10");
   await page.getByLabel("Carga da outro lado da série 1").fill("20");
+  await page.getByRole("button", { name: "Copiar série anterior" }).click();
+  await expect(page.getByLabel("Repetições da série 2")).toHaveValue("10");
+  await expect(page.getByLabel("Carga da série 2")).toHaveValue("20");
+  await expect(page.getByLabel("Repetições da outro lado da série 2")).toHaveValue("10");
+  await expect(page.getByLabel("Carga da outro lado da série 2")).toHaveValue("20");
+  // Ajusta a segunda série e salva: ordem gravada intercalada.
   await page.getByLabel("Repetições da série 2").fill("9");
-  await page.getByLabel("Carga da série 2").fill("20");
   await page.getByLabel("Repetições da outro lado da série 2").fill("8");
-  await page.getByLabel("Carga da outro lado da série 2").fill("20");
   await page.getByRole("button", { name: "Salvar Supino Reto" }).click();
   const saved = tables.execution_records[tables.execution_records.length - 1] as {
     sets: { kind: string; reps: number }[];

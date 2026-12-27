@@ -95,6 +95,48 @@ export function isExecutionFinished(days: ExecutionDayLike[]): boolean {
   return days.length > 0 && days.every((d) => d.status !== "pending");
 }
 
+export type WeekCellState = "completed" | "current" | "future" | "empty";
+
+export interface WeekSummary {
+  total: number;
+  current: number;
+  remaining: number;
+  /** Semana final (domingo a sábado) em datas ISO, ou null sem dias. */
+  endsOn: { start: string; end: string } | null;
+  cells: { weekNumber: number; state: WeekCellState }[];
+}
+
+/**
+ * Resumo para a grade de semanas: onde a pessoa está, quantas faltam,
+ * quando a planilha termina e o estado de cada semana. Semana sem dia
+ * na execução (planilha com semana vazia) é "empty" — futura sem
+ * planilha; semana futura com dias segue bloqueada até a atual fechar.
+ */
+export function weekSummary(days: ExecutionDayLike[], totalWeeks: number): WeekSummary {
+  const total = Math.max(totalWeeks, ...days.map((d) => d.weekNumber), 0);
+  const open = openWeek(days);
+  const current = open ?? total;
+  const cells = Array.from({ length: total }, (_, i) => {
+    const weekNumber = i + 1;
+    const hasDays = days.some((d) => d.weekNumber === weekNumber);
+    const state: WeekCellState = !hasDays ? "empty"
+      : isWeekClosed(days, weekNumber) ? "completed"
+      : weekNumber === open ? "current" : "future";
+    return { weekNumber, state };
+  });
+  let endsOn: WeekSummary["endsOn"] = null;
+  if (days.length > 0 && total > 0) {
+    const lastWeekDays = days.filter((d) => d.weekNumber === total);
+    const reference = lastWeekDays.length > 0
+      ? lastWeekDays.map((d) => d.plannedDate).sort()[0]
+      : addDays(days.map((d) => d.plannedDate).sort().at(-1)!, (total - Math.max(...days.map((d) => d.weekNumber))) * 7);
+    // Domingo da semana final a sábado.
+    const start = addDays(reference, -parseDate(reference).getUTCDay());
+    endsOn = { start, end: addDays(start, 6) };
+  }
+  return { total, current, remaining: Math.max(0, total - current), endsOn, cells };
+}
+
 /**
  * Pular a semana: só os pendentes daquela semana viram pulados; o já
  * feito não é reescrito.
@@ -285,6 +327,41 @@ export function ensureOtherSidePerSet(sets: RecordedSet[]): RecordedSet[] {
     }
   }
   out.push(...others.slice(seriesCount));
+  return out;
+}
+
+/**
+ * Copiar série anterior é por série completa, não por linha: copia
+ * reps, carga e quedas da série anterior inteira (lado principal e
+ * outro lado) para a série do índice dado. Aquecimento não é série;
+ * série extra copia da anterior também. Linha sem correspondente na
+ * série anterior fica como está. Sem série anterior, nada muda.
+ */
+export function copyPreviousSeries(sets: RecordedSet[], targetIndex: number): RecordedSet[] {
+  const isSeriesStart = (kind: SetKind) => kind === "normal" || kind === "extra";
+  const starts = sets.map((s, i) => (isSeriesStart(s.kind) ? i : -1)).filter((i) => i >= 0);
+  const targetStart = [...starts].reverse().find((i) => i <= targetIndex);
+  if (targetStart === undefined) return sets;
+  const previousStart = [...starts].reverse().find((i) => i < targetStart);
+  if (previousStart === undefined) return sets;
+  const group = (start: number) => {
+    const nextStart = starts.find((i) => i > start) ?? sets.length;
+    return sets.slice(start, nextStart)
+      .map((set, offset) => ({ set, index: start + offset }))
+      .filter(({ set }) => set.kind !== "warmup");
+  };
+  const previous = group(previousStart);
+  const out = [...sets];
+  for (const { set, index } of group(targetStart)) {
+    const source = previous.find((p) => p.set.kind === set.kind)?.set
+      ?? (set.kind === "extra" ? previous.find((p) => p.set.kind === "normal")?.set : undefined)
+      ?? (set.kind === "normal" ? previous.find((p) => p.set.kind === "extra")?.set : undefined);
+    if (!source) continue;
+    out[index] = {
+      ...set, reps: source.reps, loadKg: source.loadKg,
+      drops: source.drops.map((d) => ({ ...d })),
+    };
+  }
   return out;
 }
 

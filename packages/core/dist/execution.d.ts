@@ -41,6 +41,28 @@ export declare function initialTrainingDay<T extends ExecutionDayLike>(days: T[]
 export declare function isWeekUnlocked(days: ExecutionDayLike[], weekNumber: number): boolean;
 export declare function isWeekClosed(days: ExecutionDayLike[], weekNumber: number): boolean;
 export declare function isExecutionFinished(days: ExecutionDayLike[]): boolean;
+export type WeekCellState = "completed" | "current" | "future" | "empty";
+export interface WeekSummary {
+    total: number;
+    current: number;
+    remaining: number;
+    /** Semana final (domingo a sábado) em datas ISO, ou null sem dias. */
+    endsOn: {
+        start: string;
+        end: string;
+    } | null;
+    cells: {
+        weekNumber: number;
+        state: WeekCellState;
+    }[];
+}
+/**
+ * Resumo para a grade de semanas: onde a pessoa está, quantas faltam,
+ * quando a planilha termina e o estado de cada semana. Semana sem dia
+ * na execução (planilha com semana vazia) é "empty" — futura sem
+ * planilha; semana futura com dias segue bloqueada até a atual fechar.
+ */
+export declare function weekSummary(days: ExecutionDayLike[], totalWeeks: number): WeekSummary;
 /**
  * Pular a semana: só os pendentes daquela semana viram pulados; o já
  * feito não é reescrito.
@@ -103,6 +125,14 @@ export declare function initialSets(input: {
  * série extra mantêm a posição.
  */
 export declare function ensureOtherSidePerSet(sets: RecordedSet[]): RecordedSet[];
+/**
+ * Copiar série anterior é por série completa, não por linha: copia
+ * reps, carga e quedas da série anterior inteira (lado principal e
+ * outro lado) para a série do índice dado. Aquecimento não é série;
+ * série extra copia da anterior também. Linha sem correspondente na
+ * série anterior fica como está. Sem série anterior, nada muda.
+ */
+export declare function copyPreviousSeries(sets: RecordedSet[], targetIndex: number): RecordedSet[];
 /**
  * Divisor entre dois blocos do registro: entre um lado e o outro do
  * unilateral não há descanso nem linha ("none") — descanso entre lados

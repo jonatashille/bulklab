@@ -11,7 +11,7 @@ import {
   type RecordDisplayOverrides, type TechniqueScope,
 } from "@bulklab/core";
 import { supabase } from "./supabase";
-import { Collapsible, ContextMenu } from "./ui";
+import { Collapsible, ContextMenu, WeekGrid } from "./ui";
 
 interface Plan { id: string; name: string; readonly: boolean; draft: boolean; availability: string; record_display: RecordDisplayOverrides | null; }
 interface Week { id: string; plan_id: string; week_number: number; }
@@ -450,15 +450,7 @@ export default function Plans() {
       {plan.availability !== "unavailable" && (
         <>
           <div className="row-between">
-            <label className="filter-label grow">
-              Semana
-              <select value={week?.week_number ?? 1} aria-label="Semana"
-                onChange={(e) => { setWeekNumber(Number(e.target.value)); setDayId(null); }}>
-                {planWeeks.map((w) => (
-                  <option key={w.id} value={w.week_number}>Semana {w.week_number}</option>
-                ))}
-              </select>
-            </label>
+            <p className="week-summary">Semanas</p>
             {editable && week && (
               <ContextMenu label="Ações da semana" actions={[
                 { label: "Adicionar semana", onClick: () => void addWeek(false) },
@@ -467,6 +459,13 @@ export default function Plans() {
               ]} />
             )}
           </div>
+          <WeekGrid legend={false}
+            cells={planWeeks.map((w) => ({
+              weekNumber: w.week_number,
+              state: days.some((d) => d.week_id === w.id) ? "planned" as const : "empty" as const,
+            }))}
+            selected={week?.week_number ?? 1}
+            onSelect={(n) => { setWeekNumber(n); setDayId(null); }} />
           <div className="day-tabs" aria-label="Dias">
             {weekDays.map((d) => (
               <button key={d.id} className={day?.id === d.id ? "day-tab active" : "day-tab"}
