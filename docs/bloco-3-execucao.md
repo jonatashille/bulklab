@@ -116,3 +116,45 @@ A preencher após o aval na homologação.
   (processo próprio e Wake Lock), mas não há garantia como num app
   nativo com alarme do sistema. Com a tela acesa e o app aberto, o
   padrão de apitos e a vibração funcionam.
+
+## Tela de exercício clean (27/12/2026)
+
+Pedido do Jonatas treinando: a tela de exercício estava poluída; a
+configuração do que aparece é feita na montagem da planilha, para na
+hora do exercício ser clean — "só registrar, marcar o tempo e próximo".
+
+Decisões fechadas com ele, nesta ordem:
+
+1. A configuração é **por exercício** (não da planilha inteira).
+2. O padrão ao adicionar o exercício **depende da técnica** prescrita.
+3. No treino aparece **só o que foi configurado**, sem botão de
+   "mostrar tudo": "Se precisar alterar, tem que ir na planilha e
+   editar o exercicio na planilha, nao no treino."
+
+### Como ficou
+
+- Configuração persistida por item prescrito
+  (`plan_items.record_display`, jsonb), guardando só os desvios do
+  padrão derivado. Clone e duplicação de dia/semana preservam.
+  Planilha migrada somente leitura e execução já iniciada usam o
+  padrão puro, sem quebrar registro existente nem a fila offline.
+- Campos/botões configuráveis: quedas, outro lado, série extra,
+  adicionar série, aquecimento, copiar série anterior, sugestão da
+  última vez, editar técnicas feitas, comentário, vídeo do exercício,
+  descrição da técnica, vídeo da técnica, carga máxima de referência
+  e descanso sugerido entre séries. Sempre visíveis (essencial):
+  séries com reps/carga, salvar, concluir e o cronômetro.
+- Montador: seção recolhida "Tela do exercício (o que aparece no
+  treino)" na edição do exercício, com um interruptor por campo,
+  já refletindo o padrão da técnica; trocar a técnica atualiza o
+  padrão dos campos não mexidos na mão.
+- Registro (modal) e card do dia mostram só o configurado, inclusive
+  por parte do bi/tri-set. Dado já gravado em campo escondido
+  (comentário, outro lado, queda preenchida...) continua preservado
+  ao salvar — esconder não apaga.
+- Regra do padrão derivado (`packages/core/src/record-display.ts`):
+  técnica estrutural com quedas (drop-set, rest-pause, 1 Rest...)
+  mostra as quedas; qualquer técnica prescrita mostra o ⚠️ com a
+  descrição; "Aquecer Antes" libera o aquecimento; exercício
+  unilateral/alternado libera o outro lado; todo o resto nasce
+  desligado.

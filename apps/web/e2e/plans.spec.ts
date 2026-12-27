@@ -22,6 +22,7 @@ test("planilhas: lista, detalhe, clone e montador", async ({ page }) => {
   const clone = { id: "plan-2", name: "Minha Planilha (cópia)", readonly: false, draft: true, availability: "available" };
   let cloned = false;
   let created: Record<string, unknown> | null = null;
+  let savedItem: Record<string, unknown> | null = null;
 
   await page.route("**/rest/v1/invites*", (route) => route.fulfill({ json: { email, status: "approved" } }));
   await page.route("**/rest/v1/rpc/import_seed_plans", (route) => route.fulfill({ body: "0", contentType: "application/json" }));
@@ -44,18 +45,25 @@ test("planilhas: lista, detalhe, clone e montador", async ({ page }) => {
           { id: "day-1", plan_id: "plan-1", week_id: "week-1", day_key: "seg", focus: "Peito", position: 0 },
           { id: "day-2", plan_id: "plan-2", week_id: "week-2", day_key: "seg", focus: "Peito", position: 0 },
         ] }));
-  await page.route("**/rest/v1/plan_items*", (route) =>
-    route.fulfill({ json: [
+  await page.route("**/rest/v1/plan_items*", (route) => {
+    if (route.request().method() === "PATCH") {
+      savedItem = route.request().postDataJSON() as Record<string, unknown>;
+      return route.fulfill({ json: [] });
+    }
+    return route.fulfill({ json: [
       { id: "item-1", plan_id: "plan-1", day_id: "day-1", exercise_id: 1, display_name: "Supino Reto",
         position: 0, sets: 3, reps_label: "8-12", rest_min: 60, rest_max: 90, variation: "", note: "",
         group_key: null, group_kind: null, group_rest_sec: null },
       { id: "item-2", plan_id: "plan-2", day_id: "day-2", exercise_id: 1, display_name: "Supino Reto",
         position: 0, sets: 3, reps_label: "8-12", rest_min: 60, rest_max: 90, variation: "", note: "",
-        group_key: null, group_kind: null, group_rest_sec: null },
-    ] }));
+        group_key: null, group_kind: null, group_rest_sec: null, record_display: {} },
+    ] });
+  });
   await page.route("**/rest/v1/plan_item_techniques*", (route) =>
     route.fulfill({ json: [
       { id: "pt-1", plan_id: "plan-1", item_id: "item-1", technique_id: 1, scope: "last_set",
+        set_index: null, params: { drops: 1, pauseSec: 0 }, position: 0 },
+      { id: "pt-2", plan_id: "plan-2", item_id: "item-2", technique_id: 1, scope: "last_set",
         set_index: null, params: { drops: 1, pauseSec: 0 }, position: 0 },
     ] }));
   await page.route("**/rest/v1/plan_day_own_items*", (route) => route.fulfill({ json: [] }));
@@ -84,8 +92,16 @@ test("planilhas: lista, detalhe, clone e montador", async ({ page }) => {
   await page.getByRole("menuitem", { name: "Clonar" }).click();
   await expect(page.getByText("Clone editável criado.")).toBeVisible();
   await page.getByRole("button", { name: "Ações de Supino Reto" }).click();
-  await expect(page.getByRole("menuitem", { name: "Editar" })).toBeVisible();
-  await page.keyboard.press("Escape");
+  await page.getByRole("menuitem", { name: "Editar" }).click();
+  // Painel da tela clean: padrão do drop-set liga as quedas; comentário
+  // nasce desligado e só entra no treino se for ligado aqui.
+  await page.getByRole("button", { name: /Tela do exercício/ }).click();
+  await expect(page.getByRole("switch", { name: /Quedas/ })).toBeChecked();
+  await expect(page.getByRole("switch", { name: "Comentário" })).not.toBeChecked();
+  await page.getByRole("switch", { name: "Comentário" }).click();
+  await page.getByRole("button", { name: "Salvar exercício" }).click();
+  await expect(page.getByText("Exercício salvo.")).toBeVisible();
+  expect(savedItem?.record_display).toEqual({ comment: true });
 
   await page.getByRole("button", { name: "← Planilhas" }).click();
   await page.getByRole("button", { name: "+ Nova planilha" }).click();

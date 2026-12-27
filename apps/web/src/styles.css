@@ -237,3 +237,16 @@ li.card { padding: 8px 8px 8px 16px; }
   .modal-sheet { border-radius: 20px; border-bottom: 1px solid #2c4a36;
     max-height: calc(100dvh - 48px); }
 }
+
+/* Painel de configuração da tela do exercício (montador): interruptores. */
+.switches { display: flex; flex-direction: column; }
+.switch-row { display: flex; align-items: center; justify-content: space-between;
+  gap: 12px; padding: 10px 2px; border-bottom: 1px solid #1d2b21; cursor: pointer; }
+.switch-row:last-child { border-bottom: 0; }
+.switch-row input[type="checkbox"] { appearance: none; flex: none; width: 48px; height: 28px;
+  border-radius: 999px; background: #26332a; border: 1px solid #35503d; position: relative;
+  cursor: pointer; transition: background 0.15s ease; margin: 0; }
+.switch-row input[type="checkbox"]::after { content: ""; position: absolute; top: 2px; left: 2px;
+  width: 22px; height: 22px; border-radius: 50%; background: #8fae9a; transition: all 0.15s ease; }
+.switch-row input[type="checkbox"]:checked { background: #1f4d30; border-color: #3d8a56; }
+.switch-row input[type="checkbox"]:checked::after { left: 22px; background: #7ee2a3; }

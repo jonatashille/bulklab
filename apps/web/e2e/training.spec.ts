@@ -139,6 +139,17 @@ test("treino: execução, registro com drop, semana seguinte e offline", async (
   await page.keyboard.press("Escape");
   await page.locator(".exercise-card").click();
   await expect(page.getByRole("dialog", { name: /Registrar Supino Reto/ })).toBeVisible();
+  // Tela clean: padrão da técnica (drop-set mostra a queda e o ⚠️) e
+  // nada além do configurado — sem comentário, vídeos, sugestão,
+  // técnicas editáveis nem botão de "mostrar tudo".
+  await expect(page.getByLabel("Repetições da queda 1 da série 2")).toBeVisible();
+  await expect(page.getByRole("dialog").getByText(/⚠️ Drop-Set/)).toBeVisible();
+  await expect(page.getByLabel("Comentário")).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Vídeo do exercício" })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: /Mostrar tudo/i })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "+ Outro lado" })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "+ Aquecimento" })).toHaveCount(0);
+  await expect(page.getByText(/Técnicas feitas/)).toHaveCount(0);
   // Cronômetro continua visível com o modal aberto.
   await expect(page.locator(".timer")).toBeVisible();
   await page.getByLabel("Repetições da série 1").fill("10");

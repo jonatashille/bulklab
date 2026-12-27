@@ -1,8 +1,11 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import {
-  DAY_LABELS, SCOPE_LABELS, filterExercises, muscleGroups, planWarnings,
-  prescriptionLabel, validatePrescription, youtubeEmbedUrl,
-  type CatalogExercise, type GroupKind, type PrescribedTechnique, type TechniqueScope,
+  DAY_LABELS, RECORD_FIELDS, RECORD_FIELD_LABELS, SCOPE_LABELS,
+  filterExercises, muscleGroups, planWarnings, prescriptionLabel,
+  recordDisplayOverrides, resolveRecordDisplay, validatePrescription,
+  youtubeEmbedUrl,
+  type CatalogExercise, type GroupKind, type PrescribedTechnique,
+  type RecordDisplayConfig, type RecordDisplayOverrides, type TechniqueScope,
 } from "@bulklab/core";
 import { supabase } from "./supabase";
 import { Collapsible, ContextMenu } from "./ui";
@@ -15,6 +18,7 @@ interface Item {
   position: number; sets: number | null; reps_label: string; rest_min: number | null;
   rest_max: number | null; variation: string; note: string;
   group_key: string | null; group_kind: GroupKind | null; group_rest_sec: number | null;
+  record_display: RecordDisplayOverrides | null;
 }
 interface ItemTech {
   id: string; plan_id: string; item_id: string; technique_id: number;
@@ -197,6 +201,7 @@ export default function Plans() {
         reps_label: src.reps_label, rest_min: src.rest_min, rest_max: src.rest_max,
         variation: src.variation, note: src.note, group_key: src.group_key,
         group_kind: src.group_kind, group_rest_sec: src.group_rest_sec,
+        record_display: src.record_display ?? {},
       }).select("id").single();
       if (data) {
         const techs = itemTechs.filter((t) => t.item_id === src.id);
@@ -526,7 +531,7 @@ export default function Plans() {
                         </div>
                       )}
                       {editable && editingItemId === item.id && (
-                        <ItemEditor item={item} techniques={techniques} current={techs}
+                        <ItemEditor item={item} exerciseName={item.display_name || exercise?.name || ""} techniques={techniques} current={techs}
                           onSave={async (patch, nextTechs) => {
                             const errors = validatePrescription({
                               sets: patch.sets, repsLabel: patch.reps_label, techniques: nextTechs,
@@ -617,9 +622,9 @@ export default function Plans() {
   );
 }
 
-function ItemEditor({ item, techniques, current, onSave }: {
-  item: Item; techniques: Technique[]; current: PrescribedTechnique[];
-  onSave: (patch: { sets: number | null; reps_label: string; rest_min: number | null; rest_max: number | null; variation: string; note: string; group_rest_sec: number | null }, techs: PrescribedTechnique[]) => Promise<void>;
+function ItemEditor({ item, exerciseName, techniques, current, onSave }: {
+  item: Item; exerciseName: string; techniques: Technique[]; current: PrescribedTechnique[];
+  onSave: (patch: { sets: number | null; reps_label: string; rest_min: number | null; rest_max: number | null; variation: string; note: string; group_rest_sec: number | null; record_display: RecordDisplayOverrides }, techs: PrescribedTechnique[]) => Promise<void>;
 }) {
   const [sets, setSets] = useState(item.sets?.toString() ?? "");
   const [reps, setReps] = useState(item.reps_label);
@@ -630,17 +635,23 @@ function ItemEditor({ item, techniques, current, onSave }: {
   const [groupRest, setGroupRest] = useState(item.group_rest_sec?.toString() ?? "");
   const [selected, setSelected] = useState<PrescribedTechnique[]>(current);
   const [techQuery, setTechQuery] = useState("");
+  // Tela clean: o que aparece no registro deste exercício. Começa no
+  // padrão derivado da técnica; interruptor mexido vira desvio salvo.
+  const [display, setDisplay] = useState<RecordDisplayConfig>(() =>
+    resolveRecordDisplay(current, item.record_display, exerciseName));
   const num = (v: string) => (v.trim() === "" ? null : Number(v));
 
   const toggle = (t: Technique) => {
-    if (selected.some((s) => s.techniqueId === t.id)) {
-      setSelected(selected.filter((s) => s.techniqueId !== t.id));
-    } else {
-      setSelected([...selected, {
-        techniqueId: t.id, name: t.name, kind: t.kind, scope: "exercise",
-        setIndex: null, params: { ...(t.params ?? {}) },
-      }]);
-    }
+    const next = selected.some((s) => s.techniqueId === t.id)
+      ? selected.filter((s) => s.techniqueId !== t.id)
+      : [...selected, {
+          techniqueId: t.id, name: t.name, kind: t.kind, scope: "exercise" as TechniqueScope,
+          setIndex: null, params: { ...(t.params ?? {}) },
+        }];
+    // Campo não mexido na mão segue o padrão da nova técnica.
+    setDisplay(resolveRecordDisplay(
+      next, recordDisplayOverrides(display, selected, exerciseName), exerciseName));
+    setSelected(next);
   };
   const patchTech = (id: number, patch: Partial<PrescribedTechnique>) =>
     setSelected(selected.map((s) => (s.techniqueId === id ? { ...s, ...patch } : s)));
@@ -695,6 +706,25 @@ function ItemEditor({ item, techniques, current, onSave }: {
           <p className="hint">Até 3 técnicas, só 1 estrutural.</p>
         </div>
       </Collapsible>
+      <Collapsible title="Tela do exercício (o que aparece no treino)">
+        <div className="form">
+          <p className="hint">
+            No treino aparece só o que estiver ligado aqui — sem botão para
+            mostrar o resto. O padrão segue a técnica prescrita; desligue o
+            que polui e ligue só o que você usa neste exercício.
+          </p>
+          <div className="switches">
+            {RECORD_FIELDS.map((field) => (
+              <label key={field} className="switch-row">
+                <span>{RECORD_FIELD_LABELS[field]}</span>
+                <input type="checkbox" role="switch" aria-label={RECORD_FIELD_LABELS[field]}
+                  checked={display[field]}
+                  onChange={(e) => setDisplay({ ...display, [field]: e.target.checked })} />
+              </label>
+            ))}
+          </div>
+        </div>
+      </Collapsible>
       <Collapsible title="Mais opções">
         <div className="grid2">
           <label>Ângulo/variação<input value={variation} onChange={(e) => setVariation(e.target.value)} /></label>
@@ -707,6 +737,7 @@ function ItemEditor({ item, techniques, current, onSave }: {
       <button onClick={() => void onSave({
         sets: num(sets), reps_label: reps, rest_min: num(restMin), rest_max: num(restMax),
         variation, note, group_rest_sec: num(groupRest),
+        record_display: recordDisplayOverrides(display, selected, exerciseName),
       }, selected)}>Salvar exercício</button>
     </div>
   );

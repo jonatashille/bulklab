@@ -3,10 +3,11 @@ import {
   DAY_LABELS, SCOPE_LABELS, cleanSets, countedSets, initialSets,
   initialTrainingDay, isExecutionFinished, isWeekClosed, isWeekUnlocked, lastRecordFor,
   maxLoad, openWeek, personalRecord, plannedDate, prescriptionLabel,
-  pushWeek, setsVolume, skipWeek, swapDays, validateTechniques,
-  youtubeEmbedUrl,
+  pushWeek, resolveRecordDisplay, setsVolume, skipWeek, swapDays,
+  validateTechniques, youtubeEmbedUrl,
   type DayStatus, type ExecutionStatus, type PrescribedTechnique,
-  type RecordedSet, type SetKind, type TechniqueScope,
+  type RecordDisplayOverrides, type RecordedSet, type SetKind,
+  type TechniqueScope,
 } from "@bulklab/core";
 import { supabase } from "./supabase";
 import { Collapsible, ContextMenu } from "./ui";
@@ -20,6 +21,7 @@ interface Item {
   position: number; sets: number | null; reps_label: string; rest_min: number | null;
   rest_max: number | null; variation: string; note: string;
   group_key: string | null; group_kind: string | null; group_rest_sec: number | null;
+  record_display: RecordDisplayOverrides | null;
 }
 interface ItemTech {
   id: string; item_id: string; technique_id: number; scope: TechniqueScope;
@@ -759,14 +761,16 @@ export default function Training() {
                             const record = recordOf(item.id);
                             const techs = techsOf(item.id);
                             const canRegister = weekUnlocked && execDay.status === "pending";
-                            const pr = personalRecord(
+                            const display = resolveRecordDisplay(
+                              techs, item.record_display, name);
+                            const pr = display.personalRecord ? personalRecord(
                               data.records.map((r) => ({
                                 exerciseId: r.exercise_id,
                                 techniqueIds: r.techniques.map((t) => t.id),
                                 recordedOn: r.recorded_on, sets: r.sets,
                               })),
                               item.exercise_id, techs.map((t) => t.techniqueId),
-                            );
+                            ) : null;
                             return (
                               <div key={item.id} className="exercise-entry">
                                 <div className="row-between item-head">
@@ -807,7 +811,7 @@ export default function Training() {
                                   {item.variation ? ` · ${item.variation}` : ""}
                                   {pr !== null ? ` · máxima ${pr} kg` : ""}
                                 </span>
-                                {techs.map((t) => (
+                                {display.techniqueInfo && techs.map((t) => (
                                   <span key={t.techniqueId} className="hint">
                                     ⚠️ {t.name} — {SCOPE_LABELS[t.scope]}
                                   </span>
@@ -1045,6 +1049,11 @@ function ItemEditor({ item, exercise, prescribed, existing, allTechniques,
   const [video, setVideo] = useState<string | null>(null);
   const [techQuery, setTechQuery] = useState("");
   const bodyweight = exercise?.modality === "peso corporal";
+  // Tela clean: só o configurado na planilha aparece. Sem "mostrar
+  // tudo" — para mudar, edita o exercício na planilha. Dado já gravado
+  // em campo escondido continua no estado e é preservado ao salvar.
+  const display = resolveRecordDisplay(
+    prescribed, item.record_display, item.display_name || exercise?.name || "");
 
   const last = lastRecordFor(
     allRecords.filter((r) => r.id !== existing?.id).map((r) => ({
@@ -1094,12 +1103,14 @@ function ItemEditor({ item, exercise, prescribed, existing, allTechniques,
   return (
     <section className="card">
       <h4>{item.display_name || exercise?.name}</h4>
-      <p className="hint">
-        {exercise?.muscle_group}{bodyweight ? " · peso corporal (métrica por repetições)" : ""}
-        {pr !== null ? ` · máxima nesta combinação: ${pr} kg` : ""}
-        {item.note ? ` · ${item.note}` : ""}
-      </p>
-      {prescribed.map((t) => (
+      {(bodyweight || (display.personalRecord && pr !== null) || item.note) && (
+        <p className="hint">
+          {bodyweight ? "peso corporal (métrica por repetições)" : ""}
+          {display.personalRecord && pr !== null ? ` · máxima nesta combinação: ${pr} kg` : ""}
+          {item.note ? ` · ${item.note}` : ""}
+        </p>
+      )}
+      {display.techniqueInfo && prescribed.map((t) => (
         <p key={t.techniqueId} className="hint">
           ⚠️ {t.name} — {SCOPE_LABELS[t.scope]}
           {techniqueById.get(t.techniqueId)?.description
@@ -1107,12 +1118,12 @@ function ItemEditor({ item, exercise, prescribed, existing, allTechniques,
         </p>
       ))}
       <div className="chips">
-        {exercise?.video_url && (
+        {display.exerciseVideo && exercise?.video_url && (
           <button type="button" className="chip" onClick={() => setVideo(exercise.video_url)}>
             Vídeo do exercício
           </button>
         )}
-        {prescribed.filter((t) => techniqueById.get(t.techniqueId)?.video_url).map((t) => (
+        {display.techniqueVideo && prescribed.filter((t) => techniqueById.get(t.techniqueId)?.video_url).map((t) => (
           <button key={t.techniqueId} type="button" className="chip"
             onClick={() => setVideo(techniqueById.get(t.techniqueId)!.video_url)}>
             Vídeo: {t.name}
@@ -1122,7 +1133,7 @@ function ItemEditor({ item, exercise, prescribed, existing, allTechniques,
       {embed && (
         <div className="video"><iframe src={embed} title="Vídeo" allowFullScreen /></div>
       )}
-      {last && (
+      {display.lastSuggestion && last && (
         <p className="hint">
           Última vez ({fmtDate(last.recordedOn)}):{" "}
           {last.sets.map((s) => `${s.reps ?? "-"}${s.loadKg !== null ? `×${s.loadKg}kg` : ""}`).join(" · ")}
@@ -1140,7 +1151,13 @@ function ItemEditor({ item, exercise, prescribed, existing, allTechniques,
         {!bodyweight && <span>carga (kg)</span>}
         <span />
       </div>
-      {sets.map((set, index) => (
+      {sets.map((set, index) => {
+        const rowVisible = set.kind === "normal"
+          || (set.kind === "warmup" && display.warmup)
+          || (set.kind === "other_side" && display.otherSide)
+          || (set.kind === "extra" && display.extraSet);
+        if (!rowVisible) return null;
+        return (
         <div key={index} className="set-block">
           <div className={bodyweight ? "set-row bodyweight" : "set-row"}>
             <strong className="set-label">
@@ -1158,7 +1175,7 @@ function ItemEditor({ item, exercise, prescribed, existing, allTechniques,
             <button type="button" className="set-remove" aria-label={`Remover série ${index + 1}`}
               onClick={() => setSets(sets.filter((_, i) => i !== index))}>✕</button>
           </div>
-          {set.drops.map((drop, dropIndex) => (
+          {display.drops && set.drops.map((drop, dropIndex) => (
             <div key={dropIndex} className={bodyweight ? "set-row drop-row bodyweight" : "set-row drop-row"}>
               <span className="set-label hint">
                 ↳ queda {dropIndex + 1}{drop.pauseSec > 0 ? ` (pausa ${drop.pauseSec}s)` : " (sem pausa)"}
@@ -1179,7 +1196,7 @@ function ItemEditor({ item, exercise, prescribed, existing, allTechniques,
             </div>
           ))}
           <div className="chips">
-            {index > 0 && (
+            {display.copyPrevious && index > 0 && (
               <button type="button" className="chip" onClick={() => {
                 const prev = sets[index - 1];
                 patchSet(index, {
@@ -1188,39 +1205,53 @@ function ItemEditor({ item, exercise, prescribed, existing, allTechniques,
                 });
               }}>Copiar série anterior</button>
             )}
-            <button type="button" className="chip" onClick={() =>
-              patchSet(index, { drops: [...set.drops, { reps: null, loadKg: null, pauseSec: set.drops[0]?.pauseSec ?? 0 }] })}>
-              + Queda
-            </button>
+            {display.drops && (
+              <button type="button" className="chip" onClick={() =>
+                patchSet(index, { drops: [...set.drops, { reps: null, loadKg: null, pauseSec: set.drops[0]?.pauseSec ?? 0 }] })}>
+                + Queda
+              </button>
+            )}
           </div>
-          {(item.rest_min || item.rest_max) && index < sets.length - 1 && (
+          {display.restHint && (item.rest_min || item.rest_max) && index < sets.length - 1 && (
             <p className="hint">descanso sugerido: {item.rest_min ?? item.rest_max}
               {item.rest_max && item.rest_max !== item.rest_min ? `–${item.rest_max}` : ""}s</p>
           )}
         </div>
-      ))}
-      <div className="chips">
-        <button type="button" className="chip"
-          onClick={() => setSets([...sets, { kind: "normal", reps: null, loadKg: null, drops: [] }])}>
-          + Série
-        </button>
-        <button type="button" className="chip"
-          onClick={() => setSets([{ kind: "warmup", reps: null, loadKg: null, drops: [] }, ...sets])}>
-          + Aquecimento
-        </button>
-        <button type="button" className="chip" onClick={() => {
-          const lastSet = [...sets].reverse().find((s) => s.kind === "normal");
-          setSets([...sets, {
-            kind: "other_side", reps: lastSet?.reps ?? null,
-            loadKg: lastSet?.loadKg ?? null, drops: [],
-          }]);
-        }}>+ Outro lado</button>
-        <button type="button" className="chip"
-          onClick={() => setSets([...sets, { kind: "extra", reps: null, loadKg: null, drops: [] }])}>
-          + Extra
-        </button>
-      </div>
+        );
+      })}
+      {(display.addSet || display.warmup || display.otherSide || display.extraSet) && (
+        <div className="chips">
+          {display.addSet && (
+            <button type="button" className="chip"
+              onClick={() => setSets([...sets, { kind: "normal", reps: null, loadKg: null, drops: [] }])}>
+              + Série
+            </button>
+          )}
+          {display.warmup && (
+            <button type="button" className="chip"
+              onClick={() => setSets([{ kind: "warmup", reps: null, loadKg: null, drops: [] }, ...sets])}>
+              + Aquecimento
+            </button>
+          )}
+          {display.otherSide && (
+            <button type="button" className="chip" onClick={() => {
+              const lastSet = [...sets].reverse().find((s) => s.kind === "normal");
+              setSets([...sets, {
+                kind: "other_side", reps: lastSet?.reps ?? null,
+                loadKg: lastSet?.loadKg ?? null, drops: [],
+              }]);
+            }}>+ Outro lado</button>
+          )}
+          {display.extraSet && (
+            <button type="button" className="chip"
+              onClick={() => setSets([...sets, { kind: "extra", reps: null, loadKg: null, drops: [] }])}>
+              + Extra
+            </button>
+          )}
+        </div>
+      )}
 
+      {display.editTechniques && (
       <Collapsible title={`Técnicas feitas (${techniqueIds.length})`}>
         <input className="search" placeholder="Buscar técnica" aria-label="Buscar técnica"
           value={techQuery} onChange={(e) => setTechQuery(e.target.value)} />
@@ -1239,13 +1270,16 @@ function ItemEditor({ item, exercise, prescribed, existing, allTechniques,
         </div>
         {errors.map((e) => <p key={e} className="missing">{e}</p>)}
       </Collapsible>
-      <label>Comentário
-        <input value={comment} onChange={(e) => setComment(e.target.value)} />
-      </label>
+      )}
+      {display.comment && (
+        <label>Comentário
+          <input value={comment} onChange={(e) => setComment(e.target.value)} />
+        </label>
+      )}
       <button type="button" disabled={errors.length > 0} onClick={save}>
         Salvar {item.display_name || exercise?.name}
       </button>
-      {maxLoad(cleanSets(sets)) !== null && (
+      {display.personalRecord && maxLoad(cleanSets(sets)) !== null && (
         <p className="hint">Maior carga deste registro: {maxLoad(cleanSets(sets))} kg</p>
       )}
     </section>
