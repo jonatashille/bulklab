@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
-  addDays, cleanSets, countedSets, dequeueOp, enqueueOp, initialSets, initialTrainingDay,
+  addDays, cleanSets, countedSets, dequeueOp, enqueueOp, ensureOtherSidePerSet, initialSets, initialTrainingDay,
   isExecutionFinished, isWeekClosed, isWeekUnlocked, lastRecordFor, maxLoad,
   nextOp, openWeek, personalRecord, plannedDate, pushWeek, setsVolume,
   skipWeek, swapDays, techniqueComboKey,
@@ -160,6 +160,51 @@ describe("séries iniciais e limpeza", () => {
     const one = initialSets({ prescribedSets: 4, drops: 1, pauseSec: 10, scope: "set", setIndex: 2 });
     expect(one.map((s) => s.drops.length)).toEqual([0, 1, 0, 0]);
     expect(initialSets({ prescribedSets: null, drops: 0, pauseSec: 0, scope: null, setIndex: null })).toHaveLength(1);
+  });
+  it("outro lado nasce embaixo de cada série, com as quedas da série", () => {
+    const sets = initialSets({
+      prescribedSets: 3, drops: 1, pauseSec: 0, scope: "last_set", setIndex: null, otherSide: true,
+    });
+    expect(sets.map((x) => x.kind)).toEqual(
+      ["normal", "other_side", "normal", "other_side", "normal", "other_side"]);
+    expect(sets[4].drops).toHaveLength(1); // série 3 com queda
+    expect(sets[5].drops).toEqual([{ reps: null, loadKg: null, pauseSec: 0 }]); // outro lado da 3 também
+    expect(sets[1].drops).toHaveLength(0);
+  });
+  it("registro antigo: outro lado único vai para a 1ª série e as demais ganham linha em branco", () => {
+    const old = [
+      set({ reps: 10, loadKg: 20 }), set({ reps: 9, loadKg: 20 }), set({ reps: 8, loadKg: 20 }),
+      set({ kind: "other_side", reps: 10, loadKg: 20 }),
+    ];
+    const out = ensureOtherSidePerSet(old);
+    expect(out.map((x) => x.kind)).toEqual(
+      ["normal", "other_side", "normal", "other_side", "normal", "other_side"]);
+    expect(out[1]).toMatchObject({ reps: 10, loadKg: 20 }); // gravado preservado na série 1
+    expect(out[3].reps).toBeNull();
+    expect(out[5].reps).toBeNull();
+    // Idempotente e sem perder outro lado além das séries.
+    expect(ensureOtherSidePerSet(out)).toEqual(out);
+    const extra = ensureOtherSidePerSet([
+      set({ reps: 10, loadKg: 20 }),
+      set({ kind: "other_side", reps: 10, loadKg: 20 }),
+      set({ kind: "other_side", reps: 9, loadKg: 20 }),
+    ]);
+    expect(extra).toHaveLength(3);
+    expect(extra[2]).toMatchObject({ kind: "other_side", reps: 9 });
+    // Outro lado antigo sem queda ganha a queda prescrita da série.
+    const withDrop = ensureOtherSidePerSet([
+      set({ reps: 8, loadKg: 20, drops: [{ reps: 6, loadKg: 15, pauseSec: 0 }] }),
+      set({ kind: "other_side", reps: 8, loadKg: 20 }),
+    ]);
+    expect(withDrop[1].drops).toEqual([{ reps: null, loadKg: null, pauseSec: 0 }]);
+    // Aquecimento fica onde está; extra também ganha outro lado.
+    const withExtra = ensureOtherSidePerSet([
+      set({ kind: "warmup", reps: 10, loadKg: 10 }),
+      set({ reps: 10, loadKg: 20 }),
+      set({ kind: "extra", reps: 6, loadKg: 20 }),
+    ]);
+    expect(withExtra.map((x) => x.kind)).toEqual(
+      ["warmup", "normal", "other_side", "extra", "other_side"]);
   });
   it("limpeza remove série prescrita não feita e queda em branco", () => {
     const cleaned = cleanSets([

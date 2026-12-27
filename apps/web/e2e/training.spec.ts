@@ -42,8 +42,8 @@ test("treino: execução, registro com drop, semana seguinte e offline", async (
       display_name: "Supino Reto", position: 0, sets: 2, reps_label: "8-12",
       rest_min: 60, rest_max: 90, variation: "", note: "",
       group_key: null, group_kind: null, group_rest_sec: null,
-      // Na outra planilha, "adicionar queda no treino" ligado.
-      record_display: n === 3 ? { drops: true } : null,
+      // Na outra planilha, "adicionar queda no treino" e outro lado ligados.
+      record_display: n === 3 ? { drops: true, otherSide: true } : null,
     })),
     plan_item_techniques: [1, 2, 3].map((n) => ({
       id: `pt-${n}`, plan_id: "plan-1", item_id: `item-${n}`, technique_id: 1,
@@ -293,7 +293,34 @@ test("treino: execução, registro com drop, semana seguinte e offline", async (
   // Prescrição sem parâmetros salvos: Drop-Set nasce com 1 queda e
   // 0s de pausa no registro.
   await expect(page.getByLabel("Repetições da queda 1 da série 2")).toBeVisible();
-  await expect(page.getByText(/queda 1 \(sem pausa\)/)).toBeVisible();
-  await expect(page.getByRole("button", { name: "+ Queda" })).toHaveCount(2);
+  await expect(page.getByText(/queda 1 \(sem pausa\)/).first()).toBeVisible();
+  // Outro lado é por série: linha embaixo de cada série, sem botão
+  // "+ Outro lado" — a linha já nasce por série.
+  await expect(page.getByRole("button", { name: "+ Outro lado" })).toHaveCount(0);
+  await expect(page.getByLabel("Repetições da outro lado da série 1")).toBeVisible();
+  await expect(page.getByLabel("Repetições da outro lado da série 2")).toBeVisible();
+  const blockLabels = await page.locator(".set-block .set-label").allTextContents();
+  expect(blockLabels.map((t) => t.trim().replace(/\s+/g, " "))).toEqual([
+    "Série 1", "↳ Outro lado",
+    "Série 2 ⚠️", "↳ queda 1 (sem pausa)",
+    "↳ Outro lado ⚠️", "↳ queda 1 (sem pausa)",
+  ]);
+  await expect(page.getByRole("button", { name: "+ Queda" })).toHaveCount(4);
   await expect(page.getByRole("button", { name: "+ Série", exact: true })).toHaveCount(0);
+  // Salva com outro lado nas duas séries: ordem gravada intercalada.
+  await page.getByLabel("Repetições da série 1").fill("10");
+  await page.getByLabel("Carga da série 1").fill("20");
+  await page.getByLabel("Repetições da outro lado da série 1").fill("10");
+  await page.getByLabel("Carga da outro lado da série 1").fill("20");
+  await page.getByLabel("Repetições da série 2").fill("9");
+  await page.getByLabel("Carga da série 2").fill("20");
+  await page.getByLabel("Repetições da outro lado da série 2").fill("8");
+  await page.getByLabel("Carga da outro lado da série 2").fill("20");
+  await page.getByRole("button", { name: "Salvar Supino Reto" }).click();
+  const saved = tables.execution_records[tables.execution_records.length - 1] as {
+    sets: { kind: string; reps: number }[];
+  };
+  expect(saved.sets.map((x) => x.kind)).toEqual(
+    ["normal", "other_side", "normal", "other_side"]);
+  expect(saved.sets.map((x) => x.reps)).toEqual([10, 10, 9, 8]);
 });

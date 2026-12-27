@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
-  DAY_LABELS, SCOPE_LABELS, cleanSets, countedSets, initialSets,
+  DAY_LABELS, SCOPE_LABELS, cleanSets, countedSets, ensureOtherSidePerSet, initialSets,
   initialTrainingDay, isExecutionFinished, isWeekClosed, isWeekUnlocked, lastRecordFor,
   maxLoad, openWeek, personalRecord, plannedDate, prescriptionLabel,
   pushWeek, resolveRecordDisplay, setsVolume, skipWeek, swapDays,
@@ -1153,25 +1153,30 @@ function ItemEditor({ item, exercise, prescribed, existing, allTechniques,
   const [techniqueIds, setTechniqueIds] = useState<number[]>(
     existing ? existing.techniques.map((t) => t.id) : prescribed.map((t) => t.techniqueId),
   );
-  const [sets, setSets] = useState<RecordedSet[]>(() => {
-    if (existing && existing.sets.length > 0) return existing.sets;
-    const drops = typeof structural?.params.drops === "number" ? structural.params.drops : 0;
-    const pause = typeof structural?.params.pauseSec === "number" ? structural.params.pauseSec : 0;
-    return initialSets({
-      prescribedSets: item.sets, drops, pauseSec: pause,
-      scope: structural?.scope ?? null, setIndex: structural?.setIndex ?? null,
-    });
-  });
-  const [comment, setComment] = useState(existing?.comment ?? "");
-  const [video, setVideo] = useState<string | null>(null);
-  const [techQuery, setTechQuery] = useState("");
-  const bodyweight = exercise?.modality === "peso corporal";
   // Tela clean: só o configurado na planilha aparece. Sem "mostrar
   // tudo" — para mudar, edita o exercício na planilha. Dado já gravado
   // em campo escondido continua no estado e é preservado ao salvar.
   const display = resolveRecordDisplay(
     prescribed, planDisplay, item.record_display,
     item.display_name || exercise?.name || "");
+  const [sets, setSets] = useState<RecordedSet[]>(() => {
+    if (existing && existing.sets.length > 0) {
+      // Registro antigo tinha um "outro lado" só embaixo de todas:
+      // remapeia para a série correspondente e completa as demais.
+      return display.otherSide ? ensureOtherSidePerSet(existing.sets) : existing.sets;
+    }
+    const drops = typeof structural?.params.drops === "number" ? structural.params.drops : 0;
+    const pause = typeof structural?.params.pauseSec === "number" ? structural.params.pauseSec : 0;
+    return initialSets({
+      prescribedSets: item.sets, drops, pauseSec: pause,
+      scope: structural?.scope ?? null, setIndex: structural?.setIndex ?? null,
+      otherSide: display.otherSide,
+    });
+  });
+  const [comment, setComment] = useState(existing?.comment ?? "");
+  const [video, setVideo] = useState<string | null>(null);
+  const [techQuery, setTechQuery] = useState("");
+  const bodyweight = exercise?.modality === "peso corporal";
 
   const last = lastRecordFor(
     allRecords.filter((r) => r.id !== existing?.id).map((r) => ({
@@ -1255,7 +1260,10 @@ function ItemEditor({ item, exercise, prescribed, existing, allTechniques,
           {last.sets.map((s) => `${s.reps ?? "-"}${s.loadKg !== null ? `×${s.loadKg}kg` : ""}`).join(" · ")}
           {" "}
           <button type="button" className="chip"
-            onClick={() => setSets(last.sets.map((s) => ({ ...s, drops: s.drops.map((d) => ({ ...d })) })))}>
+            onClick={() => {
+              const suggested = last.sets.map((s) => ({ ...s, drops: s.drops.map((d) => ({ ...d })) }));
+              setSets(display.otherSide ? ensureOtherSidePerSet(suggested) : suggested);
+            }}>
             Usar como sugestão
           </button>
         </p>
@@ -1270,9 +1278,14 @@ function ItemEditor({ item, exercise, prescribed, existing, allTechniques,
       {sets.map((set, index) => {
         const normalTotal = sets.filter((x) => x.kind === "normal").length;
         const normalNumber = sets.slice(0, index + 1).filter((x) => x.kind === "normal").length;
-        const setTechniques = set.kind === "normal" && display.techniqueInfo
-          ? prescribed.filter((t) => techniqueAppliesToSet(t, normalNumber, normalTotal))
+        const seriesNumber = set.kind === "other_side"
+          ? sets.slice(0, index).filter((x) => x.kind === "normal").length
+          : normalNumber;
+        const setTechniques = (set.kind === "normal" || set.kind === "other_side") && display.techniqueInfo
+          ? prescribed.filter((t) => techniqueAppliesToSet(t, seriesNumber, normalTotal))
           : [];
+        const rowName = set.kind === "warmup" ? "aquecimento" : set.kind === "extra" ? "extra"
+          : set.kind === "other_side" ? `outro lado da série ${seriesNumber}` : `série ${normalNumber}`;
         const rowVisible = set.kind === "normal"
           || (set.kind === "warmup" && display.warmup)
           || (set.kind === "other_side" && display.otherSide)
@@ -1283,7 +1296,7 @@ function ItemEditor({ item, exercise, prescribed, existing, allTechniques,
           <div className={bodyweight ? "set-row bodyweight" : "set-row"}>
             <strong className="set-label">
               {set.kind === "warmup" ? "Aquecimento" : set.kind === "extra" ? "Extra"
-                : set.kind === "other_side" ? "Outro lado" : `Série ${normalNumber}`}
+                : set.kind === "other_side" ? "↳ Outro lado" : `Série ${normalNumber}`}
               {setTechniques.length > 0 && (
                 <span className="set-technique-warn" role="img"
                   aria-label={`Técnica nesta série: ${setTechniques.map((t) => t.name).join(", ")}`}
@@ -1291,15 +1304,17 @@ function ItemEditor({ item, exercise, prescribed, existing, allTechniques,
               )}
             </strong>
             <input type="number" min={0} inputMode="numeric" className="set-input"
-              aria-label={`Repetições da série ${set.kind === "normal" ? normalNumber : index + 1}`}
+              aria-label={`Repetições da ${rowName}`}
               value={set.reps ?? ""} onChange={(e) => patchSet(index, { reps: numOrNull(e.target.value) })} />
             {!bodyweight && (
               <input type="number" min={0} step="0.5" inputMode="decimal" className="set-input"
-                aria-label={`Carga da série ${set.kind === "normal" ? normalNumber : index + 1}`}
+                aria-label={`Carga da ${rowName}`}
                 value={set.loadKg ?? ""} onChange={(e) => patchSet(index, { loadKg: numOrNull(e.target.value) })} />
             )}
-            <button type="button" className="set-remove" aria-label={`Remover série ${set.kind === "normal" ? normalNumber : index + 1}`}
-              onClick={() => setSets(sets.filter((_, i) => i !== index))}>✕</button>
+            {set.kind === "other_side" ? <span /> : (
+              <button type="button" className="set-remove" aria-label={`Remover ${rowName}`}
+                onClick={() => setSets(sets.filter((_, i) => i !== index))}>✕</button>
+            )}
           </div>
           {set.drops.map((drop, dropIndex) => (
             <div key={dropIndex} className={bodyweight ? "set-row drop-row bodyweight" : "set-row drop-row"}>
@@ -1307,26 +1322,26 @@ function ItemEditor({ item, exercise, prescribed, existing, allTechniques,
                 ↳ queda {dropIndex + 1}{drop.pauseSec > 0 ? ` (pausa ${drop.pauseSec}s)` : " (sem pausa)"}
               </span>
               <input type="number" min={0} inputMode="numeric" className="set-input"
-                aria-label={`Repetições da queda ${dropIndex + 1} da série ${set.kind === "normal" ? normalNumber : index + 1}`}
+                aria-label={`Repetições da queda ${dropIndex + 1} da ${rowName}`}
                 value={drop.reps ?? ""}
                 onChange={(e) => patchDrop(index, dropIndex, { reps: numOrNull(e.target.value) })} />
               {!bodyweight && (
                 <input type="number" min={0} step="0.5" inputMode="decimal" className="set-input"
-                  aria-label={`Carga da queda ${dropIndex + 1} da série ${set.kind === "normal" ? normalNumber : index + 1}`}
+                  aria-label={`Carga da queda ${dropIndex + 1} da ${rowName}`}
                   value={drop.loadKg ?? ""}
                   onChange={(e) => patchDrop(index, dropIndex, { loadKg: numOrNull(e.target.value) })} />
               )}
               {display.drops ? (
                 <button type="button" className="set-remove"
-                  aria-label={`Remover queda ${dropIndex + 1} da série ${set.kind === "normal" ? normalNumber : index + 1}`}
+                  aria-label={`Remover queda ${dropIndex + 1} da ${rowName}`}
                   onClick={() => patchSet(index, { drops: set.drops.filter((_, j) => j !== dropIndex) })}>✕</button>
               ) : <span />}
             </div>
           ))}
           <div className="chips">
-            {display.copyPrevious && index > 0 && (
+            {display.copyPrevious && sets.slice(0, index).some((x) => x.kind === set.kind) && (
               <button type="button" className="chip" onClick={() => {
-                const prev = sets[index - 1];
+                const prev = [...sets.slice(0, index)].reverse().find((x) => x.kind === set.kind)!;
                 patchSet(index, {
                   reps: prev.reps, loadKg: prev.loadKg,
                   drops: prev.drops.map((d) => ({ ...d })),
@@ -1347,7 +1362,7 @@ function ItemEditor({ item, exercise, prescribed, existing, allTechniques,
         </div>
         );
       })}
-      {(display.warmup || display.otherSide || display.extraSet) && (
+      {(display.warmup || display.extraSet) && (
         <div className="chips">
           {display.warmup && (
             <button type="button" className="chip"
@@ -1355,18 +1370,13 @@ function ItemEditor({ item, exercise, prescribed, existing, allTechniques,
               + Aquecimento
             </button>
           )}
-          {display.otherSide && (
-            <button type="button" className="chip" onClick={() => {
-              const lastSet = [...sets].reverse().find((s) => s.kind === "normal");
-              setSets([...sets, {
-                kind: "other_side", reps: lastSet?.reps ?? null,
-                loadKg: lastSet?.loadKg ?? null, drops: [],
-              }]);
-            }}>+ Outro lado</button>
-          )}
           {display.extraSet && (
             <button type="button" className="chip"
-              onClick={() => setSets([...sets, { kind: "extra", reps: null, loadKg: null, drops: [] }])}>
+              onClick={() => setSets([...sets,
+                { kind: "extra", reps: null, loadKg: null, drops: [] },
+                ...(display.otherSide
+                  ? [{ kind: "other_side" as const, reps: null, loadKg: null, drops: [] }] : []),
+              ])}>
               + Extra
             </button>
           )}

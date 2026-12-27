@@ -174,20 +174,59 @@ export function initialSets(input) {
             (input.scope === "exercise" ||
                 (input.scope === "last_set" && i === count) ||
                 (input.scope === "set" && i === input.setIndex));
-        sets.push({
-            kind: "normal",
-            reps: null,
-            loadKg: null,
-            drops: applies
-                ? Array.from({ length: input.drops }, () => ({
-                    reps: null,
-                    loadKg: null,
-                    pauseSec: input.pauseSec,
-                }))
-                : [],
-        });
+        const drops = applies
+            ? Array.from({ length: input.drops }, () => ({
+                reps: null,
+                loadKg: null,
+                pauseSec: input.pauseSec,
+            }))
+            : [];
+        sets.push({ kind: "normal", reps: null, loadKg: null, drops });
+        // Outro lado é por série: cada série prescrita ganha a sua linha
+        // logo abaixo, com as mesmas quedas prescritas da série.
+        if (input.otherSide) {
+            sets.push({
+                kind: "other_side", reps: null, loadKg: null,
+                drops: drops.map((d) => ({ ...d })),
+            });
+        }
     }
     return sets;
+}
+/**
+ * Garante o outro lado por série num registro existente: o n-ésimo
+ * "outro lado" gravado (formato antigo: um só embaixo de todas, ou
+ * vários no fim) vai para logo abaixo da n-ésima série; série sem
+ * outro lado ganha uma linha em branco (com as quedas da série, para
+ * técnica estrutural valer nos dois lados). Outro lado além do número
+ * de séries é preservado no fim — nada gravado some. Aquecimento e
+ * série extra mantêm a posição.
+ */
+export function ensureOtherSidePerSet(sets) {
+    const others = sets.filter((s) => s.kind === "other_side");
+    const rest = sets.filter((s) => s.kind !== "other_side");
+    const out = [];
+    let seriesCount = 0;
+    for (const set of rest) {
+        out.push(set);
+        if (set.kind !== "normal" && set.kind !== "extra")
+            continue;
+        seriesCount += 1;
+        const existing = others[seriesCount - 1];
+        if (existing) {
+            out.push(existing.drops.length > 0 || set.drops.length === 0
+                ? existing
+                : { ...existing, drops: set.drops.map((d) => ({ ...d, reps: null, loadKg: null })) });
+        }
+        else {
+            out.push({
+                kind: "other_side", reps: null, loadKg: null,
+                drops: set.drops.map((d) => ({ ...d, reps: null, loadKg: null })),
+            });
+        }
+    }
+    out.push(...others.slice(seriesCount));
+    return out;
 }
 /**
  * Limpa o registro ao completar: série prescrita não feita (em branco,

@@ -91,7 +91,18 @@ export declare function initialSets(input: {
     pauseSec: number;
     scope: "exercise" | "set" | "last_set" | null;
     setIndex: number | null;
+    otherSide?: boolean;
 }): RecordedSet[];
+/**
+ * Garante o outro lado por série num registro existente: o n-ésimo
+ * "outro lado" gravado (formato antigo: um só embaixo de todas, ou
+ * vários no fim) vai para logo abaixo da n-ésima série; série sem
+ * outro lado ganha uma linha em branco (com as quedas da série, para
+ * técnica estrutural valer nos dois lados). Outro lado além do número
+ * de séries é preservado no fim — nada gravado some. Aquecimento e
+ * série extra mantêm a posição.
+ */
+export declare function ensureOtherSidePerSet(sets: RecordedSet[]): RecordedSet[];
 /**
  * Limpa o registro ao completar: série prescrita não feita (em branco,
  * sem quedas preenchidas) sai; o que foi feito fica.

@@ -42,7 +42,14 @@ Como usuário, quero registrar o que fiz, do jeito que fiz.
 - Série prescrita não feita fica em branco e sai ao completar.
 - Quedas vinculadas conforme a técnica: drop-set sem pausa diferenciado
   de rest-pause/1 Rest com a pausa mostrada; adicionar/remover queda.
-- Outro lado copiando repetições/carga, série extra e aquecimento.
+- Outro lado por série (correção de 27/12/2026): cada série tem a
+  sua linha "↳ Outro lado" logo abaixo, nascendo junto com a série
+  quando configurado no exercício ou pelo padrão unilateral/alternado
+  — sem botão "+ Outro lado". As quedas prescritas valem também no
+  outro lado. Registro antigo, com um outro lado só embaixo de todas,
+  é remapeado ao abrir: o n-ésimo outro lado vai para a n-ésima
+  série e as demais ganham linha em branco; nada gravado some.
+  Série extra e aquecimento seguem como botões configuráveis.
 - Técnicas realmente feitas (máx. 3, só 1 estrutural), seguindo o
   registro e não só a prescrição; ⚠️ nas técnicas especiais, vídeo do
   exercício e da técnica acessíveis no registro.
