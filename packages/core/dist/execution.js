@@ -31,6 +31,23 @@ export function openWeek(days) {
     const pending = days.filter((d) => d.status === "pending").map((d) => d.weekNumber);
     return pending.length === 0 ? null : Math.min(...pending);
 }
+/**
+ * Dia que abre ao entrar no app: o treino planejado para hoje, se
+ * pendente; se hoje não é dia de treino ou já foi encerrado, o próximo
+ * pendente da semana aberta (o primeiro pendente, se todos já passaram).
+ * null quando não há pendente.
+ */
+export function initialTrainingDay(days, today) {
+    const open = openWeek(days);
+    if (open === null)
+        return null;
+    const pending = days
+        .filter((d) => d.weekNumber === open && d.status === "pending")
+        .sort((a, b) => a.plannedDate.localeCompare(b.plannedDate));
+    return pending.find((d) => d.plannedDate === today)
+        ?? pending.find((d) => d.plannedDate > today)
+        ?? pending[0];
+}
 /** Só a semana aberta libera registro; as seguintes ficam bloqueadas. */
 export function isWeekUnlocked(days, weekNumber) {
     const open = openWeek(days);

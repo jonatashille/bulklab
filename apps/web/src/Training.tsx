@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   DAY_LABELS, SCOPE_LABELS, cleanSets, countedSets, initialSets,
-  isExecutionFinished, isWeekClosed, isWeekUnlocked, lastRecordFor,
+  initialTrainingDay, isExecutionFinished, isWeekClosed, isWeekUnlocked, lastRecordFor,
   maxLoad, openWeek, personalRecord, plannedDate, prescriptionLabel,
   pushWeek, setsVolume, skipWeek, swapDays, validateTechniques,
   youtubeEmbedUrl,
@@ -144,7 +144,18 @@ export function RestTimer({ shortcuts }: { shortcuts: { label: string; seconds: 
         osc.start(startAt); osc.stop(startAt + duration + 0.05);
         return osc;
       });
-      audioRef.current = { ctx, nodes };
+      // Keep-alive silencioso até depois do último apito: sem ele, o
+      // contexto pode ser suspenso pelo sistema entre o aviso dos 5s
+      // (que toca) e os apitos do zero (que não tocavam com tela
+      // bloqueada). Todos os apitos usam o mesmo agendamento.
+      const keepAlive = ctx.createOscillator();
+      const keepGain = ctx.createGain();
+      keepAlive.frequency.value = 1;
+      keepGain.gain.value = 0.0001;
+      keepAlive.connect(keepGain); keepGain.connect(ctx.destination);
+      keepAlive.start(ctx.currentTime);
+      keepAlive.stop(ctx.currentTime + seconds + 2);
+      audioRef.current = { ctx, nodes: [...nodes, keepAlive] };
     } catch { /* sem áudio: vibração tenta no fim */ }
   }, [cancelBeeps]);
 
@@ -194,8 +205,12 @@ export function RestTimer({ shortcuts }: { shortcuts: { label: string; seconds: 
         setRemaining(0);
         setEndsAt(null);
         navigator.vibrate?.([300, 100, 300, 100, 600]);
-        void wakeRef.current?.release().catch(() => undefined);
+        // Só libera a tela depois da sequência final (2 curtos + 1
+        // longo ≈ 1,2s): liberar no zero deixava o sistema apagar/
+        // suspender o áudio antes dos apitos do fim.
+        const lock = wakeRef.current;
         wakeRef.current = null;
+        window.setTimeout(() => void lock?.release().catch(() => undefined), 2000);
       } else {
         setRemaining(left);
       }
@@ -238,6 +253,10 @@ export function RestTimer({ shortcuts }: { shortcuts: { label: string; seconds: 
 
 // ---------------- Tela de treino ----------------
 
+// Seleção inicial (dia de hoje) só na abertura do app: trocar de área e
+// voltar não arranca o usuário do dia que ele estava vendo.
+let initialDayChosen = false;
+
 export default function Training() {
   const [data, setData] = useState<Snapshot>(() => loadCache<Snapshot>() ?? EMPTY);
   const [loading, setLoading] = useState(true);
@@ -254,6 +273,7 @@ export default function Training() {
   const [closeMode, setCloseMode] = useState<DayStatus | null>(null);
   const [closeComment, setCloseComment] = useState("");
   const [timerShortcuts, setTimerShortcuts] = useState<{ label: string; seconds: number }[]>([]);
+  const scrollBeforeModal = useRef<number | null>(null);
 
   useEffect(() => onQueueChange(setPending), []);
 
@@ -292,11 +312,57 @@ export default function Training() {
 
   useEffect(() => { void reload(); }, [reload]);
 
+  // Abrir o app cai direto no treino de hoje (ou próximo pendente).
+  useEffect(() => {
+    if (initialDayChosen || loading) return;
+    const activeExec = data.executions.find((e) => e.status === "active");
+    if (!activeExec) { initialDayChosen = true; return; }
+    const days = data.execDays.filter((d) => d.execution_id === activeExec.id);
+    if (days.length === 0) return; // ainda carregando do servidor
+    initialDayChosen = true;
+    const target = initialTrainingDay(days.map((d) => ({
+      id: d.id, weekNumber: d.week_number, dayKey: d.day_key,
+      plannedDate: d.planned_date, status: d.status,
+    })), todayIso());
+    if (target) {
+      setExecId(activeExec.id);
+      setWeekNumber(target.weekNumber);
+      setExecDayId(target.id);
+    }
+  }, [data, loading]);
+
   const mutate = useCallback((next: Snapshot, ops: [string, "upsert" | "delete", Record<string, unknown>][]) => {
     setData(next);
     saveCache(next);
     for (const [table, kind, row] of ops) queueMutation(table, kind, row);
   }, []);
+
+  const openEditor = (groupItems: Item[]) => {
+    scrollBeforeModal.current = window.scrollY;
+    setEditing(groupItems.map((i) => i.id));
+    setTimerShortcuts(shortcutsFor(groupItems));
+  };
+  const closeEditor = useCallback(() => {
+    setEditing(null);
+    const y = scrollBeforeModal.current;
+    scrollBeforeModal.current = null;
+    if (y !== null) requestAnimationFrame(() => window.scrollTo(0, y));
+  }, []);
+
+  // Modal aberto: trava a rolagem da lista atrás; Esc fecha.
+  useEffect(() => {
+    if (!editing) return;
+    const previous = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    const esc = (event: KeyboardEvent) => {
+      if (event.key === "Escape") closeEditor();
+    };
+    document.addEventListener("keydown", esc);
+    return () => {
+      document.body.style.overflow = previous;
+      document.removeEventListener("keydown", esc);
+    };
+  }, [editing, closeEditor]);
 
   const exerciseById = useMemo(() => new Map(data.exercises.map((e) => [e.id, e])), [data.exercises]);
   const techniqueById = useMemo(() => new Map(data.techniques.map((t) => [t.id, t])), [data.techniques]);
@@ -458,7 +524,7 @@ export default function Training() {
   const dayVolume = dayRecords.reduce((acc, r) => acc + setsVolume(r.sets), 0);
   const currentItemId = dayItems.find((i) => !recordOf(i.id))?.id ?? null;
 
-  const shortcutsFor = (items: Item[]): { label: string; seconds: number }[] => {
+  function shortcutsFor(items: Item[]): { label: string; seconds: number }[] {
     const out: { label: string; seconds: number }[] = [];
     for (const item of items) {
       const name = exerciseById.get(item.exercise_id)?.name ?? "exercício";
@@ -475,7 +541,7 @@ export default function Training() {
       }
     }
     return [...new Map(out.map((s) => [s.label, s])).values()].slice(0, 4);
-  };
+  }
 
   if (loading && data.plans.length === 0) return <p>Carregando treino…</p>;
 
@@ -677,7 +743,10 @@ export default function Training() {
                       const first = groupItems[0];
                       return (
                         <li key={chunk.key}
-                          className={first.group_key ? "exercise-card grouped-card" : "exercise-card"}>
+                          className={first.group_key ? "exercise-card grouped-card" : "exercise-card"}
+                          onClick={() => {
+                            if (weekUnlocked && execDay.status === "pending") openEditor(groupItems);
+                          }}>
                           {first.group_key && (
                             <p className="group-label">
                               {first.group_kind === "tri-set" ? "Tri-set" : "Bi-set"}
@@ -706,23 +775,8 @@ export default function Training() {
                                     {item.id === currentItemId && execDay.status === "pending" ? " · atual" : ""}
                                     {record?.status === "done" ? " ✓" : record?.status === "skipped" ? " ⏭ pulado" : ""}
                                   </span>
-                                  <span className="item-actions">
-                                    {canRegister && (
-                                      <button type="button" className="register-button"
-                                        aria-label={record ? `Editar registro de ${name}` : `Registrar ${name}`}
-                                        title={record ? "Editar registro" : "Registrar"}
-                                        onClick={() => {
-                                          setEditing(groupItems.map((i) => i.id));
-                                          setTimerShortcuts(shortcutsFor(groupItems));
-                                        }}>
-                                        <svg viewBox="0 0 24 24" width="20" height="20" fill="none"
-                                          stroke="currentColor" strokeWidth="1.8" strokeLinecap="round"
-                                          strokeLinejoin="round" aria-hidden="true">
-                                          <path d="M12 20h9" />
-                                          <path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z" />
-                                        </svg>
-                                      </button>
-                                    )}
+                                  <span className="item-actions" onClick={(e) => e.stopPropagation()}>
+                                    {canRegister && <span className="card-chevron" aria-hidden="true">›</span>}
                                     <ContextMenu label={`Ações de ${name}`} actions={[
                                       ...(canRegister && !record ? [{
                                         label: "Pular exercício",
@@ -769,23 +823,6 @@ export default function Training() {
                               </div>
                             );
                           })}
-                          {editing?.includes(first.id) && (
-                            <RecordEditor
-                              items={groupItems}
-                              exerciseById={exerciseById}
-                              techniqueById={techniqueById}
-                              allTechniques={data.techniques}
-                              techsOf={techsOf}
-                              recordOf={recordOf}
-                              allRecords={data.records}
-                              onCancel={() => setEditing(null)}
-                              onSave={(itemId, payload) => {
-                                const target = dayItems.find((i) => i.id === itemId)!;
-                                saveRecord(target, payload);
-                              }}
-                              onDone={() => { setEditing(null); setMessage("Registro salvo."); }}
-                            />
-                          )}
                         </li>
                       );
                     })}
@@ -828,6 +865,42 @@ export default function Training() {
           <RestTimer shortcuts={timerShortcuts} />
         </>
       )}
+
+      {editing && execDay && (() => {
+        const groupItems = dayItems.filter((i) => editing.includes(i.id));
+        if (groupItems.length === 0) return null;
+        const title = groupItems
+          .map((i) => i.display_name || exerciseById.get(i.exercise_id)?.name || "exercício")
+          .join(" + ");
+        return (
+          <div className="modal-overlay" onClick={closeEditor}>
+            <section className="modal-sheet" role="dialog" aria-modal="true"
+              aria-label={`Registrar ${title}`}
+              onClick={(e) => e.stopPropagation()}>
+              <div className="row-between modal-head">
+                <h3>{title}</h3>
+                <button type="button" className="icon-button" aria-label="Fechar registro"
+                  onClick={closeEditor}>✕</button>
+              </div>
+              <RecordEditor
+                items={groupItems}
+                exerciseById={exerciseById}
+                techniqueById={techniqueById}
+                allTechniques={data.techniques}
+                techsOf={techsOf}
+                recordOf={recordOf}
+                allRecords={data.records}
+                onCancel={closeEditor}
+                onSave={(itemId, payload) => {
+                  const target = dayItems.find((i) => i.id === itemId)!;
+                  saveRecord(target, payload);
+                }}
+                onDone={() => { closeEditor(); setMessage("Registro salvo."); }}
+              />
+            </section>
+          </div>
+        );
+      })()}
 
       {startPlanId && (
         <div className="card form" role="dialog" aria-label="Iniciar execução">

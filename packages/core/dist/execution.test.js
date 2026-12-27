@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { addDays, cleanSets, countedSets, dequeueOp, enqueueOp, initialSets, isExecutionFinished, isWeekClosed, isWeekUnlocked, lastRecordFor, maxLoad, nextOp, openWeek, personalRecord, plannedDate, pushWeek, setsVolume, skipWeek, swapDays, techniqueComboKey, } from "./execution.js";
+import { addDays, cleanSets, countedSets, dequeueOp, enqueueOp, initialSets, initialTrainingDay, isExecutionFinished, isWeekClosed, isWeekUnlocked, lastRecordFor, maxLoad, nextOp, openWeek, personalRecord, plannedDate, pushWeek, setsVolume, skipWeek, swapDays, techniqueComboKey, } from "./execution.js";
 const day = (id, weekNumber, status, planned = "2026-12-28") => ({ id, weekNumber, dayKey: "seg", plannedDate: planned, status });
 const set = (partial) => ({ kind: "normal", reps: null, loadKg: null, drops: [], ...partial });
 describe("datas planejadas", () => {
@@ -38,6 +38,29 @@ describe("semana aberta e bloqueio", () => {
         expect(isWeekUnlocked(done, 2)).toBe(true);
         expect(isExecutionFinished(done)).toBe(true);
         expect(isExecutionFinished([])).toBe(false);
+    });
+});
+describe("dia inicial ao abrir o app", () => {
+    const days = [
+        day("a", 1, "completed", "2026-12-28"),
+        day("b", 1, "pending", "2026-12-29"),
+        day("c", 1, "pending", "2026-12-30"),
+        day("d", 2, "pending", "2027-01-04"),
+    ];
+    it("abre no treino planejado para hoje", () => {
+        expect(initialTrainingDay(days, "2026-12-29")?.id).toBe("b");
+    });
+    it("hoje já encerrado ou sem treino: próximo pendente da semana aberta", () => {
+        expect(initialTrainingDay(days, "2026-12-28")?.id).toBe("b");
+        const gap = [day("a", 1, "pending", "2026-12-28"), day("c", 1, "pending", "2026-12-30")];
+        expect(initialTrainingDay(gap, "2026-12-29")?.id).toBe("c");
+    });
+    it("pendentes atrasados: abre no primeiro pendente", () => {
+        expect(initialTrainingDay(days, "2027-01-02")?.id).toBe("b");
+    });
+    it("sem pendente, null", () => {
+        expect(initialTrainingDay([day("a", 1, "completed")], "2026-12-28")).toBeNull();
+        expect(initialTrainingDay([], "2026-12-28")).toBeNull();
     });
 });
 describe("pular, empurrar e trocar dias", () => {

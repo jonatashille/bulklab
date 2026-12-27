@@ -128,13 +128,19 @@ test("treino: execução, registro com drop, semana seguinte e offline", async (
   await expect(page.getByText("1. Supino Reto")).toBeVisible();
   await expect(page.getByText(/⚠️ Drop-Set/)).toBeVisible();
 
-  // Botão direto de registrar no card, sem passar pelo menu ⋯.
+  // Tocar no card abre o registro em modal, sem ícone de lápis e sem
+  // passar pelo menu ⋯ (que não abre o modal).
   await expect(page.locator(".exercise-card")).toHaveCount(1);
+  await expect(page.locator(".register-button")).toHaveCount(0);
   await page.getByRole("button", { name: "Ações de Supino Reto" }).click();
   await expect(page.getByRole("menuitem", { name: "Registrar" })).toHaveCount(0);
   await expect(page.getByRole("menuitem", { name: "Pular exercício" })).toBeVisible();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
   await page.keyboard.press("Escape");
-  await page.getByRole("button", { name: "Registrar Supino Reto" }).click();
+  await page.locator(".exercise-card").click();
+  await expect(page.getByRole("dialog", { name: /Registrar Supino Reto/ })).toBeVisible();
+  // Cronômetro continua visível com o modal aberto.
+  await expect(page.locator(".timer")).toBeVisible();
   await page.getByLabel("Repetições da série 1").fill("10");
   await page.getByLabel("Carga da série 1").fill("80");
   await page.getByLabel("Repetições da série 2").fill("8");
@@ -166,8 +172,9 @@ test("treino: execução, registro com drop, semana seguinte e offline", async (
   });
   await page.getByLabel("Tempo ajustável em segundos").fill("6");
   await page.getByRole("button", { name: "Iniciar tempo" }).click();
-  const beeps = await page.evaluate(() =>
-    (window as unknown as { __beeps: { start: number; stop: number; frequency: number }[] }).__beeps);
+  const beeps = (await page.evaluate(() =>
+    (window as unknown as { __beeps: { start: number; stop: number; frequency: number }[] }).__beeps))
+    .filter((b) => b.frequency >= 600); // fora o keep-alive silencioso
   expect(beeps.map((b) => b.frequency)).toEqual([660, 880, 880, 880]);
   expect(beeps.map((b) => Math.round((b.start - 100) * 100) / 100)).toEqual([1, 6, 6.25, 6.5]);
   const durations = beeps.map((b) => Math.round((b.stop - b.start) * 100) / 100);
@@ -186,7 +193,8 @@ test("treino: execução, registro com drop, semana seguinte e offline", async (
 
   // Offline: registra na semana 2 sem rede e sincroniza ao voltar.
   await context.setOffline(true);
-  await page.getByRole("button", { name: "Registrar Supino Reto" }).click();
+  await page.locator(".exercise-card").click();
+  await expect(page.getByRole("dialog", { name: /Registrar Supino Reto/ })).toBeVisible();
   await page.getByLabel("Repetições da série 1").fill("9");
   await page.getByLabel("Carga da série 1").fill("85");
   await page.getByRole("button", { name: "Salvar Supino Reto" }).click();
@@ -195,4 +203,10 @@ test("treino: execução, registro com drop, semana seguinte e offline", async (
   await context.setOffline(false);
   await expect(page.getByText(/aguardando sincronização/)).toBeHidden({ timeout: 15_000 });
   expect(tables.execution_records.length).toBe(2);
+
+  // Recarregar com execução ativa abre direto no Treino do dia,
+  // sem passar pelas Planilhas nem pelo menu.
+  await page.reload();
+  await expect(page.getByRole("heading", { name: "Treino" })).toBeVisible();
+  await expect(page.getByText(/Execução ativa/)).toBeVisible();
 });

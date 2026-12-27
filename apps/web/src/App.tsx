@@ -1,9 +1,16 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { decideAccess, ACCESS_MESSAGES, type Invite } from "@bulklab/core";
 import { supabase } from "./supabase";
 import Catalog from "./Catalog";
 import Plans from "./Plans";
 import Training from "./Training";
+import { loadCache } from "./sync";
+
+// Abrir o app com execução ativa cai direto no Treino (dia de hoje).
+function initialArea(): "catalog" | "plans" | "training" {
+  const cache = loadCache<{ executions?: { status: string }[] }>();
+  return cache?.executions?.some((e) => e.status === "active") ? "training" : "plans";
+}
 
 type State =
   | { kind: "loading" }
@@ -18,7 +25,8 @@ type InstallPrompt = Event & {
 
 export default function App() {
   const [state, setState] = useState<State>({ kind: "loading" });
-  const [area, setArea] = useState<"catalog" | "plans" | "training">("plans");
+  const [area, setArea] = useState<"catalog" | "plans" | "training">(initialArea);
+  const navigatedRef = useRef(false);
   const [menuOpen, setMenuOpen] = useState(false);
   const [installPrompt, setInstallPrompt] = useState<InstallPrompt | null>(null);
 
@@ -65,7 +73,16 @@ export default function App() {
         .eq("email", email.toLowerCase())
         .maybeSingle<Invite>();
       const decision = decideAccess(email, invite);
-      if (decision.allowed) setState({ kind: "signed-in", email });
+      if (decision.allowed) {
+        setState({ kind: "signed-in", email });
+        if (!navigatedRef.current) {
+          const { data: activeExec } = await client
+            .from("executions").select("id").eq("status", "active").limit(1);
+          if (!navigatedRef.current && activeExec && activeExec.length > 0) {
+            setArea("training");
+          }
+        }
+      }
       else setState({ kind: "denied", message: ACCESS_MESSAGES[decision.reason] });
     };
     void check();
@@ -88,7 +105,7 @@ export default function App() {
   };
 
   if (state.kind === "signed-in") {
-    const go = (next: "catalog" | "plans" | "training") => { setArea(next); setMenuOpen(false); };
+    const go = (next: "catalog" | "plans" | "training") => { navigatedRef.current = true; setArea(next); setMenuOpen(false); };
     return (
       <main className="catalog">
         <header className="app-header">

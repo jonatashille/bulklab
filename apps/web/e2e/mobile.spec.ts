@@ -231,13 +231,17 @@ test("celular: registro com queda compacto, sem overflow, e PWA instalável", as
   expect(lastCardBottom).toBeLessThanOrEqual(scrolledTimer!.y + 1);
   await page.evaluate(() => window.scrollTo(0, 0));
 
-  // Botão direto de registro, alvo de toque confortável, um toque só.
-  const register = page.getByRole("button", { name: /Registrar Tríceps Pulley/ });
-  const registerBox = await register.boundingBox();
-  expect(registerBox!.height).toBeGreaterThanOrEqual(44);
-  expect(registerBox!.width).toBeGreaterThanOrEqual(44);
-  await register.click();
+  // Tocar no card abre o registro em modal; sem ícone grande de lápis.
+  await expect(page.locator(".register-button")).toHaveCount(0);
+  await page.evaluate(() => window.scrollTo(0, 400));
+  await page.waitForTimeout(200);
+  const scrollBefore = await page.evaluate(() => window.scrollY);
+  await page.locator(".exercise-card").first().click();
+  await expect(page.getByRole("dialog")).toBeVisible();
   await expect(page.getByLabel("Repetições da queda 1 da série 1")).toBeVisible();
+  // Cronômetro visível acima do modal.
+  const modalTimer = await page.locator(".timer").boundingBox();
+  expect(Math.abs(modalTimer!.y + modalTimer!.height - 844)).toBeLessThanOrEqual(1);
 
   // Campos compactos: altura de input normal, nunca quadradão.
   const heights = await page.evaluate(() =>
@@ -258,6 +262,12 @@ test("celular: registro com queda compacto, sem overflow, e PWA instalável", as
   });
   expect(alignment).toEqual({ sameRow: true, aligned: true });
   await expectNoHorizontalOverflow(page, "registro com queda aberta");
+  // Fechar o modal volta exatamente para o mesmo lugar da lista.
+  await page.getByRole("button", { name: "Fechar registro" }).click();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await page.waitForTimeout(200);
+  const scrollAfter = await page.evaluate(() => window.scrollY);
+  expect(Math.abs(scrollAfter - scrollBefore)).toBeLessThanOrEqual(2);
 
   // PWA: manifest válido, ícones respondendo e service worker registrado.
   const pwa = await page.evaluate(async () => {

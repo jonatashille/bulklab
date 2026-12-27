@@ -214,3 +214,26 @@ li.card { padding: 8px 8px 8px 16px; }
   border-bottom: 0; background: #101713;
   padding: 12px 16px calc(12px + env(safe-area-inset-bottom));
   box-shadow: 0 -10px 28px rgba(0,0,0,0.55); }
+
+/* --- Registro em modal: tocar no card abre a folha sobre a lista --- */
+.exercise-card { cursor: pointer; -webkit-tap-highlight-color: transparent; }
+.exercise-card:active { border-color: #3d6b4c; }
+.card-chevron { color: #5f7566; font-size: 1.3rem; line-height: 1; padding: 0 2px; }
+.modal-overlay { position: fixed; inset: 0; z-index: 40; background: rgba(0,0,0,0.62);
+  display: flex; align-items: flex-end; justify-content: center; }
+.modal-sheet { width: min(760px, 100%); max-height: calc(100dvh - 24px); overflow-y: auto;
+  overscroll-behavior: contain; background: #0e1511; border: 1px solid #2c4a36;
+  border-bottom: 0; border-radius: 20px 20px 0 0; padding: 16px 16px 190px;
+  display: flex; flex-direction: column; gap: 12px; min-width: 0;
+  box-shadow: 0 -16px 40px rgba(0,0,0,0.6); }
+.modal-head { position: sticky; top: -16px; background: #0e1511; padding: 6px 0 10px;
+  z-index: 2; flex-wrap: nowrap; }
+.modal-head h3 { margin: 0; overflow-wrap: anywhere; }
+.modal-sheet .editor { border-top: 0; padding-top: 0; margin-top: 0; }
+/* Cronômetro continua visível e tocável com o modal aberto. */
+.timer { z-index: 45; }
+@media (min-width: 640px) {
+  .modal-overlay { align-items: center; padding: 24px 16px; }
+  .modal-sheet { border-radius: 20px; border-bottom: 1px solid #2c4a36;
+    max-height: calc(100dvh - 48px); }
+}

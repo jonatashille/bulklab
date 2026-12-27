@@ -30,6 +30,13 @@ export declare function addDays(iso: string, days: number): string;
 export declare function plannedDate(startDate: string, weekNumber: number, dayKey: string): string;
 /** Semana aberta: a primeira com treino pendente. null = tudo encerrado. */
 export declare function openWeek(days: ExecutionDayLike[]): number | null;
+/**
+ * Dia que abre ao entrar no app: o treino planejado para hoje, se
+ * pendente; se hoje não é dia de treino ou já foi encerrado, o próximo
+ * pendente da semana aberta (o primeiro pendente, se todos já passaram).
+ * null quando não há pendente.
+ */
+export declare function initialTrainingDay<T extends ExecutionDayLike>(days: T[], today: string): T | null;
 /** Só a semana aberta libera registro; as seguintes ficam bloqueadas. */
 export declare function isWeekUnlocked(days: ExecutionDayLike[], weekNumber: number): boolean;
 export declare function isWeekClosed(days: ExecutionDayLike[], weekNumber: number): boolean;
