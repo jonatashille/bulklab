@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   groupSize, planWarnings, prescriptionLabel, renumberWeeks, restLabel,
-  techniqueAppliesToSet,
+  techniqueAppliesToSet, techniqueParamDefaults, withTechniqueParamDefaults,
   validateGroup, validatePrescription, validateTechniques,
   type PrescribedTechnique,
 } from "./plans.js";
@@ -84,5 +84,34 @@ describe("técnica na série (⚠️)", () => {
     const t = tech(1, "estrutura", "set", 2);
     expect([1, 2, 3].map((n) => techniqueAppliesToSet(t, n, 3))).toEqual([false, true, false]);
     expect(techniqueAppliesToSet(tech(1, "estrutura", "set", null), 1, 3)).toBe(false);
+  });
+});
+
+describe("padrão de parâmetros da técnica", () => {
+  it("Drop-Set nasce com 1 queda e 0s de pausa", () => {
+    expect(techniqueParamDefaults("Drop-Set")).toEqual({ drops: 1, pauseSec: 0 });
+    expect(withTechniqueParamDefaults({ name: "Drop-Set", params: {} }).params)
+      .toEqual({ drops: 1, pauseSec: 0 });
+  });
+  it("mantém os padrões das outras estruturais com quedas", () => {
+    expect(withTechniqueParamDefaults({ name: "Rest-Pause", params: {} }).params)
+      .toEqual({ drops: 2, pauseSec: 15 });
+    expect(withTechniqueParamDefaults({ name: "Rest-Pause 10s", params: {} }).params)
+      .toEqual({ drops: 2, pauseSec: 10 });
+    expect(withTechniqueParamDefaults({ name: "1 Rest", params: {} }).params)
+      .toEqual({ drops: 1, pauseSec: 15 });
+  });
+  it("não sobrescreve valor ajustado, inclusive zero, e completa só o que falta", () => {
+    expect(withTechniqueParamDefaults({ name: "Drop-Set", params: { drops: 3, pauseSec: 20 } }).params)
+      .toEqual({ drops: 3, pauseSec: 20 });
+    expect(withTechniqueParamDefaults({ name: "Drop-Set", params: { drops: 0 } }).params)
+      .toEqual({ drops: 0, pauseSec: 0 });
+    expect(withTechniqueParamDefaults({ name: "Drop-Set", params: { drops: null, pauseSec: null } }).params)
+      .toEqual({ drops: 1, pauseSec: 0 });
+  });
+  it("técnica sem padrão de quedas fica como está", () => {
+    const t = { name: "Contração de Pico", params: { holdSec: 3 } };
+    expect(techniqueParamDefaults(t.name)).toBeNull();
+    expect(withTechniqueParamDefaults(t)).toBe(t);
   });
 });

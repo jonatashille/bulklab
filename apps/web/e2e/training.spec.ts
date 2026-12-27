@@ -47,7 +47,7 @@ test("treino: execução, registro com drop, semana seguinte e offline", async (
     })),
     plan_item_techniques: [1, 2, 3].map((n) => ({
       id: `pt-${n}`, plan_id: "plan-1", item_id: `item-${n}`, technique_id: 1,
-      scope: "last_set", set_index: null, params: { drops: 1, pauseSec: 0 }, position: 0,
+      scope: "last_set", set_index: null, params: {}, position: 0,
     })),
     plan_day_own_items: [{
       id: "own-1", plan_id: "plan-1", day_id: "day-1", kind: "aerobico",
@@ -59,7 +59,7 @@ test("treino: execução, registro com drop, semana seguinte e offline", async (
     }],
     techniques: [{
       id: 1, name: "Drop-Set", kind: "estrutura", description: "Queda sem pausa.",
-      params: { drops: 1, pauseSec: 0 }, video_url: null,
+      params: {}, video_url: null,
     }],
     exercise_aliases: [],
     executions: [], execution_days: [], execution_records: [], execution_own_items: [],
@@ -159,7 +159,10 @@ test("treino: execução, registro com drop, semana seguinte e offline", async (
   // Tela clean: padrão da técnica (drop-set mostra a queda e o ⚠️) e
   // nada além do configurado — sem comentário, vídeos, sugestão,
   // técnicas editáveis nem botão de "mostrar tudo".
+  // Prescrição sem parâmetros salvos: Drop-Set nasce com 1 queda e
+  // 0s de pausa no registro.
   await expect(page.getByLabel("Repetições da queda 1 da série 2")).toBeVisible();
+  await expect(page.getByText(/queda 1 \(sem pausa\)/)).toBeVisible();
   // Queda prescrita aparece mesmo com "adicionar queda" desligado, e
   // sem botão de adicionar outra. ⚠️ só na série onde a técnica vale
   // (só a última): série 2 tem, série 1 não.
@@ -287,7 +290,10 @@ test("treino: execução, registro com drop, semana seguinte e offline", async (
   await expect(page.getByRole("button", { name: "+ Extra" })).toBeVisible();
   // Com "adicionar queda" ligado no exercício, o botão aparece e a
   // queda prescrita continua lá.
+  // Prescrição sem parâmetros salvos: Drop-Set nasce com 1 queda e
+  // 0s de pausa no registro.
   await expect(page.getByLabel("Repetições da queda 1 da série 2")).toBeVisible();
+  await expect(page.getByText(/queda 1 \(sem pausa\)/)).toBeVisible();
   await expect(page.getByRole("button", { name: "+ Queda" })).toHaveCount(2);
   await expect(page.getByRole("button", { name: "+ Série", exact: true })).toHaveCount(0);
 });

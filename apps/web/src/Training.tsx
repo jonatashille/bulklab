@@ -5,7 +5,7 @@ import {
   maxLoad, openWeek, personalRecord, plannedDate, prescriptionLabel,
   pushWeek, resolveRecordDisplay, setsVolume, skipWeek, swapDays,
   techniqueAppliesToSet,
-  validateTechniques, youtubeEmbedUrl,
+  validateTechniques, withTechniqueParamDefaults, youtubeEmbedUrl,
   type DayStatus, type ExecutionStatus, type PrescribedTechnique,
   type RecordDisplayOverrides, type RecordedSet, type SetKind,
   type TechniqueScope,
@@ -447,7 +447,7 @@ export default function Training() {
 
   const techsOf = useCallback((itemId: string): PrescribedTechnique[] =>
     data.itemTechs.filter((t) => t.item_id === itemId).sort((a, b) => a.position - b.position)
-      .map((t) => ({
+      .map((t) => withTechniqueParamDefaults({
         techniqueId: t.technique_id,
         name: techniqueById.get(t.technique_id)?.name ?? "Técnica",
         kind: techniqueById.get(t.technique_id)?.kind ?? "",
@@ -1210,7 +1210,7 @@ function ItemEditor({ item, exercise, prescribed, existing, allTechniques,
       techniques: techniqueIds.map((id) => {
         const tech = techniqueById.get(id)!;
         const fromPrescription = prescribed.find((t) => t.techniqueId === id);
-        return { id, name: tech.name, kind: tech.kind, params: fromPrescription?.params ?? tech.params ?? {} };
+        return withTechniqueParamDefaults({ id, name: tech.name, kind: tech.kind, params: fromPrescription?.params ?? tech.params ?? {} });
       }),
       sets: cleanSets(sets),
       comment,

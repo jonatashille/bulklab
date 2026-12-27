@@ -1,9 +1,20 @@
 // Tema do app: Sistema (segue o aparelho), Claro ou Escuro.
-export const THEME_PREFERENCES = [
-    { value: "system", label: "Sistema" },
-    { value: "light", label: "Claro" },
-    { value: "dark", label: "Escuro" },
-];
+export const THEME_LABELS = {
+    system: "sistema",
+    light: "claro",
+    dark: "escuro",
+};
+/**
+ * Um ícone só no menu, mudando a cada toque (pedido de Jonatas em
+ * 27/12/2026): claro (sol) → escuro (lua) → sistema (sol+lua) → claro…
+ */
+export function nextThemePreference(current) {
+    if (current === "light")
+        return "dark";
+    if (current === "dark")
+        return "system";
+    return "light";
+}
 /** Valor salvo inválido ou ausente volta para Sistema. */
 export function parseThemePreference(value) {
     return value === "light" || value === "dark" || value === "system"

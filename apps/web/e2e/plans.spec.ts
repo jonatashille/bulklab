@@ -69,7 +69,7 @@ test("planilhas: lista, detalhe, clone e montador", async ({ page }) => {
       { id: "pt-1", plan_id: "plan-1", item_id: "item-1", technique_id: 1, scope: "last_set",
         set_index: null, params: { drops: 1, pauseSec: 0 }, position: 0 },
       { id: "pt-2", plan_id: "plan-2", item_id: "item-2", technique_id: 1, scope: "last_set",
-        set_index: null, params: { drops: 1, pauseSec: 0 }, position: 0 },
+        set_index: null, params: {}, position: 0 },
     ] }));
   await page.route("**/rest/v1/plan_day_own_items*", (route) => route.fulfill({ json: [] }));
   await page.route("**/rest/v1/exercises*", (route) =>
@@ -78,7 +78,7 @@ test("planilhas: lista, detalhe, clone e montador", async ({ page }) => {
         video_url: "https://www.youtube.com/watch?v=apmprS8H1MY", video_status: "ok", video_note: null, archived: false },
     ] }));
   await page.route("**/rest/v1/techniques*", (route) =>
-    route.fulfill({ json: [{ id: 1, name: "Drop-Set", kind: "estrutura", params: { drops: 1, pauseSec: 0 } }] }));
+    route.fulfill({ json: [{ id: 1, name: "Drop-Set", kind: "estrutura", params: {} }] }));
   await page.route("**/rest/v1/exercise_aliases*", (route) => route.fulfill({ json: [] }));
 
   page.on("response", (r) => { if (r.url().includes("/rest/")) console.log("RESP", r.status(), r.url()); });
@@ -106,6 +106,11 @@ test("planilhas: lista, detalhe, clone e montador", async ({ page }) => {
   expect(savedPlan?.record_display).toEqual({ comment: true });
   await page.getByRole("button", { name: "Ações de Supino Reto" }).click();
   await page.getByRole("menuitem", { name: "Editar" }).click();
+  // Drop-Set nasce com 1 queda e 0s de pausa, mesmo com a prescrição
+  // migrada e o catálogo sem parâmetros salvos.
+  await page.getByRole("button", { name: /Técnicas/ }).click();
+  await expect(page.getByLabel("Quedas de Drop-Set")).toHaveValue("1");
+  await expect(page.getByLabel("Pausa de Drop-Set")).toHaveValue("0");
   // Painel da tela clean por exercício: só editar técnicas, adicionar
   // queda, outro lado e aquecimento. Comentário é da planilha, não
   // aparece aqui. As quedas prescritas sempre aparecem no registro;

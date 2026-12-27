@@ -7,6 +7,37 @@ export const SCOPE_LABELS = {
     set: "uma série",
     last_set: "só a última série",
 };
+/**
+ * Parâmetros padrão das técnicas estruturais com quedas. Drop-Set
+ * nasce com 1 queda e 0s de pausa (pedido de 27/12/2026); as demais
+ * mantêm o padrão já combinado no catálogo.
+ */
+const TECHNIQUE_PARAM_DEFAULTS = {
+    "drop-set": { drops: 1, pauseSec: 0 },
+    "rest-pause": { drops: 2, pauseSec: 15 },
+    "rest-pause 10s": { drops: 2, pauseSec: 10 },
+    "1 rest": { drops: 1, pauseSec: 15 },
+};
+const normalizeTechniqueName = (name) => name.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").trim();
+export function techniqueParamDefaults(name) {
+    return TECHNIQUE_PARAM_DEFAULTS[normalizeTechniqueName(name)] ?? null;
+}
+/**
+ * Completa drops/pauseSec que faltam com o padrão da técnica, sem
+ * sobrescrever valor já ajustado (inclusive 0). Prescrição migrada
+ * com params vazio nasce, por exemplo, Drop-Set com 1 queda e 0s.
+ */
+export function withTechniqueParamDefaults(technique) {
+    const defaults = techniqueParamDefaults(technique.name);
+    if (!defaults)
+        return technique;
+    const params = { ...technique.params };
+    if (typeof params.drops !== "number")
+        params.drops = defaults.drops;
+    if (typeof params.pauseSec !== "number")
+        params.pauseSec = defaults.pauseSec;
+    return { ...technique, params };
+}
 /** No máximo 3 técnicas por exercício, só 1 estrutural. */
 export function validateTechniques(techniques) {
     const errors = [];
@@ -87,4 +118,16 @@ export function validateGroup(kind, memberCount) {
 /** Próximo número de semana ao duplicar/adicionar (renumeração é do cliente). */
 export function renumberWeeks(weeks) {
     return weeks.map((week, index) => ({ ...week, weekNumber: index + 1 }));
+}
+/**
+ * A técnica vale nesta série? Respeita o escopo prescrito: exercício
+ * inteiro (todas), uma série (só a de número `setIndex`, 1-based) ou
+ * só a última. Usado para o ⚠️ na linha da série no registro.
+ */
+export function techniqueAppliesToSet(technique, setNumber, totalSets) {
+    if (technique.scope === "exercise")
+        return true;
+    if (technique.scope === "last_set")
+        return setNumber === totalSets;
+    return technique.setIndex !== null && setNumber === technique.setIndex;
 }

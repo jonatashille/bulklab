@@ -4,7 +4,8 @@ import {
   RECORD_FIELD_LABELS, SCOPE_LABELS, defaultPlanRecordDisplay,
   exerciseRecordDisplayOverrides, filterExercises, muscleGroups,
   planRecordDisplayOverrides, planWarnings, prescriptionLabel,
-  resolveRecordDisplay, validatePrescription, youtubeEmbedUrl,
+  resolveRecordDisplay, validatePrescription, withTechniqueParamDefaults,
+  youtubeEmbedUrl,
   type CatalogExercise, type GroupKind, type PlanRecordField,
   type PrescribedTechnique, type RecordDisplayConfig,
   type RecordDisplayOverrides, type TechniqueScope,
@@ -126,7 +127,7 @@ export default function Plans() {
   const techniqueById = useMemo(() => new Map(techniques.map((t) => [t.id, t])), [techniques]);
   const techsOf = (itemId: string): PrescribedTechnique[] =>
     itemTechs.filter((t) => t.item_id === itemId).sort((a, b) => a.position - b.position)
-      .map((t) => ({
+      .map((t) => withTechniqueParamDefaults({
         techniqueId: t.technique_id, name: techniqueById.get(t.technique_id)?.name ?? "Técnica",
         kind: techniqueById.get(t.technique_id)?.kind ?? "", scope: t.scope,
         setIndex: t.set_index, params: t.params ?? {},
@@ -671,10 +672,10 @@ function ItemEditor({ item, exerciseName, techniques, current, onSave }: {
   const toggle = (t: Technique) => {
     const next = selected.some((s) => s.techniqueId === t.id)
       ? selected.filter((s) => s.techniqueId !== t.id)
-      : [...selected, {
+      : [...selected, withTechniqueParamDefaults({
           techniqueId: t.id, name: t.name, kind: t.kind, scope: "exercise" as TechniqueScope,
           setIndex: null, params: { ...(t.params ?? {}) },
-        }];
+        })];
     // Campo não mexido na mão segue o padrão da nova técnica.
     setDisplay(resolveRecordDisplay(
       next, null, exerciseRecordDisplayOverrides(display, selected, exerciseName), exerciseName));

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { RECORD_FIELDS, defaultRecordDisplay, recordDisplayOverrides, resolveRecordDisplay, } from "./record-display.js";
+import { EXERCISE_RECORD_FIELDS, PLAN_RECORD_FIELDS, RECORD_FIELDS, defaultPlanRecordDisplay, defaultRecordDisplay, exerciseRecordDisplayOverrides, planRecordDisplayOverrides, resolveRecordDisplay, } from "./record-display.js";
 const tech = (name, kind, params = {}) => ({
     techniqueId: 1, name, kind, scope: "exercise", setIndex: null, params,
 });
@@ -8,15 +8,17 @@ describe("padrão derivado da técnica", () => {
         const config = defaultRecordDisplay([], "Supino Reto");
         expect(RECORD_FIELDS.every((f) => config[f] === false)).toBe(true);
     });
-    it("drop-set/rest-pause com quedas já mostram as quedas e a descrição", () => {
+    it("drop-set mostra a descrição; adicionar queda nasce desligado", () => {
+        // As quedas prescritas sempre aparecem no registro (não dependem
+        // deste campo); `drops` controla só o botão de adicionar queda.
         const config = defaultRecordDisplay([tech("Drop-Set", "estrutura", { drops: 1, pauseSec: 0 })], "Tríceps Pulley");
-        expect(config.drops).toBe(true);
+        expect(config.drops).toBe(false);
         expect(config.techniqueInfo).toBe(true);
         expect(config.comment).toBe(false);
         expect(config.exerciseVideo).toBe(false);
         expect(config.editTechniques).toBe(false);
     });
-    it("técnica estrutural sem quedas não liga as quedas", () => {
+    it("técnica estrutural sem quedas também não liga adicionar queda", () => {
         const config = defaultRecordDisplay([tech("Isometria", "estrutura")], "Prancha");
         expect(config.drops).toBe(false);
         expect(config.techniqueInfo).toBe(true);
@@ -37,29 +39,74 @@ describe("padrão derivado da técnica", () => {
         expect(defaultRecordDisplay([], "Supino Reto").otherSide).toBe(false);
     });
 });
-describe("configuração salva por exercício", () => {
-    it("desvio salvo vence o padrão, nos dois sentidos", () => {
+describe("níveis da configuração", () => {
+    it("campos de planilha e de exercício não se misturam nem repetem", () => {
+        expect(PLAN_RECORD_FIELDS).toEqual([
+            "exerciseVideo", "techniqueVideo", "techniqueInfo", "comment",
+            "personalRecord", "lastSuggestion", "restHint", "copyPrevious",
+            "extraSet",
+        ]);
+        expect(EXERCISE_RECORD_FIELDS).toEqual([
+            "editTechniques", "drops", "otherSide", "warmup",
+        ]);
+        expect(new Set(RECORD_FIELDS).size).toBe(RECORD_FIELDS.length);
+        expect(RECORD_FIELDS).not.toContain("addSet");
+    });
+});
+describe("configuração em dois níveis", () => {
+    it("campo de planilha vem da planilha; campo de exercício, do exercício", () => {
         const techniques = [tech("Drop-Set", "estrutura", { drops: 2 })];
-        const config = resolveRecordDisplay(techniques, { drops: false, comment: true, exerciseVideo: true }, "Tríceps Pulley");
-        expect(config.drops).toBe(false);
+        const config = resolveRecordDisplay(techniques, { comment: true, exerciseVideo: true, extraSet: true }, { drops: false, editTechniques: true }, "Tríceps Pulley");
         expect(config.comment).toBe(true);
         expect(config.exerciseVideo).toBe(true);
+        expect(config.extraSet).toBe(true);
+        expect(config.drops).toBe(false);
+        expect(config.editTechniques).toBe(true);
+        // Ligar no exercício libera o botão de adicionar queda.
+        expect(resolveRecordDisplay(techniques, null, { drops: true }).drops).toBe(true);
         expect(config.techniqueInfo).toBe(true);
     });
+    it("planilha pode desligar a descrição da técnica", () => {
+        const techniques = [tech("Drop-Set", "estrutura", { drops: 1 })];
+        expect(resolveRecordDisplay(techniques, { techniqueInfo: false }, null).techniqueInfo)
+            .toBe(false);
+    });
     it("sem configuração salva, vale o padrão (planilha migrada/execução antiga)", () => {
-        expect(resolveRecordDisplay([], null, "Supino Reto").comment).toBe(false);
-        expect(resolveRecordDisplay([], undefined, "Supino Reto").drops).toBe(false);
+        expect(resolveRecordDisplay([], null, null, "Supino Reto").comment).toBe(false);
+        expect(resolveRecordDisplay([], undefined, undefined, "Supino Reto").drops).toBe(false);
     });
     it("valor salvo inválido é ignorado", () => {
-        const config = resolveRecordDisplay([], { comment: "sim" }, "Supino");
+        const config = resolveRecordDisplay([], { comment: "sim" }, { drops: 1 }, "Supino");
         expect(config.comment).toBe(false);
+        expect(config.drops).toBe(false);
     });
-    it("salva só o que difere do padrão", () => {
+    it("legado por exercício em campo de planilha vale até a planilha configurar", () => {
+        const legacy = { comment: true, exerciseVideo: true };
+        const migrated = resolveRecordDisplay([], null, legacy, "Supino");
+        expect(migrated.comment).toBe(true);
+        expect(migrated.exerciseVideo).toBe(true);
+        const overridden = resolveRecordDisplay([], { comment: false }, legacy, "Supino");
+        expect(overridden.comment).toBe(false);
+        expect(overridden.exerciseVideo).toBe(true);
+    });
+    it("legado 'adicionar série' vira série extra, salvo configuração da planilha", () => {
+        expect(resolveRecordDisplay([], null, { addSet: true }, "Supino").extraSet).toBe(true);
+        expect(resolveRecordDisplay([], { extraSet: false }, { addSet: true }, "Supino").extraSet)
+            .toBe(false);
+        expect(resolveRecordDisplay([], null, { addSet: false }, "Supino").extraSet).toBe(false);
+    });
+    it("salva na planilha só o que difere do padrão dela", () => {
+        expect(planRecordDisplayOverrides(defaultPlanRecordDisplay())).toEqual({});
+        expect(planRecordDisplayOverrides({
+            ...defaultPlanRecordDisplay(), comment: true, techniqueInfo: false,
+        })).toEqual({ comment: true, techniqueInfo: false });
+    });
+    it("salva no exercício só campo de exercício que difere do padrão", () => {
         const techniques = [tech("Rest-Pause", "estrutura", { drops: 2, pauseSec: 10 })];
-        const config = resolveRecordDisplay(techniques, null, "Leg Press 45°");
-        expect(recordDisplayOverrides(config, techniques, "Leg Press 45°")).toEqual({});
-        const changed = { ...config, comment: true, drops: false };
-        expect(recordDisplayOverrides(changed, techniques, "Leg Press 45°"))
-            .toEqual({ comment: true, drops: false });
+        const config = resolveRecordDisplay(techniques, null, null, "Leg Press 45°");
+        expect(exerciseRecordDisplayOverrides(config, techniques, "Leg Press 45°")).toEqual({});
+        const changed = { ...config, comment: true, drops: true, warmup: true };
+        expect(exerciseRecordDisplayOverrides(changed, techniques, "Leg Press 45°"))
+            .toEqual({ drops: true, warmup: true });
     });
 });
