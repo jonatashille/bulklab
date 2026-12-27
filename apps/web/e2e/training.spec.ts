@@ -21,22 +21,29 @@ test("treino: execução, registro com drop, semana seguinte e offline", async (
   );
 
   const tables: Record<string, Record<string, unknown>[]> = {
-    plans: [{ id: "plan-1", name: "Planilha Teste", readonly: true, draft: false, availability: "available" }],
+    plans: [
+      { id: "plan-1", name: "Planilha Teste", readonly: true, draft: false, availability: "available", record_display: {} },
+      // Outra planilha com comentário e série extra ligados na planilha.
+      { id: "plan-2", name: "Outra Planilha", readonly: false, draft: false, availability: "available",
+        record_display: { comment: true, extraSet: true } },
+    ],
     plan_weeks: [
       { id: "week-1", plan_id: "plan-1", week_number: 1 },
       { id: "week-2", plan_id: "plan-1", week_number: 2 },
+      { id: "week-3", plan_id: "plan-2", week_number: 1 },
     ],
     plan_days: [
       { id: "day-1", plan_id: "plan-1", week_id: "week-1", day_key: "seg", focus: "Peito", position: 0 },
       { id: "day-2", plan_id: "plan-1", week_id: "week-2", day_key: "seg", focus: "Peito", position: 0 },
+      { id: "day-3", plan_id: "plan-2", week_id: "week-3", day_key: "seg", focus: "Peito", position: 0 },
     ],
-    plan_items: [1, 2].map((n) => ({
-      id: `item-${n}`, plan_id: "plan-1", day_id: `day-${n}`, exercise_id: 1,
+    plan_items: [1, 2, 3].map((n) => ({
+      id: `item-${n}`, plan_id: n === 3 ? "plan-2" : "plan-1", day_id: `day-${n}`, exercise_id: 1,
       display_name: "Supino Reto", position: 0, sets: 2, reps_label: "8-12",
       rest_min: 60, rest_max: 90, variation: "", note: "",
       group_key: null, group_kind: null, group_rest_sec: null,
     })),
-    plan_item_techniques: [1, 2].map((n) => ({
+    plan_item_techniques: [1, 2, 3].map((n) => ({
       id: `pt-${n}`, plan_id: "plan-1", item_id: `item-${n}`, technique_id: 1,
       scope: "last_set", set_index: null, params: { drops: 1, pauseSec: 0 }, position: 0,
     })),
@@ -122,11 +129,19 @@ test("treino: execução, registro com drop, semana seguinte e offline", async (
   await page.getByRole("button", { name: "Abrir menu" }).click();
   await page.getByRole("button", { name: "Treino", exact: true }).click();
   await expect(page.getByRole("heading", { name: "Treino" })).toBeVisible();
-  await page.getByRole("button", { name: "Iniciar", exact: true }).click();
+  await page.getByRole("button", { name: "Iniciar", exact: true }).first().click();
   await page.getByRole("button", { name: "Iniciar execução" }).click();
   await expect(page.getByText(/Execução ativa/)).toBeVisible();
   await expect(page.getByText("1. Supino Reto")).toBeVisible();
   await expect(page.getByText(/⚠️ Drop-Set/)).toBeVisible();
+  // Descrição da técnica recolhida no card: texto só depois da setinha,
+  // e tocar nela não abre o modal de registro.
+  await expect(page.getByText("Queda sem pausa.")).toHaveCount(0);
+  await page.getByRole("button", { name: "Descrição da técnica Drop-Set" }).click();
+  await expect(page.getByText("Queda sem pausa.")).toBeVisible();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await page.getByRole("button", { name: "Descrição da técnica Drop-Set" }).click();
+  await expect(page.getByText("Queda sem pausa.")).toHaveCount(0);
 
   // Tocar no card abre o registro em modal, sem ícone de lápis e sem
   // passar pelo menu ⋯ (que não abre o modal).
@@ -148,6 +163,12 @@ test("treino: execução, registro com drop, semana seguinte e offline", async (
   await expect(page.getByRole("button", { name: "Vídeo do exercício" })).toHaveCount(0);
   await expect(page.getByRole("button", { name: /Mostrar tudo/i })).toHaveCount(0);
   await expect(page.getByRole("button", { name: "+ Outro lado" })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "+ Série", exact: true })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "+ Extra" })).toHaveCount(0);
+  // Descrição recolhida também no modal.
+  await expect(page.getByRole("dialog").getByText("Queda sem pausa.")).toHaveCount(0);
+  await page.getByRole("dialog").getByRole("button", { name: "Descrição da técnica Drop-Set" }).click();
+  await expect(page.getByRole("dialog").getByText("Queda sem pausa.")).toBeVisible();
   await expect(page.getByRole("button", { name: "+ Aquecimento" })).toHaveCount(0);
   await expect(page.getByText(/Técnicas feitas/)).toHaveCount(0);
   // Cronômetro continua visível com o modal aberto.
@@ -220,4 +241,30 @@ test("treino: execução, registro com drop, semana seguinte e offline", async (
   await page.reload();
   await expect(page.getByRole("heading", { name: "Treino" })).toBeVisible();
   await expect(page.getByText(/Execução ativa/)).toBeVisible();
+
+  // Iniciar outra planilha com execução ativa: modal avisa que precisa
+  // pausar a atual primeiro; cancelar não pausa nada.
+  await page.getByRole("button", { name: "Ações da execução" }).click();
+  await page.getByRole("menuitem", { name: "Iniciar outra planilha" }).click();
+  await expect(page.getByRole("dialog", { name: /Pausar a planilha atual/ })).toBeVisible();
+  await expect(page.getByText(/Só é possível iniciar outra planilha pausando a atual/)).toBeVisible();
+  await page.getByRole("button", { name: "Cancelar" }).click();
+  await expect(page.getByText(/Execução ativa/)).toBeVisible();
+  // Confirmando, pausa a atual e abre a escolha da outra.
+  await page.getByRole("button", { name: "Ações da execução" }).click();
+  await page.getByRole("menuitem", { name: "Iniciar outra planilha" }).click();
+  await page.getByRole("button", { name: "Pausar atual e escolher outra" }).click();
+  await expect(page.getByRole("heading", { name: "Começar um treino" })).toBeVisible();
+  await expect(page.getByText("Outra Planilha")).toBeVisible();
+  // Inicia a outra: comentário e série extra ligados NA PLANILHA
+  // aparecem no registro; "adicionar série" não existe mais.
+  const otherCard = page.locator("li.card", { hasText: "Outra Planilha" });
+  await otherCard.getByRole("button", { name: "Iniciar", exact: true }).click();
+  await page.getByRole("button", { name: "Iniciar execução" }).click();
+  await expect(page.getByRole("heading", { name: "Outra Planilha" })).toBeVisible();
+  await page.locator(".exercise-card").click();
+  await expect(page.getByRole("dialog", { name: /Registrar Supino Reto/ })).toBeVisible();
+  await expect(page.getByLabel("Comentário")).toBeVisible();
+  await expect(page.getByRole("button", { name: "+ Extra" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "+ Série", exact: true })).toHaveCount(0);
 });

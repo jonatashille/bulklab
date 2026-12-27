@@ -1,16 +1,18 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import {
-  DAY_LABELS, RECORD_FIELDS, RECORD_FIELD_LABELS, SCOPE_LABELS,
-  filterExercises, muscleGroups, planWarnings, prescriptionLabel,
-  recordDisplayOverrides, resolveRecordDisplay, validatePrescription,
-  youtubeEmbedUrl,
-  type CatalogExercise, type GroupKind, type PrescribedTechnique,
-  type RecordDisplayConfig, type RecordDisplayOverrides, type TechniqueScope,
+  DAY_LABELS, EXERCISE_RECORD_FIELDS, PLAN_RECORD_FIELDS,
+  RECORD_FIELD_LABELS, SCOPE_LABELS, defaultPlanRecordDisplay,
+  exerciseRecordDisplayOverrides, filterExercises, muscleGroups,
+  planRecordDisplayOverrides, planWarnings, prescriptionLabel,
+  resolveRecordDisplay, validatePrescription, youtubeEmbedUrl,
+  type CatalogExercise, type GroupKind, type PlanRecordField,
+  type PrescribedTechnique, type RecordDisplayConfig,
+  type RecordDisplayOverrides, type TechniqueScope,
 } from "@bulklab/core";
 import { supabase } from "./supabase";
 import { Collapsible, ContextMenu } from "./ui";
 
-interface Plan { id: string; name: string; readonly: boolean; draft: boolean; availability: string; }
+interface Plan { id: string; name: string; readonly: boolean; draft: boolean; availability: string; record_display: RecordDisplayOverrides | null; }
 interface Week { id: string; plan_id: string; week_number: number; }
 interface Day { id: string; plan_id: string; week_id: string; day_key: string; focus: string; position: number; }
 interface Item {
@@ -413,6 +415,31 @@ export default function Plans() {
               <input defaultValue={plan.name} key={plan.id}
                 onBlur={(e) => { if (e.target.value.trim() && e.target.value !== plan.name) void run(() => supabase!.from("plans").update({ name: e.target.value.trim() }).eq("id", plan.id), "Nome salvo."); }} />
             </label>
+            <div>
+              <p className="hint">
+                Tela do exercício nesta planilha: no treino aparece só o que
+                estiver ligado aqui (e o configurado em cada exercício).
+              </p>
+              <div className="switches">
+                {PLAN_RECORD_FIELDS.map((field) => {
+                  const config = { ...defaultPlanRecordDisplay(), ...(plan.record_display ?? {}) };
+                  return (
+                    <label key={field} className="switch-row">
+                      <span>{RECORD_FIELD_LABELS[field]}</span>
+                      <input type="checkbox" role="switch"
+                        aria-label={`${RECORD_FIELD_LABELS[field]} (planilha)`}
+                        checked={Boolean(config[field])}
+                        onChange={(e) => {
+                          const next = { ...config, [field]: e.target.checked } as Record<PlanRecordField, boolean>;
+                          void run(() => supabase!.from("plans")
+                            .update({ record_display: planRecordDisplayOverrides(next) })
+                            .eq("id", plan.id), "Tela do exercício salva.");
+                        }} />
+                    </label>
+                  );
+                })}
+              </div>
+            </div>
             {warnings.length > 0 && (
               <ul className="warnings">{warnings.slice(0, 8).map((w) => <li key={w}>⚠️ {w}</li>)}</ul>
             )}
@@ -638,7 +665,7 @@ function ItemEditor({ item, exerciseName, techniques, current, onSave }: {
   // Tela clean: o que aparece no registro deste exercício. Começa no
   // padrão derivado da técnica; interruptor mexido vira desvio salvo.
   const [display, setDisplay] = useState<RecordDisplayConfig>(() =>
-    resolveRecordDisplay(current, item.record_display, exerciseName));
+    resolveRecordDisplay(current, null, item.record_display, exerciseName));
   const num = (v: string) => (v.trim() === "" ? null : Number(v));
 
   const toggle = (t: Technique) => {
@@ -650,7 +677,7 @@ function ItemEditor({ item, exerciseName, techniques, current, onSave }: {
         }];
     // Campo não mexido na mão segue o padrão da nova técnica.
     setDisplay(resolveRecordDisplay(
-      next, recordDisplayOverrides(display, selected, exerciseName), exerciseName));
+      next, null, exerciseRecordDisplayOverrides(display, selected, exerciseName), exerciseName));
     setSelected(next);
   };
   const patchTech = (id: number, patch: Partial<PrescribedTechnique>) =>
@@ -709,12 +736,12 @@ function ItemEditor({ item, exerciseName, techniques, current, onSave }: {
       <Collapsible title="Tela do exercício (o que aparece no treino)">
         <div className="form">
           <p className="hint">
-            No treino aparece só o que estiver ligado aqui — sem botão para
-            mostrar o resto. O padrão segue a técnica prescrita; desligue o
-            que polui e ligue só o que você usa neste exercício.
+            Só estes campos são por exercício; o resto da tela se configura
+            na planilha. No treino aparece só o configurado — sem botão
+            para mostrar o resto. O padrão segue a técnica prescrita.
           </p>
           <div className="switches">
-            {RECORD_FIELDS.map((field) => (
+            {EXERCISE_RECORD_FIELDS.map((field) => (
               <label key={field} className="switch-row">
                 <span>{RECORD_FIELD_LABELS[field]}</span>
                 <input type="checkbox" role="switch" aria-label={RECORD_FIELD_LABELS[field]}
@@ -737,7 +764,13 @@ function ItemEditor({ item, exerciseName, techniques, current, onSave }: {
       <button onClick={() => void onSave({
         sets: num(sets), reps_label: reps, rest_min: num(restMin), rest_max: num(restMax),
         variation, note, group_rest_sec: num(groupRest),
-        record_display: recordDisplayOverrides(display, selected, exerciseName),
+        // Preserva configuração antiga salva no item em campo que virou
+        // de planilha; só os campos de exercício são regravados aqui.
+        record_display: {
+          ...Object.fromEntries(Object.entries(item.record_display ?? {})
+            .filter(([key]) => !(EXERCISE_RECORD_FIELDS as string[]).includes(key))),
+          ...exerciseRecordDisplayOverrides(display, selected, exerciseName),
+        },
       }, selected)}>Salvar exercício</button>
     </div>
   );

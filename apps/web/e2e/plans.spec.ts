@@ -23,11 +23,16 @@ test("planilhas: lista, detalhe, clone e montador", async ({ page }) => {
   let cloned = false;
   let created: Record<string, unknown> | null = null;
   let savedItem: Record<string, unknown> | null = null;
+  let savedPlan: Record<string, unknown> | null = null;
 
   await page.route("**/rest/v1/invites*", (route) => route.fulfill({ json: { email, status: "approved" } }));
   await page.route("**/rest/v1/rpc/import_seed_plans", (route) => route.fulfill({ body: "0", contentType: "application/json" }));
   await page.route("**/rest/v1/rpc/clone_plan", (route) => { cloned = true; return route.fulfill({ json: "plan-2" }); });
   await page.route("**/rest/v1/plans*", (route) => {
+    if (route.request().method() === "PATCH") {
+      savedPlan = route.request().postDataJSON() as Record<string, unknown>;
+      return route.fulfill({ json: [] });
+    }
     if (route.request().method() === "POST") {
       created = route.request().postDataJSON() as Record<string, unknown>;
       return route.fulfill({ json: { id: "plan-3" } });
@@ -91,17 +96,27 @@ test("planilhas: lista, detalhe, clone e montador", async ({ page }) => {
   await page.getByRole("button", { name: "Ações da planilha" }).click();
   await page.getByRole("menuitem", { name: "Clonar" }).click();
   await expect(page.getByText("Clone editável criado.")).toBeVisible();
+  // Configuração por planilha: comentário liga nas configurações da
+  // planilha e salva só o desvio do padrão.
+  await page.getByRole("button", { name: "Configurações da planilha" }).click();
+  await expect(page.getByRole("switch", { name: "Comentário (planilha)" })).not.toBeChecked();
+  await expect(page.getByRole("switch", { name: "Descrição da técnica (planilha)" })).toBeChecked();
+  await page.getByRole("switch", { name: "Comentário (planilha)" }).click();
+  await expect(page.getByText("Tela do exercício salva.")).toBeVisible();
+  expect(savedPlan?.record_display).toEqual({ comment: true });
   await page.getByRole("button", { name: "Ações de Supino Reto" }).click();
   await page.getByRole("menuitem", { name: "Editar" }).click();
-  // Painel da tela clean: padrão do drop-set liga as quedas; comentário
-  // nasce desligado e só entra no treino se for ligado aqui.
+  // Painel da tela clean por exercício: só editar técnicas, quedas,
+  // outro lado e aquecimento. Comentário é da planilha, não aparece
+  // aqui; padrão do drop-set liga as quedas.
   await page.getByRole("button", { name: /Tela do exercício/ }).click();
   await expect(page.getByRole("switch", { name: /Quedas/ })).toBeChecked();
-  await expect(page.getByRole("switch", { name: "Comentário" })).not.toBeChecked();
-  await page.getByRole("switch", { name: "Comentário" }).click();
+  await expect(page.getByRole("switch", { name: "Comentário", exact: true })).toHaveCount(0);
+  await expect(page.getByRole("switch", { name: /Adicionar série/ })).toHaveCount(0);
+  await page.getByRole("switch", { name: "Outro lado" }).click();
   await page.getByRole("button", { name: "Salvar exercício" }).click();
   await expect(page.getByText("Exercício salvo.")).toBeVisible();
-  expect(savedItem?.record_display).toEqual({ comment: true });
+  expect(savedItem?.record_display).toEqual({ otherSide: true });
 
   await page.getByRole("button", { name: "← Planilhas" }).click();
   await page.getByRole("button", { name: "+ Nova planilha" }).click();

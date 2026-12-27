@@ -13,7 +13,7 @@ import { supabase } from "./supabase";
 import { Collapsible, ContextMenu } from "./ui";
 import { flushQueue, loadCache, onQueueChange, queueMutation, saveCache } from "./sync";
 
-interface Plan { id: string; name: string; readonly: boolean; draft: boolean; availability: string; }
+interface Plan { id: string; name: string; readonly: boolean; draft: boolean; availability: string; record_display: RecordDisplayOverrides | null; }
 interface Week { id: string; plan_id: string; week_number: number; }
 interface PlanDay { id: string; plan_id: string; week_id: string; day_key: string; focus: string; position: number; }
 interface Item {
@@ -270,6 +270,8 @@ export default function Training() {
   const [execDayId, setExecDayId] = useState<string | null>(null);
   const [editing, setEditing] = useState<string[] | null>(null); // plan_item ids (grupo)
   const [startPlanId, setStartPlanId] = useState<string | null>(null);
+  const [choosingPlan, setChoosingPlan] = useState(false);
+  const [warnStartOther, setWarnStartOther] = useState(false);
   const [startDate, setStartDate] = useState(todayIso());
   const [swapWith, setSwapWith] = useState<string | null>(null);
   const [closeMode, setCloseMode] = useState<DayStatus | null>(null);
@@ -452,7 +454,7 @@ export default function Training() {
       execDays: [...data.execDays, ...newDays], execOwn: [...data.execOwn, ...newOwn],
     }, ops);
     setExecId(executionRow.id); setWeekNumber(1); setExecDayId(null);
-    setStartPlanId(null);
+    setStartPlanId(null); setChoosingPlan(false);
     setMessage(`Execução de ${plan.name} iniciada. Bom treino!`);
   };
 
@@ -560,10 +562,15 @@ export default function Training() {
       )}
       {message && <p className="hint" role="status">{message}</p>}
 
-      {!execution && (
+      {(!execution || choosingPlan) && (
         <>
           <h2>Começar um treino</h2>
           <p className="hint">Escolha uma planilha para iniciar a execução. Só uma fica ativa por vez.</p>
+          {execution && (
+            <button type="button" className="ghost" onClick={() => setChoosingPlan(false)}>
+              ← Voltar ao treino atual
+            </button>
+          )}
           <ul className="items">
             {availablePlans.map((plan) => (
               <li key={plan.id} className="card">
@@ -577,7 +584,7 @@ export default function Training() {
         </>
       )}
 
-      {execution && (
+      {execution && !choosingPlan && (
         <>
           <div className="row-between">
             <h2>{planById.get(execution.plan_id)?.name ?? "Treino"}</h2>
@@ -587,7 +594,10 @@ export default function Training() {
                 : execution.status === "paused"
                   ? [{ label: "Retomar execução", onClick: () => setExecutionStatus(execution, "active") }]
                   : []),
-              { label: "Iniciar outra planilha", onClick: () => setExecId(null) },
+              { label: "Iniciar outra planilha", onClick: () => {
+                if (execution.status === "active") setWarnStartOther(true);
+                else setChoosingPlan(true);
+              } },
               ...otherExecutions.map((e) => ({
                 label: `Abrir: ${planById.get(e.plan_id)?.name ?? "planilha"} (${e.status === "active" ? "ativa" : e.status === "paused" ? "pausada" : "concluída"})`,
                 onClick: () => { setExecId(e.id); setWeekNumber(null); setExecDayId(null); },
@@ -762,7 +772,8 @@ export default function Training() {
                             const techs = techsOf(item.id);
                             const canRegister = weekUnlocked && execDay.status === "pending";
                             const display = resolveRecordDisplay(
-                              techs, item.record_display, name);
+                              techs, planById.get(item.plan_id)?.record_display,
+                              item.record_display, name);
                             const pr = display.personalRecord ? personalRecord(
                               data.records.map((r) => ({
                                 exerciseId: r.exercise_id,
@@ -812,9 +823,9 @@ export default function Training() {
                                   {pr !== null ? ` · máxima ${pr} kg` : ""}
                                 </span>
                                 {display.techniqueInfo && techs.map((t) => (
-                                  <span key={t.techniqueId} className="hint">
-                                    ⚠️ {t.name} — {SCOPE_LABELS[t.scope]}
-                                  </span>
+                                  <TechniqueInfo key={t.techniqueId} name={t.name}
+                                    scopeLabel={SCOPE_LABELS[t.scope]}
+                                    description={techniqueById.get(t.techniqueId)?.description ?? null} />
                                 ))}
                                 {record?.status === "done" && (
                                   <span className="hint">
@@ -894,6 +905,7 @@ export default function Training() {
                 techsOf={techsOf}
                 recordOf={recordOf}
                 allRecords={data.records}
+                planDisplay={execution ? planById.get(execution.plan_id)?.record_display ?? null : null}
                 onCancel={closeEditor}
                 onSave={(itemId, payload) => {
                   const target = dayItems.find((i) => i.id === itemId)!;
@@ -906,10 +918,34 @@ export default function Training() {
         );
       })()}
 
+      {warnStartOther && execution && (
+        <div className="modal-overlay" onClick={() => setWarnStartOther(false)}>
+          <section className="modal-sheet" role="dialog" aria-modal="true"
+            aria-label="Pausar a planilha atual primeiro"
+            onClick={(e) => e.stopPropagation()}>
+            <h3>Pausar a planilha atual primeiro</h3>
+            <p>
+              Só é possível iniciar outra planilha pausando a atual:{" "}
+              <strong>{planById.get(execution.plan_id)?.name ?? "planilha atual"}</strong>{" "}
+              está ativa. Pausar não apaga nada — dá para retomar depois de
+              onde parou.
+            </p>
+            <div className="row">
+              <button type="button" onClick={() => {
+                setExecutionStatus(execution, "paused");
+                setWarnStartOther(false);
+                setChoosingPlan(true);
+              }}>Pausar atual e escolher outra</button>
+              <button type="button" className="ghost"
+                onClick={() => setWarnStartOther(false)}>Cancelar</button>
+            </div>
+          </section>
+        </div>
+      )}
+
       {startPlanId && (
         <div className="card form" role="dialog" aria-label="Iniciar execução">
           <h3>Iniciar {planById.get(startPlanId)?.name}</h3>
-          {active && <p className="hint">A execução ativa atual será pausada.</p>}
           <label>Data de início
             <input type="date" value={startDate} onChange={(e) => setStartDate(e.target.value)} />
           </label>
@@ -951,6 +987,32 @@ export default function Training() {
   }
 }
 
+/**
+ * ⚠️ da técnica com a descrição recolhida: fechada por padrão, setinha
+ * para baixo abre o texto ao clicar (e fecha de novo), sem poluir a
+ * tela. Sem descrição cadastrada, mostra só o aviso.
+ */
+function TechniqueInfo({ name, scopeLabel, description }: {
+  name: string; scopeLabel: string; description: string | null;
+}) {
+  const [open, setOpen] = useState(false);
+  if (!description) {
+    return <span className="hint">⚠️ {name} — {scopeLabel}</span>;
+  }
+  return (
+    <span className="technique-info">
+      <button type="button" className="technique-info-head"
+        aria-expanded={open}
+        aria-label={`Descrição da técnica ${name}`}
+        onClick={(e) => { e.stopPropagation(); setOpen(!open); }}>
+        <span>⚠️ {name} — {scopeLabel}</span>
+        <span aria-hidden="true">{open ? "▾" : "▸"}</span>
+      </button>
+      {open && <span className="hint technique-info-body">{description}</span>}
+    </span>
+  );
+}
+
 function AddOwnItem({ disabled, onAdd }: {
   disabled: boolean;
   onAdd: (kind: string, name: string, minutes: number | null) => void;
@@ -988,7 +1050,7 @@ interface EditorPayload {
 }
 
 function RecordEditor({ items, exerciseById, techniqueById, allTechniques, techsOf,
-  recordOf, allRecords, onCancel, onSave, onDone }: {
+  recordOf, allRecords, planDisplay, onCancel, onSave, onDone }: {
   items: Item[];
   exerciseById: Map<number, Exercise>;
   techniqueById: Map<number, Technique>;
@@ -996,6 +1058,7 @@ function RecordEditor({ items, exerciseById, techniqueById, allTechniques, techs
   techsOf: (itemId: string) => PrescribedTechnique[];
   recordOf: (itemId: string) => RecordRow | null;
   allRecords: RecordRow[];
+  planDisplay: RecordDisplayOverrides | null;
   onCancel: () => void;
   onSave: (itemId: string, payload: EditorPayload) => void;
   onDone: () => void;
@@ -1010,6 +1073,7 @@ function RecordEditor({ items, exerciseById, techniqueById, allTechniques, techs
           allTechniques={allTechniques}
           techniqueById={techniqueById}
           allRecords={allRecords}
+          planDisplay={planDisplay}
           onSave={(payload) => onSave(item.id, payload)} />
       ))}
       <div className="row">
@@ -1022,7 +1086,7 @@ function RecordEditor({ items, exerciseById, techniqueById, allTechniques, techs
 }
 
 function ItemEditor({ item, exercise, prescribed, existing, allTechniques,
-  techniqueById, allRecords, onSave }: {
+  techniqueById, allRecords, planDisplay, onSave }: {
   item: Item;
   exercise: Exercise | undefined;
   prescribed: PrescribedTechnique[];
@@ -1030,6 +1094,7 @@ function ItemEditor({ item, exercise, prescribed, existing, allTechniques,
   allTechniques: Technique[];
   techniqueById: Map<number, Technique>;
   allRecords: RecordRow[];
+  planDisplay: RecordDisplayOverrides | null;
   onSave: (payload: EditorPayload) => void;
 }) {
   const structural = prescribed.find((t) => t.kind === "estrutura");
@@ -1053,7 +1118,8 @@ function ItemEditor({ item, exercise, prescribed, existing, allTechniques,
   // tudo" — para mudar, edita o exercício na planilha. Dado já gravado
   // em campo escondido continua no estado e é preservado ao salvar.
   const display = resolveRecordDisplay(
-    prescribed, item.record_display, item.display_name || exercise?.name || "");
+    prescribed, planDisplay, item.record_display,
+    item.display_name || exercise?.name || "");
 
   const last = lastRecordFor(
     allRecords.filter((r) => r.id !== existing?.id).map((r) => ({
@@ -1111,11 +1177,9 @@ function ItemEditor({ item, exercise, prescribed, existing, allTechniques,
         </p>
       )}
       {display.techniqueInfo && prescribed.map((t) => (
-        <p key={t.techniqueId} className="hint">
-          ⚠️ {t.name} — {SCOPE_LABELS[t.scope]}
-          {techniqueById.get(t.techniqueId)?.description
-            ? `: ${techniqueById.get(t.techniqueId)!.description}` : ""}
-        </p>
+        <TechniqueInfo key={t.techniqueId} name={t.name}
+          scopeLabel={SCOPE_LABELS[t.scope]}
+          description={techniqueById.get(t.techniqueId)?.description ?? null} />
       ))}
       <div className="chips">
         {display.exerciseVideo && exercise?.video_url && (
@@ -1219,14 +1283,8 @@ function ItemEditor({ item, exercise, prescribed, existing, allTechniques,
         </div>
         );
       })}
-      {(display.addSet || display.warmup || display.otherSide || display.extraSet) && (
+      {(display.warmup || display.otherSide || display.extraSet) && (
         <div className="chips">
-          {display.addSet && (
-            <button type="button" className="chip"
-              onClick={() => setSets([...sets, { kind: "normal", reps: null, loadKg: null, drops: [] }])}>
-              + Série
-            </button>
-          )}
           {display.warmup && (
             <button type="button" className="chip"
               onClick={() => setSets([{ kind: "warmup", reps: null, loadKg: null, drops: [] }, ...sets])}>

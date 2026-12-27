@@ -180,3 +180,37 @@ escuro no app, podendo escolher no app ou usar a do sistema.
 - Regra pura em `packages/core/src/theme.ts`, com testes; cenário
   Playwright cobre os três modos, persistência, reação ao sistema e
   ausência de overflow nos dois temas.
+
+## Ajustes da lista de 27/12/2026
+
+Três ajustes anotados por Jonatas testando e implementados de uma vez:
+
+1. **Aviso ao iniciar outra planilha**: com execução ativa, "Iniciar
+   outra planilha" abre modal avisando que só é possível iniciar outra
+   pausando a atual primeiro, com o nome da planilha ativa. Botões:
+   "Pausar atual e escolher outra" (pausa e abre a escolha) e
+   "Cancelar" (não pausa nada). Nada é pausado sem confirmação na
+   tela; a regra de uma execução ativa continua.
+2. **Configuração da tela do exercício em dois níveis** — ele mudou de
+   ideia sobre o item 1 da tela clean acima e decidiu campo a campo:
+   - **Por planilha** (`plans.record_display`, painel em
+     "Configurações da planilha" no montador): vídeo do exercício,
+     vídeo da técnica, descrição da técnica, comentário, carga máxima
+     de referência, sugestão da última vez, descanso sugerido, copiar
+     série anterior e série extra.
+   - **Por exercício** (`plan_items.record_display`, na edição do
+     exercício): editar técnicas feitas, quedas, outro lado e
+     aquecimento.
+   - **"Adicionar série" saiu** da configuração e da tela; fica só a
+     série extra. Registro existente com série adicionada não quebra
+     nem perde dado (a linha continua no registro).
+   - Migração sem perda: campo de planilha já salvo no item pela
+     configuração anterior continua valendo até a planilha configurar
+     aquele campo (configuração explícita da planilha vence); o legado
+     "adicionar série" ligado vira série extra. Padrões derivados da
+     técnica e planilha migrada somente leitura no padrão puro, como
+     antes. Clone preserva os dois níveis.
+3. **Descrição da técnica recolhida**: o ⚠️ mostra nome e escopo com
+   setinha; o texto da descrição só abre ao clicar (e fecha de novo),
+   no card do dia e no modal de registro, respeitando a configuração
+   de exibição. No card, tocar na setinha não abre o registro.
