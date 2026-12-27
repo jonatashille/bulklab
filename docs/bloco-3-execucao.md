@@ -214,3 +214,33 @@ Três ajustes anotados por Jonatas testando e implementados de uma vez:
    setinha; o texto da descrição só abre ao clicar (e fecha de novo),
    no card do dia e no modal de registro, respeitando a configuração
    de exibição. No card, tocar na setinha não abre o registro.
+
+## Próxima lista de ajustes (27/12/2026)
+
+Quatro ajustes anotados por Jonatas testando, implementados de uma vez:
+
+1. **Tema num ícone só**: saiu o texto Sistema/Claro/Escuro do menu
+   (e da tela de login). Um ícone só, mudando a cada toque, ciclando
+   claro (sol) → escuro (lua) → sistema (sol e lua com barra no
+   meio). Rótulo acessível diz o modo atual e o próximo. Persistência
+   no aparelho e reação ao sistema mantidas; regra do ciclo em
+   `packages/core/src/theme.ts` (`nextThemePreference`), com teste.
+2. **Quedas prescritas × adicionar queda**: as quedas configuradas na
+   prescrição da técnica (quantidade, pausa e escopo) sempre aparecem
+   no registro. O interruptor por exercício virou "Adicionar queda no
+   treino" e controla só o botão de adicionar (e remover) queda
+   durante o registro; nasce desligado. A chave salva continua
+   `drops`, então configuração já gravada não quebra: quem tinha
+   ligado ganha o botão, quem tinha desligado fica só com as quedas
+   prescritas.
+3. **⚠️ nas séries**: a linha da série onde a técnica vale mostra o
+   ⚠️, respeitando o escopo (exercício inteiro, uma série, só a
+   última), no modal de registro e no resumo do card, conforme a
+   configuração de descrição da técnica. Regra pura
+   `techniqueAppliesToSet` em `packages/core/src/plans.ts`, com
+   testes.
+4. **Cronômetro com play/pausa**: saiu o texto "Iniciar tempo"; play
+   ▶ em ícone inicia o tempo ajustável e pausa ⏸ ao lado
+   pausa/retoma a contagem. Pausar cancela os apitos agendados e
+   solta a tela; retomar reagenda os apitos dos 5s e do zero a partir
+   do tempo restante. Atalhos, apitos e Wake Lock como antes.

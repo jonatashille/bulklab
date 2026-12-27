@@ -3,11 +3,21 @@
 export type ThemePreference = "system" | "light" | "dark";
 export type ResolvedTheme = "light" | "dark";
 
-export const THEME_PREFERENCES: { value: ThemePreference; label: string }[] = [
-  { value: "system", label: "Sistema" },
-  { value: "light", label: "Claro" },
-  { value: "dark", label: "Escuro" },
-];
+export const THEME_LABELS: Record<ThemePreference, string> = {
+  system: "sistema",
+  light: "claro",
+  dark: "escuro",
+};
+
+/**
+ * Um ícone só no menu, mudando a cada toque (pedido de Jonatas em
+ * 27/12/2026): claro (sol) → escuro (lua) → sistema (sol+lua) → claro…
+ */
+export function nextThemePreference(current: ThemePreference): ThemePreference {
+  if (current === "light") return "dark";
+  if (current === "dark") return "system";
+  return "light";
+}
 
 /** Valor salvo inválido ou ausente volta para Sistema. */
 export function parseThemePreference(value: unknown): ThemePreference {

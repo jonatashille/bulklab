@@ -17,17 +17,19 @@ describe("padrão derivado da técnica", () => {
     expect(RECORD_FIELDS.every((f) => config[f] === false)).toBe(true);
   });
 
-  it("drop-set/rest-pause com quedas já mostram as quedas e a descrição", () => {
+  it("drop-set mostra a descrição; adicionar queda nasce desligado", () => {
+    // As quedas prescritas sempre aparecem no registro (não dependem
+    // deste campo); `drops` controla só o botão de adicionar queda.
     const config = defaultRecordDisplay(
       [tech("Drop-Set", "estrutura", { drops: 1, pauseSec: 0 })], "Tríceps Pulley");
-    expect(config.drops).toBe(true);
+    expect(config.drops).toBe(false);
     expect(config.techniqueInfo).toBe(true);
     expect(config.comment).toBe(false);
     expect(config.exerciseVideo).toBe(false);
     expect(config.editTechniques).toBe(false);
   });
 
-  it("técnica estrutural sem quedas não liga as quedas", () => {
+  it("técnica estrutural sem quedas também não liga adicionar queda", () => {
     const config = defaultRecordDisplay([tech("Isometria", "estrutura")], "Prancha");
     expect(config.drops).toBe(false);
     expect(config.techniqueInfo).toBe(true);
@@ -81,6 +83,8 @@ describe("configuração em dois níveis", () => {
     expect(config.extraSet).toBe(true);
     expect(config.drops).toBe(false);
     expect(config.editTechniques).toBe(true);
+    // Ligar no exercício libera o botão de adicionar queda.
+    expect(resolveRecordDisplay(techniques, null, { drops: true }).drops).toBe(true);
     expect(config.techniqueInfo).toBe(true);
   });
 
@@ -130,8 +134,8 @@ describe("configuração em dois níveis", () => {
     const techniques = [tech("Rest-Pause", "estrutura", { drops: 2, pauseSec: 10 })];
     const config = resolveRecordDisplay(techniques, null, null, "Leg Press 45°");
     expect(exerciseRecordDisplayOverrides(config, techniques, "Leg Press 45°")).toEqual({});
-    const changed = { ...config, comment: true, drops: false, warmup: true };
+    const changed = { ...config, comment: true, drops: true, warmup: true };
     expect(exerciseRecordDisplayOverrides(changed, techniques, "Leg Press 45°"))
-      .toEqual({ drops: false, warmup: true });
+      .toEqual({ drops: true, warmup: true });
   });
 });

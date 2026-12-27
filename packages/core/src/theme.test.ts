@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { parseThemePreference, resolveTheme } from "./theme.js";
+import { nextThemePreference, parseThemePreference, resolveTheme } from "./theme.js";
 
 describe("tema", () => {
   it("escolha manual vence o sistema", () => {
@@ -10,6 +10,12 @@ describe("tema", () => {
   it("sistema segue o aparelho", () => {
     expect(resolveTheme("system", true)).toBe("dark");
     expect(resolveTheme("system", false)).toBe("light");
+  });
+
+  it("um ícone só cicla claro → escuro → sistema → claro", () => {
+    expect(nextThemePreference("light")).toBe("dark");
+    expect(nextThemePreference("dark")).toBe("system");
+    expect(nextThemePreference("system")).toBe("light");
   });
 
   it("valor salvo inválido volta para sistema", () => {

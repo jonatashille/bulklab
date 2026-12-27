@@ -42,6 +42,8 @@ test("treino: execução, registro com drop, semana seguinte e offline", async (
       display_name: "Supino Reto", position: 0, sets: 2, reps_label: "8-12",
       rest_min: 60, rest_max: 90, variation: "", note: "",
       group_key: null, group_kind: null, group_rest_sec: null,
+      // Na outra planilha, "adicionar queda no treino" ligado.
+      record_display: n === 3 ? { drops: true } : null,
     })),
     plan_item_techniques: [1, 2, 3].map((n) => ({
       id: `pt-${n}`, plan_id: "plan-1", item_id: `item-${n}`, technique_id: 1,
@@ -158,6 +160,13 @@ test("treino: execução, registro com drop, semana seguinte e offline", async (
   // nada além do configurado — sem comentário, vídeos, sugestão,
   // técnicas editáveis nem botão de "mostrar tudo".
   await expect(page.getByLabel("Repetições da queda 1 da série 2")).toBeVisible();
+  // Queda prescrita aparece mesmo com "adicionar queda" desligado, e
+  // sem botão de adicionar outra. ⚠️ só na série onde a técnica vale
+  // (só a última): série 2 tem, série 1 não.
+  await expect(page.getByRole("button", { name: "+ Queda" })).toHaveCount(0);
+  await expect(page.getByLabel("Técnica nesta série: Drop-Set")).toHaveCount(1);
+  await expect(page.locator(".set-block").nth(0).getByLabel(/Técnica nesta série/)).toHaveCount(0);
+  await expect(page.locator(".set-block").nth(1).getByLabel("Técnica nesta série: Drop-Set")).toBeVisible();
   await expect(page.getByRole("dialog").getByText(/⚠️ Drop-Set/)).toBeVisible();
   await expect(page.getByLabel("Comentário")).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Vídeo do exercício" })).toHaveCount(0);
@@ -196,6 +205,14 @@ test("treino: execução, registro com drop, semana seguinte e offline", async (
   await expect(page.getByText(/Bike.*feito/)).toBeVisible();
   await page.getByRole("button", { name: "60s", exact: true }).click();
   await expect(page.getByRole("timer")).toHaveText(/1:00|0:59/);
+  // Pausa ⏸ congela a contagem; retomar continua de onde parou.
+  await page.getByRole("button", { name: "Pausar tempo" }).click();
+  const pausedClock = await page.getByRole("timer").textContent();
+  await page.waitForTimeout(1300);
+  await expect(page.getByRole("timer")).toHaveText(pausedClock!);
+  await page.getByRole("button", { name: "Retomar tempo" }).first().click();
+  await page.waitForTimeout(1300);
+  await expect(page.getByRole("timer")).not.toHaveText(pausedClock!);
   await page.getByRole("button", { name: "Parar" }).click();
 
   // Padrão de apitos: 1 faltando 5s; ao zerar, 2 curtos + 1 longo.
@@ -203,6 +220,8 @@ test("treino: execução, registro com drop, semana seguinte e offline", async (
     (window as unknown as { __beeps: unknown[] }).__beeps = [];
   });
   await page.getByLabel("Tempo ajustável em segundos").fill("6");
+  // Play ▶ em ícone, sem o texto "Iniciar tempo" na tela.
+  await expect(page.getByText("Iniciar tempo", { exact: true })).toHaveCount(0);
   await page.getByRole("button", { name: "Iniciar tempo" }).click();
   const beeps = (await page.evaluate(() =>
     (window as unknown as { __beeps: { start: number; stop: number; frequency: number }[] }).__beeps))
@@ -266,5 +285,9 @@ test("treino: execução, registro com drop, semana seguinte e offline", async (
   await expect(page.getByRole("dialog", { name: /Registrar Supino Reto/ })).toBeVisible();
   await expect(page.getByLabel("Comentário")).toBeVisible();
   await expect(page.getByRole("button", { name: "+ Extra" })).toBeVisible();
+  // Com "adicionar queda" ligado no exercício, o botão aparece e a
+  // queda prescrita continua lá.
+  await expect(page.getByLabel("Repetições da queda 1 da série 2")).toBeVisible();
+  await expect(page.getByRole("button", { name: "+ Queda" })).toHaveCount(2);
   await expect(page.getByRole("button", { name: "+ Série", exact: true })).toHaveCount(0);
 });

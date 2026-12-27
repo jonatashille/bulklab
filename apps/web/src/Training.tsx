@@ -4,6 +4,7 @@ import {
   initialTrainingDay, isExecutionFinished, isWeekClosed, isWeekUnlocked, lastRecordFor,
   maxLoad, openWeek, personalRecord, plannedDate, prescriptionLabel,
   pushWeek, resolveRecordDisplay, setsVolume, skipWeek, swapDays,
+  techniqueAppliesToSet,
   validateTechniques, youtubeEmbedUrl,
   type DayStatus, type ExecutionStatus, type PrescribedTechnique,
   type RecordDisplayOverrides, type RecordedSet, type SetKind,
@@ -105,6 +106,7 @@ const numOrNull = (v: string): number | null => {
 export function RestTimer({ shortcuts }: { shortcuts: { label: string; seconds: number }[] }) {
   const [endsAt, setEndsAt] = useState<number | null>(null);
   const [remaining, setRemaining] = useState<number | null>(null);
+  const [pausedMs, setPausedMs] = useState<number | null>(null);
   const [custom, setCustom] = useState("");
   const wakeRef = useRef<{ release: () => Promise<void> } | null>(null);
   const audioRef = useRef<{ ctx: AudioContext; nodes: OscillatorNode[] } | null>(null);
@@ -171,6 +173,7 @@ export function RestTimer({ shortcuts }: { shortcuts: { label: string; seconds: 
   const stop = useCallback(() => {
     setEndsAt(null);
     setRemaining(null);
+    setPausedMs(null);
     cancelBeeps();
     void wakeRef.current?.release().catch(() => undefined);
     wakeRef.current = null;
@@ -178,12 +181,31 @@ export function RestTimer({ shortcuts }: { shortcuts: { label: string; seconds: 
 
   const start = useCallback((seconds: number) => {
     if (seconds <= 0) return;
-    warnedRef.current = false;
+    warnedRef.current = seconds <= 5;
+    setPausedMs(null);
     setEndsAt(Date.now() + seconds * 1000);
-    setRemaining(seconds);
+    setRemaining(Math.ceil(seconds));
     scheduleBeeps(seconds);
     acquireWakeLock();
   }, [scheduleBeeps, acquireWakeLock]);
+
+  // Pausar cancela os apitos agendados e solta a tela; retomar
+  // reagenda os apitos (5s e zero) a partir do tempo que restava.
+  const pause = useCallback(() => {
+    if (endsAt === null) return;
+    const leftMs = Math.max(0, endsAt - Date.now());
+    setPausedMs(leftMs);
+    setRemaining(Math.ceil(leftMs / 1000));
+    setEndsAt(null);
+    cancelBeeps();
+    void wakeRef.current?.release().catch(() => undefined);
+    wakeRef.current = null;
+  }, [endsAt, cancelBeeps]);
+
+  const resume = useCallback(() => {
+    if (pausedMs === null) return;
+    start(pausedMs / 1000);
+  }, [pausedMs, start]);
 
   // Se a tela apagar e voltar durante o descanso, retoma o Wake Lock.
   useEffect(() => {
@@ -206,6 +228,7 @@ export function RestTimer({ shortcuts }: { shortcuts: { label: string; seconds: 
       if (left <= 0) {
         setRemaining(0);
         setEndsAt(null);
+        setPausedMs(null);
         navigator.vibrate?.([300, 100, 300, 100, 600]);
         // Só libera a tela depois da sequência final (2 curtos + 1
         // longo ≈ 1,2s): liberar no zero deixava o sistema apagar/
@@ -229,7 +252,7 @@ export function RestTimer({ shortcuts }: { shortcuts: { label: string; seconds: 
       <div className="row-between">
         <strong>Descanso</strong>
         <span className="timer-clock" role="timer">{mmss}</span>
-        {endsAt !== null
+        {endsAt !== null || pausedMs !== null
           ? <button type="button" className="ghost" onClick={stop}>Parar</button>
           : <span className="hint">início manual</span>}
       </div>
@@ -245,8 +268,30 @@ export function RestTimer({ shortcuts }: { shortcuts: { label: string; seconds: 
         <span className="row timer-custom">
           <input type="number" min={1} placeholder="segundos" aria-label="Tempo ajustável em segundos"
             value={custom} onChange={(e) => setCustom(e.target.value)} />
-          <button type="button" className="chip"
-            onClick={() => start(numOrNull(custom) ?? 0)}>Iniciar tempo</button>
+          <button type="button" className="timer-play"
+            aria-label={pausedMs !== null ? "Retomar tempo" : "Iniciar tempo"}
+            title={pausedMs !== null ? "Retomar" : "Iniciar"}
+            onClick={() => (pausedMs !== null ? resume() : start(numOrNull(custom) ?? 0))}>
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+              <path d="M7 4.5v15l13-7.5-13-7.5Z" />
+            </svg>
+          </button>
+          <button type="button" className="timer-pause"
+            aria-label={pausedMs !== null ? "Retomar tempo" : "Pausar tempo"}
+            title={pausedMs !== null ? "Retomar" : "Pausar"}
+            disabled={endsAt === null && pausedMs === null}
+            onClick={() => (pausedMs !== null ? resume() : pause())}>
+            {pausedMs !== null ? (
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                <path d="M7 4.5v15l13-7.5-13-7.5Z" />
+              </svg>
+            ) : (
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                <rect x="6" y="4.5" width="4" height="15" rx="1" />
+                <rect x="14" y="4.5" width="4" height="15" rx="1" />
+              </svg>
+            )}
+          </button>
         </span>
       </div>
     </section>
@@ -829,9 +874,16 @@ export default function Training() {
                                 ))}
                                 {record?.status === "done" && (
                                   <span className="hint">
-                                    {record.sets.map((set) =>
-                                      `${set.kind === "warmup" ? "aq. " : set.kind === "other_side" ? "outro lado " : set.kind === "extra" ? "extra " : ""}${set.reps ?? "-"}${set.loadKg !== null ? `×${set.loadKg}kg` : ""}${set.drops.map((d) => ` → ${d.reps ?? "-"}×${d.loadKg ?? "-"}kg${d.pauseSec ? ` (pausa ${d.pauseSec}s)` : ""}`).join("")}`,
-                                    ).join(" · ")}
+                                    {(() => {
+                                      const totalNormal = record.sets.filter((x) => x.kind === "normal").length;
+                                      let normalNumber = 0;
+                                      return record.sets.map((set) => {
+                                        if (set.kind === "normal") normalNumber += 1;
+                                        const warn = display.techniqueInfo && set.kind === "normal"
+                                          && techs.some((t) => techniqueAppliesToSet(t, normalNumber, totalNormal));
+                                        return `${warn ? "⚠️ " : ""}${set.kind === "warmup" ? "aq. " : set.kind === "other_side" ? "outro lado " : set.kind === "extra" ? "extra " : ""}${set.reps ?? "-"}${set.loadKg !== null ? `×${set.loadKg}kg` : ""}${set.drops.map((d) => ` → ${d.reps ?? "-"}×${d.loadKg ?? "-"}kg${d.pauseSec ? ` (pausa ${d.pauseSec}s)` : ""}`).join("")}`;
+                                      }).join(" · ");
+                                    })()}
                                     {record.comment ? ` · “${record.comment}”` : ""}
                                   </span>
                                 )}
@@ -1216,6 +1268,11 @@ function ItemEditor({ item, exercise, prescribed, existing, allTechniques,
         <span />
       </div>
       {sets.map((set, index) => {
+        const normalTotal = sets.filter((x) => x.kind === "normal").length;
+        const normalNumber = sets.slice(0, index + 1).filter((x) => x.kind === "normal").length;
+        const setTechniques = set.kind === "normal" && display.techniqueInfo
+          ? prescribed.filter((t) => techniqueAppliesToSet(t, normalNumber, normalTotal))
+          : [];
         const rowVisible = set.kind === "normal"
           || (set.kind === "warmup" && display.warmup)
           || (set.kind === "other_side" && display.otherSide)
@@ -1226,37 +1283,44 @@ function ItemEditor({ item, exercise, prescribed, existing, allTechniques,
           <div className={bodyweight ? "set-row bodyweight" : "set-row"}>
             <strong className="set-label">
               {set.kind === "warmup" ? "Aquecimento" : set.kind === "extra" ? "Extra"
-                : set.kind === "other_side" ? "Outro lado" : `Série ${index + 1}`}
+                : set.kind === "other_side" ? "Outro lado" : `Série ${normalNumber}`}
+              {setTechniques.length > 0 && (
+                <span className="set-technique-warn" role="img"
+                  aria-label={`Técnica nesta série: ${setTechniques.map((t) => t.name).join(", ")}`}
+                  title={setTechniques.map((t) => t.name).join(", ")}> ⚠️</span>
+              )}
             </strong>
             <input type="number" min={0} inputMode="numeric" className="set-input"
-              aria-label={`Repetições da série ${index + 1}`}
+              aria-label={`Repetições da série ${set.kind === "normal" ? normalNumber : index + 1}`}
               value={set.reps ?? ""} onChange={(e) => patchSet(index, { reps: numOrNull(e.target.value) })} />
             {!bodyweight && (
               <input type="number" min={0} step="0.5" inputMode="decimal" className="set-input"
-                aria-label={`Carga da série ${index + 1}`}
+                aria-label={`Carga da série ${set.kind === "normal" ? normalNumber : index + 1}`}
                 value={set.loadKg ?? ""} onChange={(e) => patchSet(index, { loadKg: numOrNull(e.target.value) })} />
             )}
-            <button type="button" className="set-remove" aria-label={`Remover série ${index + 1}`}
+            <button type="button" className="set-remove" aria-label={`Remover série ${set.kind === "normal" ? normalNumber : index + 1}`}
               onClick={() => setSets(sets.filter((_, i) => i !== index))}>✕</button>
           </div>
-          {display.drops && set.drops.map((drop, dropIndex) => (
+          {set.drops.map((drop, dropIndex) => (
             <div key={dropIndex} className={bodyweight ? "set-row drop-row bodyweight" : "set-row drop-row"}>
               <span className="set-label hint">
                 ↳ queda {dropIndex + 1}{drop.pauseSec > 0 ? ` (pausa ${drop.pauseSec}s)` : " (sem pausa)"}
               </span>
               <input type="number" min={0} inputMode="numeric" className="set-input"
-                aria-label={`Repetições da queda ${dropIndex + 1} da série ${index + 1}`}
+                aria-label={`Repetições da queda ${dropIndex + 1} da série ${set.kind === "normal" ? normalNumber : index + 1}`}
                 value={drop.reps ?? ""}
                 onChange={(e) => patchDrop(index, dropIndex, { reps: numOrNull(e.target.value) })} />
               {!bodyweight && (
                 <input type="number" min={0} step="0.5" inputMode="decimal" className="set-input"
-                  aria-label={`Carga da queda ${dropIndex + 1} da série ${index + 1}`}
+                  aria-label={`Carga da queda ${dropIndex + 1} da série ${set.kind === "normal" ? normalNumber : index + 1}`}
                   value={drop.loadKg ?? ""}
                   onChange={(e) => patchDrop(index, dropIndex, { loadKg: numOrNull(e.target.value) })} />
               )}
-              <button type="button" className="set-remove"
-                aria-label={`Remover queda ${dropIndex + 1} da série ${index + 1}`}
-                onClick={() => patchSet(index, { drops: set.drops.filter((_, j) => j !== dropIndex) })}>✕</button>
+              {display.drops ? (
+                <button type="button" className="set-remove"
+                  aria-label={`Remover queda ${dropIndex + 1} da série ${set.kind === "normal" ? normalNumber : index + 1}`}
+                  onClick={() => patchSet(index, { drops: set.drops.filter((_, j) => j !== dropIndex) })}>✕</button>
+              ) : <span />}
             </div>
           ))}
           <div className="chips">

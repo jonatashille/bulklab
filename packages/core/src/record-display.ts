@@ -3,8 +3,10 @@
 // - por planilha: vídeo do exercício, vídeo da técnica, descrição da
 //   técnica, comentário, carga máxima, sugestão da última vez, descanso
 //   sugerido, copiar série anterior e série extra;
-// - por exercício: editar técnicas feitas, quedas, outro lado e
-//   aquecimento.
+// - por exercício: editar técnicas feitas, adicionar queda, outro
+//   lado e aquecimento. As quedas prescritas na técnica sempre
+//   aparecem no registro; o interruptor controla só o botão de
+//   adicionar nova queda (separação pedida em 27/12/2026).
 // No treino aparece só o configurado, sem botão para revelar o resto;
 // para mudar, edita-se a planilha. "Adicionar série" saiu: fica só a
 // série extra.
@@ -34,7 +36,7 @@ export type RecordDisplayOverrides = Partial<RecordDisplayConfig> & {
 };
 
 export const RECORD_FIELD_LABELS: Record<RecordField, string> = {
-  drops: "Quedas (drop/rest-pause)",
+  drops: "Adicionar queda no treino",
   otherSide: "Outro lado",
   extraSet: "Série extra",
   warmup: "Aquecimento",
@@ -66,13 +68,12 @@ export const RECORD_FIELDS: RecordField[] = [
 const normalize = (value: string): string =>
   value.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
 
-const dropsOf = (technique: PrescribedTechnique): number =>
-  typeof technique.params.drops === "number" ? technique.params.drops : 0;
-
 /**
  * Padrão derivado da técnica prescrita (e do nome do exercício):
- * - técnica estrutural com quedas (drop-set, rest-pause, 1 Rest, cluster,
- *   strip-set...) já mostra as quedas;
+ * - as quedas prescritas na técnica (quantidade, pausa e escopo)
+ *   sempre aparecem no registro, porque foram configuradas na
+ *   planilha; o botão de adicionar nova queda nasce desligado — só
+ *   aparece se for ligado no exercício;
  * - qualquer técnica prescrita mostra o aviso ⚠️ com a descrição dela
  *   recolhida, para executar certo sem poluir a tela;
  * - "Aquecer Antes" libera o aquecimento;
@@ -87,7 +88,7 @@ export function defaultRecordDisplay(
 ): RecordDisplayConfig {
   const name = normalize(exerciseName);
   return {
-    drops: techniques.some((t) => t.kind === "estrutura" && dropsOf(t) > 0),
+    drops: false,
     otherSide: /unilateral|alternad|um lado|uma perna|um braco/.test(name),
     extraSet: false,
     warmup: techniques.some((t) => normalize(t.name).includes("aquec")),

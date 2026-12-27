@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   groupSize, planWarnings, prescriptionLabel, renumberWeeks, restLabel,
+  techniqueAppliesToSet,
   validateGroup, validatePrescription, validateTechniques,
   type PrescribedTechnique,
 } from "./plans.js";
@@ -66,5 +67,22 @@ describe("rótulos e agrupamento", () => {
     expect(validateGroup("bi-set", 2)).toEqual([]);
     expect(validateGroup("tri-set", 2)).toHaveLength(1); expect(validateGroup("bi-set", 3)).toHaveLength(1);
     expect(renumberWeeks([{ weekNumber: 1 }, { weekNumber: 1 }, { weekNumber: 3 }]).map((w) => w.weekNumber)).toEqual([1, 2, 3]);
+  });
+});
+
+describe("técnica na série (⚠️)", () => {
+  it("exercício inteiro vale em todas as séries", () => {
+    const t = tech(1, "execucao", "exercise");
+    expect([1, 2, 3].map((n) => techniqueAppliesToSet(t, n, 3))).toEqual([true, true, true]);
+  });
+  it("só a última série", () => {
+    const t = tech(1, "estrutura", "last_set");
+    expect([1, 2, 3].map((n) => techniqueAppliesToSet(t, n, 3))).toEqual([false, false, true]);
+    expect(techniqueAppliesToSet(t, 1, 1)).toBe(true);
+  });
+  it("uma série específica, pelo número", () => {
+    const t = tech(1, "estrutura", "set", 2);
+    expect([1, 2, 3].map((n) => techniqueAppliesToSet(t, n, 3))).toEqual([false, true, false]);
+    expect(techniqueAppliesToSet(tech(1, "estrutura", "set", null), 1, 3)).toBe(false);
   });
 });

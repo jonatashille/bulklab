@@ -17,13 +17,13 @@ html[data-theme="light"] {
   --danger-bg: #fbe3e3; --danger: #962626;
   --warning-bg: #f7ecd0; --warning: #75560f;
 }
-.theme-picker { display: flex; flex-direction: column; gap: 8px; padding: 12px 14px; }
-.theme-picker .hint { font-weight: 700; }
-.theme-options { display: flex; background: var(--surface-3); border: 1px solid var(--border);
-  border-radius: 999px; padding: 4px; gap: 4px; }
-.theme-option { flex: 1 1 0; min-width: 0; background: transparent; color: var(--muted);
-  padding: 9px 4px; font-size: 0.9rem; }
-.theme-option.active { background: var(--accent); color: var(--on-accent); }
+/* Tema: um ícone só (sol/lua/sol+lua), muda a cada toque. */
+.theme-toggle { align-self: flex-start; width: 48px; height: 48px; padding: 0;
+  border-radius: 14px; background: transparent; color: var(--accent);
+  border: 1px solid var(--border); display: inline-flex; align-items: center;
+  justify-content: center; }
+.theme-toggle:active { background: var(--surface-3); }
+.screen .theme-toggle { align-self: center; }
 * { box-sizing: border-box; }
 html, body { max-width: 100%; }
 body { margin: 0; font-family: system-ui, -apple-system, "Segoe UI", sans-serif; background: var(--bg); color: var(--text); overflow-wrap: break-word; }
@@ -283,3 +283,11 @@ li.card { padding: 8px 8px 8px 16px; }
   max-width: 100%; color: var(--muted); font: inherit; font-size: 0.92rem;
   line-height: 1.45; text-align: left; cursor: pointer; overflow-wrap: anywhere; }
 .technique-info-body { padding-left: 2px; }
+
+/* Cronômetro: play ▶ e pausa ⏸ em ícone, sem texto. */
+.timer-play, .timer-pause { width: 42px; height: 38px; padding: 0; border-radius: 999px;
+  display: inline-flex; align-items: center; justify-content: center; flex: 0 0 auto; }
+.timer-pause { background: var(--surface-3); color: var(--accent);
+  border: 1px solid var(--border-strong); }
+.timer-pause:disabled { opacity: 0.4; }
+.set-technique-warn { white-space: nowrap; }

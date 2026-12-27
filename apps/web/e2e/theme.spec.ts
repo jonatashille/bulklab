@@ -1,9 +1,9 @@
 import { expect, test } from "@playwright/test";
 
-// Tema claro/escuro/sistema com Supabase mockado: escolha no menu ☰,
-// persistência no aparelho, reação à troca do sistema e tela legível
-// (sem overflow) nos dois temas.
-test("tema: sistema, claro e escuro pelo menu", async ({ page }) => {
+// Tema num ícone só no menu ☰ (sol/lua/sol+lua, ciclando a cada
+// toque), com Supabase mockado: persistência no aparelho, reação à
+// troca do sistema e tela legível (sem overflow) nos dois temas.
+test("tema: ícone único cicla claro, escuro e sistema", async ({ page }) => {
   const email = "teste@example.com";
   await page.addInitScript(
     ([key, session]) => window.localStorage.setItem(key, session),
@@ -36,26 +36,40 @@ test("tema: sistema, claro e escuro pelo menu", async ({ page }) => {
   expect(await theme()).toBe("light");
   expect(await overflow()).toBeLessThanOrEqual(0);
 
-  // Escolhe Escuro no menu: aplica, salva e sobrevive ao recarregar.
+  // Um ícone só, sem texto Sistema/Claro/Escuro: abre em sistema
+  // (sol+lua) e cada toque cicla claro → escuro → sistema.
   await page.getByRole("button", { name: "Abrir menu" }).click();
-  await page.getByRole("button", { name: "Escuro", exact: true }).click();
+  const toggle = page.locator(".theme-toggle");
+  await expect(toggle).toHaveCount(1);
+  await expect(toggle).toHaveAttribute("data-theme-preference", "system");
+  await expect(page.getByRole("button", { name: "Escuro", exact: true })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Claro", exact: true })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Sistema", exact: true })).toHaveCount(0);
+
+  // Toque 1: claro (sol).
+  await toggle.click();
+  await expect(toggle).toHaveAttribute("data-theme-preference", "light");
+  await expect(toggle).toHaveAttribute("aria-label", /Tema atual: claro\. Toque para tema escuro\./);
+  expect(await theme()).toBe("light");
+  expect(await overflow()).toBeLessThanOrEqual(0);
+
+  // Toque 2: escuro (lua). Aplica, salva e sobrevive ao recarregar.
+  await toggle.click();
+  await expect(toggle).toHaveAttribute("data-theme-preference", "dark");
   expect(await theme()).toBe("dark");
   const darkBg = await background();
   await page.reload();
   await expect(page.getByRole("heading", { name: "Planilhas" })).toBeVisible();
   expect(await theme()).toBe("dark");
-
-  // Escolhe Claro: fundo muda de verdade e continua sem overflow.
+  expect(await background()).toBe(darkBg);
   await page.getByRole("button", { name: "Abrir menu" }).click();
-  await page.getByRole("button", { name: "Claro", exact: true }).click();
-  expect(await theme()).toBe("light");
-  expect(await background()).not.toBe(darkBg);
-  expect(await overflow()).toBeLessThanOrEqual(0);
-  await expect(page.getByRole("button", { name: "Claro", exact: true }))
-    .toHaveAttribute("aria-pressed", "true");
+  await expect(page.locator(".theme-toggle"))
+    .toHaveAttribute("data-theme-preference", "dark");
 
-  // Volta para Sistema e troca o sistema: o app acompanha na hora.
-  await page.getByRole("button", { name: "Sistema", exact: true }).click();
+  // Toque 3: sistema (sol+lua); trocar o sistema move o app na hora.
+  await page.locator(".theme-toggle").click();
+  await expect(page.locator(".theme-toggle"))
+    .toHaveAttribute("data-theme-preference", "system");
   expect(await theme()).toBe("light");
   await page.emulateMedia({ colorScheme: "dark" });
   await expect.poll(theme).toBe("dark");

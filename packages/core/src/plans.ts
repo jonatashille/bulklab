@@ -121,3 +121,18 @@ export function validateGroup(kind: GroupKind, memberCount: number): string[] {
 export function renumberWeeks<T extends { weekNumber: number }>(weeks: T[]): T[] {
   return weeks.map((week, index) => ({ ...week, weekNumber: index + 1 }));
 }
+
+/**
+ * A técnica vale nesta série? Respeita o escopo prescrito: exercício
+ * inteiro (todas), uma série (só a de número `setIndex`, 1-based) ou
+ * só a última. Usado para o ⚠️ na linha da série no registro.
+ */
+export function techniqueAppliesToSet(
+  technique: PrescribedTechnique,
+  setNumber: number,
+  totalSets: number,
+): boolean {
+  if (technique.scope === "exercise") return true;
+  if (technique.scope === "last_set") return setNumber === totalSets;
+  return technique.setIndex !== null && setNumber === technique.setIndex;
+}

@@ -738,7 +738,9 @@ function ItemEditor({ item, exerciseName, techniques, current, onSave }: {
           <p className="hint">
             Só estes campos são por exercício; o resto da tela se configura
             na planilha. No treino aparece só o configurado — sem botão
-            para mostrar o resto. O padrão segue a técnica prescrita.
+            para mostrar o resto. As quedas prescritas na técnica sempre
+            aparecem; "Adicionar queda no treino" libera só o botão de
+            adicionar outra queda durante o registro.
           </p>
           <div className="switches">
             {EXERCISE_RECORD_FIELDS.map((field) => (

@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import {
-  decideAccess, ACCESS_MESSAGES, THEME_PREFERENCES,
+  decideAccess, ACCESS_MESSAGES, THEME_LABELS, nextThemePreference,
   type Invite, type ThemePreference,
 } from "@bulklab/core";
 import { supabase } from "./supabase";
@@ -191,24 +191,58 @@ export default function App() {
 }
 
 
-/** Tema do app: Sistema, Claro ou Escuro, salvo no aparelho. */
+/**
+ * Tema do app num ícone só, que muda a cada toque (pedido de Jonatas
+ * em 27/12/2026): claro = sol, escuro = lua, sistema = sol e lua com
+ * barra no meio. Ciclo claro → escuro → sistema. Sem texto na tela;
+ * o rótulo acessível diz o modo atual e o próximo.
+ */
 function ThemePicker({ value, onChange }: {
   value: ThemePreference;
   onChange: (preference: ThemePreference) => void;
 }) {
+  const next = nextThemePreference(value);
   return (
-    <div className="theme-picker">
-      <span className="hint">Tema</span>
-      <div className="theme-options" role="group" aria-label="Tema do app">
-        {THEME_PREFERENCES.map((option) => (
-          <button key={option.value} type="button"
-            className={value === option.value ? "theme-option active" : "theme-option"}
-            aria-pressed={value === option.value}
-            onClick={() => onChange(option.value)}>
-            {option.label}
-          </button>
-        ))}
-      </div>
-    </div>
+    <button type="button" className="theme-toggle" data-theme-preference={value}
+      aria-label={`Tema atual: ${THEME_LABELS[value]}. Toque para tema ${THEME_LABELS[next]}.`}
+      title={`Tema: ${THEME_LABELS[value]}`}
+      onClick={() => onChange(next)}>
+      <ThemeIcon preference={value} />
+    </button>
+  );
+}
+
+function ThemeIcon({ preference }: { preference: ThemePreference }) {
+  const common = {
+    width: 26, height: 26, viewBox: "0 0 24 24", fill: "none",
+    stroke: "currentColor", strokeWidth: 1.8,
+    strokeLinecap: "round" as const, strokeLinejoin: "round" as const,
+    "aria-hidden": true,
+  };
+  if (preference === "light") {
+    // Sol
+    return (
+      <svg {...common}>
+        <circle cx="12" cy="12" r="4" />
+        <path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4" />
+      </svg>
+    );
+  }
+  if (preference === "dark") {
+    // Lua
+    return (
+      <svg {...common}>
+        <path d="M20.5 14.5A8.5 8.5 0 1 1 9.5 3.5a7 7 0 0 0 11 11Z" />
+      </svg>
+    );
+  }
+  // Sistema: sol à esquerda, lua à direita, barra no meio.
+  return (
+    <svg {...common}>
+      <path d="M12 3v18" />
+      <path d="M9.5 8.5a3.5 3.5 0 0 0 0 7" />
+      <path d="M6 5.5 7.2 6.7M3.5 12h1.8M6 18.5l1.2-1.2" />
+      <path d="M18.6 15.8A5.4 5.4 0 0 1 14.6 6.2a4.4 4.4 0 0 0 4 9.6Z" />
+    </svg>
   );
 }

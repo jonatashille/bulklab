@@ -106,11 +106,12 @@ test("planilhas: lista, detalhe, clone e montador", async ({ page }) => {
   expect(savedPlan?.record_display).toEqual({ comment: true });
   await page.getByRole("button", { name: "Ações de Supino Reto" }).click();
   await page.getByRole("menuitem", { name: "Editar" }).click();
-  // Painel da tela clean por exercício: só editar técnicas, quedas,
-  // outro lado e aquecimento. Comentário é da planilha, não aparece
-  // aqui; padrão do drop-set liga as quedas.
+  // Painel da tela clean por exercício: só editar técnicas, adicionar
+  // queda, outro lado e aquecimento. Comentário é da planilha, não
+  // aparece aqui. As quedas prescritas sempre aparecem no registro;
+  // o interruptor de adicionar queda nasce desligado.
   await page.getByRole("button", { name: /Tela do exercício/ }).click();
-  await expect(page.getByRole("switch", { name: /Quedas/ })).toBeChecked();
+  await expect(page.getByRole("switch", { name: "Adicionar queda no treino" })).not.toBeChecked();
   await expect(page.getByRole("switch", { name: "Comentário", exact: true })).toHaveCount(0);
   await expect(page.getByRole("switch", { name: /Adicionar série/ })).toHaveCount(0);
   await page.getByRole("switch", { name: "Outro lado" }).click();
