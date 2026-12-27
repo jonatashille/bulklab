@@ -147,7 +147,7 @@ test("celular: registro com queda compacto, sem overflow, e PWA instalável", as
   const tables: Record<string, Record<string, unknown>[]> = {
     plans: [{ id: "plan-1", name: "Planilha Teste", readonly: true, draft: false, availability: "available" }],
     plan_weeks: [{ id: "week-1", plan_id: "plan-1", week_number: 1 }],
-    plan_days: [{ id: "day-1", plan_id: "plan-1", week_id: "week-1", day_key: "seg", focus: "Braço", position: 0 }],
+    plan_days: [{ id: "day-1", plan_id: "plan-1", week_id: "week-1", day_key: "seg", focus: "Tríceps, costas, deltoide posterior e lombar", position: 0 }],
     plan_items: [{
       id: "item-1", plan_id: "plan-1", day_id: "day-1", exercise_id: 1,
       display_name: "Tríceps Pulley com Corda c/ Mãos Juntas", position: 0, sets: 3,
@@ -202,6 +202,26 @@ test("celular: registro com queda compacto, sem overflow, e PWA instalável", as
   await page.getByRole("button", { name: "Iniciar execução" }).click();
   // Cards separados; bi-set junto no mesmo card agrupado.
   await expect(page.locator(".exercise-card")).toHaveCount(2);
+  // Título do dia e nome do exercício longos quebram só o texto:
+  // ⋯ e setinha ficam fixos no lado direito, na altura do título.
+  const fixedMenus = await page.evaluate(() => {
+    const dayTitle = document.querySelector<HTMLElement>(".card h3")!.getBoundingClientRect();
+    const dayMenu = document.querySelector<HTMLElement>(
+      '[aria-label="Ações do dia"]')!.getBoundingClientRect();
+    const name = document.querySelector<HTMLElement>(
+      ".exercise-card .item-name")!.getBoundingClientRect();
+    const actions = document.querySelector<HTMLElement>(
+      ".exercise-card .item-actions")!.getBoundingClientRect();
+    return {
+      dayMenuRight: dayMenu.right > 390 - 40,
+      dayMenuAtTop: dayMenu.top < dayTitle.bottom,
+      actionsRight: actions.right > 390 - 60,
+      actionsAtTop: actions.top < name.bottom,
+    };
+  });
+  expect(fixedMenus).toEqual({
+    dayMenuRight: true, dayMenuAtTop: true, actionsRight: true, actionsAtTop: true,
+  });
   const grouped = page.locator(".exercise-card.grouped-card");
   await expect(grouped).toContainText("Bi-set");
   await expect(grouped).toContainText("Tríceps Testa");

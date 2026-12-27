@@ -80,8 +80,11 @@ li.card .ghost { flex: 0 1 auto; }
 .row > * { min-width: 0; }
 .row input, .row select { flex: 1 1 120px; padding: 10px 12px; border-radius: 12px; border: 1px solid var(--border-strong); background: var(--input); color: var(--text); font-size: 1rem; }
 .row label { flex: 1 1 140px; }
-.row-between { display: flex; gap: 8px; align-items: center; justify-content: space-between; flex-wrap: wrap; min-width: 0; }
+/* Título/nome longo quebra só o texto: ⋯ e setinha ficam fixos à direita. */
+.row-between { display: flex; gap: 8px; align-items: center; justify-content: space-between; flex-wrap: nowrap; min-width: 0; }
 .row-between > * { min-width: 0; }
+.row-between > :first-child { flex: 1 1 auto; }
+.row-between .menu-wrap, .row-between .item-actions { flex: 0 0 auto; }
 .grid2 { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 10px; min-width: 0; }
 .grid2 > * { min-width: 0; }
 .warnings { margin: 0; padding-left: 18px; color: var(--warning); }
@@ -174,7 +177,7 @@ li.card { padding: 8px 8px 8px 16px; }
 .timer-custom { flex-wrap: nowrap; }
 .timer-custom input { width: 96px; flex: 0 1 96px; padding: 8px 10px; border-radius: 999px;
   border: 1px solid var(--border-strong); background: var(--input); color: var(--text); }
-.set-block { border-top: 1px solid var(--border); padding-top: 10px; display: flex;
+.set-block { padding-top: 10px; display: flex;
   flex-direction: column; gap: 8px; min-width: 0; }
 .set-block label { display: flex; flex-direction: column; gap: 4px; font-weight: 700;
   font-size: .85rem; color: var(--muted); flex: 1 1 110px; min-width: 0; }
@@ -185,7 +188,8 @@ li.card { padding: 8px 8px 8px 16px; }
 .set-row { display: grid; grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr) minmax(0, 1fr) 34px;
   gap: 8px; align-items: center; min-width: 0; }
 .set-row.bodyweight { grid-template-columns: minmax(0, 1.6fr) minmax(0, 1fr) 34px; }
-.set-head { font-size: .8rem; font-weight: 700; color: var(--muted); margin-top: 4px; }
+.set-head { font-size: .8rem; font-weight: 700; color: var(--muted); margin-top: 4px;
+  border-bottom: 1px solid var(--border); padding-bottom: 6px; }
 .set-head span { text-align: center; }
 .set-label { min-width: 0; overflow-wrap: break-word; font-size: .95rem; }
 .set-input { width: 100%; min-width: 0; height: 48px; padding: 8px 10px; border-radius: 12px;
@@ -284,10 +288,27 @@ li.card { padding: 8px 8px 8px 16px; }
   line-height: 1.45; text-align: left; cursor: pointer; overflow-wrap: anywhere; }
 .technique-info-body { padding-left: 2px; }
 
-/* Cronômetro: play ▶ e pausa ⏸ em ícone, sem texto. */
-.timer-play, .timer-pause { width: 42px; height: 38px; padding: 0; border-radius: 999px;
+/* Cronômetro: play ▶, pausa ⏸ e stop ⏹ em ícone, juntos embaixo. */
+.timer-play, .timer-pause, .timer-stop { width: 42px; height: 38px; padding: 0; border-radius: 999px;
   display: inline-flex; align-items: center; justify-content: center; flex: 0 0 auto; }
-.timer-pause { background: var(--surface-3); color: var(--accent);
+.timer-pause, .timer-stop { background: var(--surface-3); color: var(--accent);
   border: 1px solid var(--border-strong); }
-.timer-pause:disabled { opacity: 0.4; }
+.timer-pause:disabled, .timer-stop:disabled { opacity: 0.4; }
+/* Pausado: o pause continua pause, só destacado. */
+.timer-pause.active { background: var(--accent); color: var(--on-accent);
+  border-color: var(--accent); }
 .set-technique-warn { white-space: nowrap; }
+
+/* Exercício atual: card destacado + halter monocromático, sem texto. */
+.exercise-card.current-card { background: var(--surface-3);
+  border-color: var(--border-strong);
+  box-shadow: 0 2px 14px rgba(0,0,0,0.35), inset 0 0 0 1px var(--border-strong); }
+.current-dumbbell { color: var(--muted); vertical-align: -4px; margin-left: 8px; flex: 0 0 auto; }
+
+/* Divisor entre séries: linha — descanso 60–90s — linha. Entre um
+   lado e o outro não há divisor. */
+.set-divider { display: flex; align-items: center; gap: 10px; margin-top: 4px;
+  color: var(--muted); font-size: .85rem; }
+.set-divider::before, .set-divider::after { content: ""; flex: 1 1 auto;
+  border-top: 1px solid var(--border); }
+.set-divider span { flex: 0 0 auto; white-space: nowrap; }

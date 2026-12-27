@@ -3,7 +3,7 @@ import {
   DAY_LABELS, SCOPE_LABELS, cleanSets, countedSets, ensureOtherSidePerSet, initialSets,
   initialTrainingDay, isExecutionFinished, isWeekClosed, isWeekUnlocked, lastRecordFor,
   maxLoad, openWeek, personalRecord, plannedDate, prescriptionLabel,
-  pushWeek, resolveRecordDisplay, setsVolume, skipWeek, swapDays,
+  pushWeek, resolveRecordDisplay, setDividerAfter, setsVolume, skipWeek, swapDays,
   techniqueAppliesToSet,
   validateTechniques, withTechniqueParamDefaults, youtubeEmbedUrl,
   type DayStatus, type ExecutionStatus, type PrescribedTechnique,
@@ -252,9 +252,7 @@ export function RestTimer({ shortcuts }: { shortcuts: { label: string; seconds: 
       <div className="row-between">
         <strong>Descanso</strong>
         <span className="timer-clock" role="timer">{mmss}</span>
-        {endsAt !== null || pausedMs !== null
-          ? <button type="button" className="ghost" onClick={stop}>Parar</button>
-          : <span className="hint">início manual</span>}
+        <span className="hint">início manual</span>
       </div>
       <div className="timer-shortcuts">
         {shortcuts.map((s) => (
@@ -268,29 +266,35 @@ export function RestTimer({ shortcuts }: { shortcuts: { label: string; seconds: 
         <span className="row timer-custom">
           <input type="number" min={1} placeholder="segundos" aria-label="Tempo ajustável em segundos"
             value={custom} onChange={(e) => setCustom(e.target.value)} />
+          {/* Play, pausa e stop juntos embaixo. Pausado, o pause
+              continua pause (só destacado) — tocar de novo retoma. */}
           <button type="button" className="timer-play"
-            aria-label={pausedMs !== null ? "Retomar tempo" : "Iniciar tempo"}
-            title={pausedMs !== null ? "Retomar" : "Iniciar"}
+            aria-label="Iniciar tempo"
+            title="Iniciar"
             onClick={() => (pausedMs !== null ? resume() : start(numOrNull(custom) ?? 0))}>
             <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
               <path d="M7 4.5v15l13-7.5-13-7.5Z" />
             </svg>
           </button>
-          <button type="button" className="timer-pause"
+          <button type="button"
+            className={pausedMs !== null ? "timer-pause active" : "timer-pause"}
             aria-label={pausedMs !== null ? "Retomar tempo" : "Pausar tempo"}
+            aria-pressed={pausedMs !== null}
             title={pausedMs !== null ? "Retomar" : "Pausar"}
             disabled={endsAt === null && pausedMs === null}
             onClick={() => (pausedMs !== null ? resume() : pause())}>
-            {pausedMs !== null ? (
-              <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
-                <path d="M7 4.5v15l13-7.5-13-7.5Z" />
-              </svg>
-            ) : (
-              <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
-                <rect x="6" y="4.5" width="4" height="15" rx="1" />
-                <rect x="14" y="4.5" width="4" height="15" rx="1" />
-              </svg>
-            )}
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+              <rect x="6" y="4.5" width="4" height="15" rx="1" />
+              <rect x="14" y="4.5" width="4" height="15" rx="1" />
+            </svg>
+          </button>
+          <button type="button" className="timer-stop"
+            aria-label="Parar" title="Parar"
+            disabled={endsAt === null && pausedMs === null}
+            onClick={stop}>
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+              <rect x="5.5" y="5.5" width="13" height="13" rx="2" />
+            </svg>
           </button>
         </span>
       </div>
@@ -798,9 +802,15 @@ export default function Training() {
                     {chunks.map((chunk) => {
                       const groupItems = chunk.entries.map((e) => e.item);
                       const first = groupItems[0];
+                      const isCurrent = execDay.status === "pending"
+                        && groupItems.some((i) => i.id === currentItemId);
                       return (
                         <li key={chunk.key}
-                          className={first.group_key ? "exercise-card grouped-card" : "exercise-card"}
+                          className={[
+                            "exercise-card",
+                            first.group_key ? "grouped-card" : "",
+                            isCurrent ? "current-card" : "",
+                          ].filter(Boolean).join(" ")}
                           onClick={() => {
                             if (weekUnlocked && execDay.status === "pending") openEditor(groupItems);
                           }}>
@@ -832,7 +842,17 @@ export default function Training() {
                                 <div className="row-between item-head">
                                   <span className="item-name">
                                     {index + 1}. {name}
-                                    {item.id === currentItemId && execDay.status === "pending" ? " · atual" : ""}
+                                    {item.id === currentItemId && execDay.status === "pending" && (
+                                      <svg className="current-dumbbell" width="20" height="20"
+                                        viewBox="0 0 24 24" fill="currentColor" role="img"
+                                        aria-label="Exercício atual">
+                                        <rect x="2" y="8" width="2.6" height="8" rx="1" />
+                                        <rect x="5.4" y="5.5" width="2.8" height="13" rx="1" />
+                                        <rect x="8.2" y="10.8" width="7.6" height="2.4" />
+                                        <rect x="15.8" y="5.5" width="2.8" height="13" rx="1" />
+                                        <rect x="19.4" y="8" width="2.6" height="8" rx="1" />
+                                      </svg>
+                                    )}
                                     {record?.status === "done" ? " ✓" : record?.status === "skipped" ? " ⏭ pulado" : ""}
                                   </span>
                                   <span className="item-actions" onClick={(e) => e.stopPropagation()}>
@@ -1291,6 +1311,17 @@ function ItemEditor({ item, exercise, prescribed, existing, allTechniques,
           || (set.kind === "other_side" && display.otherSide)
           || (set.kind === "extra" && display.extraSet);
         if (!rowVisible) return null;
+        // Divisor embaixo do bloco: descanso só entre séries; entre
+        // um lado e o outro, nem linha nem texto.
+        const nextVisible = sets.slice(index + 1).find((x) => x.kind === "normal"
+          || (x.kind === "warmup" && display.warmup)
+          || (x.kind === "other_side" && display.otherSide)
+          || (x.kind === "extra" && display.extraSet));
+        const divider = setDividerAfter(set.kind, nextVisible?.kind ?? null);
+        const restText = divider === "rest" && display.restHint && (item.rest_min || item.rest_max)
+          ? `descanso ${item.rest_min ?? item.rest_max}${
+            item.rest_max && item.rest_max !== item.rest_min ? `–${item.rest_max}` : ""}s`
+          : null;
         return (
         <div key={index} className="set-block">
           <div className={bodyweight ? "set-row bodyweight" : "set-row"}>
@@ -1355,9 +1386,10 @@ function ItemEditor({ item, exercise, prescribed, existing, allTechniques,
               </button>
             )}
           </div>
-          {display.restHint && (item.rest_min || item.rest_max) && index < sets.length - 1 && (
-            <p className="hint">descanso sugerido: {item.rest_min ?? item.rest_max}
-              {item.rest_max && item.rest_max !== item.rest_min ? `–${item.rest_max}` : ""}s</p>
+          {divider !== "none" && (
+            <div className="set-divider" aria-hidden={restText === null}>
+              {restText && <span>{restText}</span>}
+            </div>
           )}
         </div>
         );

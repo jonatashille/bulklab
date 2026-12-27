@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   addDays, cleanSets, countedSets, dequeueOp, enqueueOp, ensureOtherSidePerSet, initialSets, initialTrainingDay,
   isExecutionFinished, isWeekClosed, isWeekUnlocked, lastRecordFor, maxLoad,
-  nextOp, openWeek, personalRecord, plannedDate, pushWeek, setsVolume,
+  nextOp, openWeek, personalRecord, plannedDate, pushWeek, setDividerAfter, setsVolume,
   skipWeek, swapDays, techniqueComboKey,
   type ExecutionDayLike, type RecordedSet, type SyncOp,
 } from "./execution.js";
@@ -205,6 +205,21 @@ describe("séries iniciais e limpeza", () => {
     ]);
     expect(withExtra.map((x) => x.kind)).toEqual(
       ["warmup", "normal", "other_side", "extra", "other_side"]);
+  });
+  it("divisor: descanso só entre séries, nunca entre um lado e o outro", () => {
+    // Série → outro lado dela: sem descanso e sem linha.
+    expect(setDividerAfter("normal", "other_side")).toBe("none");
+    expect(setDividerAfter("extra", "other_side")).toBe("none");
+    // Outro lado → próxima série: divisor com descanso.
+    expect(setDividerAfter("other_side", "normal")).toBe("rest");
+    expect(setDividerAfter("normal", "normal")).toBe("rest");
+    expect(setDividerAfter("normal", "extra")).toBe("rest");
+    expect(setDividerAfter("other_side", "extra")).toBe("rest");
+    // Depois do aquecimento, só a linha divisória.
+    expect(setDividerAfter("warmup", "normal")).toBe("plain");
+    // Último bloco: nada embaixo.
+    expect(setDividerAfter("normal", null)).toBe("none");
+    expect(setDividerAfter("other_side", null)).toBe("none");
   });
   it("limpeza remove série prescrita não feita e queda em branco", () => {
     const cleaned = cleanSets([

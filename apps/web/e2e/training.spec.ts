@@ -25,7 +25,7 @@ test("treino: execução, registro com drop, semana seguinte e offline", async (
       { id: "plan-1", name: "Planilha Teste", readonly: true, draft: false, availability: "available", record_display: {} },
       // Outra planilha com comentário e série extra ligados na planilha.
       { id: "plan-2", name: "Outra Planilha", readonly: false, draft: false, availability: "available",
-        record_display: { comment: true, extraSet: true } },
+        record_display: { comment: true, extraSet: true, restHint: true } },
     ],
     plan_weeks: [
       { id: "week-1", plan_id: "plan-1", week_number: 1 },
@@ -135,6 +135,10 @@ test("treino: execução, registro com drop, semana seguinte e offline", async (
   await page.getByRole("button", { name: "Iniciar execução" }).click();
   await expect(page.getByText(/Execução ativa/)).toBeVisible();
   await expect(page.getByText("1. Supino Reto")).toBeVisible();
+  // Exercício atual: card destacado com halter, sem o texto "atual".
+  await expect(page.locator(".exercise-card.current-card")).toHaveCount(1);
+  await expect(page.getByLabel("Exercício atual")).toBeVisible();
+  await expect(page.getByText(/· atual/)).toHaveCount(0);
   await expect(page.getByText(/⚠️ Drop-Set/)).toBeVisible();
   // Descrição da técnica recolhida no card: texto só depois da setinha,
   // e tocar nela não abre o modal de registro.
@@ -183,6 +187,10 @@ test("treino: execução, registro com drop, semana seguinte e offline", async (
   await expect(page.getByRole("dialog").getByText("Queda sem pausa.")).toBeVisible();
   await expect(page.getByRole("button", { name: "+ Aquecimento" })).toHaveCount(0);
   await expect(page.getByText(/Técnicas feitas/)).toHaveCount(0);
+  // Descanso desligado na configuração: divisor entre as séries é só
+  // a linha, sem texto e sem "descanso sugerido".
+  await expect(page.getByRole("dialog").locator(".set-divider")).toHaveCount(1);
+  await expect(page.getByRole("dialog").getByText(/descanso/)).toHaveCount(0);
   // Cronômetro continua visível com o modal aberto.
   await expect(page.locator(".timer")).toBeVisible();
   await page.getByLabel("Repetições da série 1").fill("10");
@@ -208,12 +216,25 @@ test("treino: execução, registro com drop, semana seguinte e offline", async (
   await expect(page.getByText(/Bike.*feito/)).toBeVisible();
   await page.getByRole("button", { name: "60s", exact: true }).click();
   await expect(page.getByRole("timer")).toHaveText(/1:00|0:59/);
-  // Pausa ⏸ congela a contagem; retomar continua de onde parou.
+  // Play, pausa e stop juntos na parte de baixo do cronômetro.
+  const playBox = await page.getByRole("button", { name: "Iniciar tempo" }).boundingBox();
+  const pauseBox = await page.getByRole("button", { name: "Pausar tempo" }).boundingBox();
+  const stopBox = await page.getByRole("button", { name: "Parar" }).boundingBox();
+  expect(Math.abs(playBox!.y - pauseBox!.y)).toBeLessThanOrEqual(2);
+  expect(Math.abs(pauseBox!.y - stopBox!.y)).toBeLessThanOrEqual(2);
+  expect(stopBox!.x).toBeGreaterThan(pauseBox!.x);
+  // Pausa ⏸ congela a contagem; pausado, o ícone continua pause
+  // (dois risquinhos, destacado), sem virar um segundo play.
   await page.getByRole("button", { name: "Pausar tempo" }).click();
+  const resumeButton = page.getByRole("button", { name: "Retomar tempo" });
+  await expect(resumeButton).toHaveClass(/active/);
+  await expect(resumeButton).toHaveAttribute("aria-pressed", "true");
+  expect(await resumeButton.locator("svg rect").count()).toBe(2);
+  expect(await resumeButton.locator("svg path").count()).toBe(0);
   const pausedClock = await page.getByRole("timer").textContent();
   await page.waitForTimeout(1300);
   await expect(page.getByRole("timer")).toHaveText(pausedClock!);
-  await page.getByRole("button", { name: "Retomar tempo" }).first().click();
+  await resumeButton.click();
   await page.waitForTimeout(1300);
   await expect(page.getByRole("timer")).not.toHaveText(pausedClock!);
   await page.getByRole("button", { name: "Parar" }).click();
@@ -299,6 +320,13 @@ test("treino: execução, registro com drop, semana seguinte e offline", async (
   await expect(page.getByRole("button", { name: "+ Outro lado" })).toHaveCount(0);
   await expect(page.getByLabel("Repetições da outro lado da série 1")).toBeVisible();
   await expect(page.getByLabel("Repetições da outro lado da série 2")).toBeVisible();
+  // Descanso ligado na planilha: um divisor só, entre as séries
+  // (depois do outro lado da 1), com o texto embutido na linha e
+  // sem "sugerido"; entre um lado e o outro, nada.
+  await expect(page.getByRole("dialog").locator(".set-divider")).toHaveCount(1);
+  await expect(page.getByRole("dialog").locator(".set-divider"))
+    .toHaveText("descanso 60–90s");
+  await expect(page.getByText(/descanso sugerido/)).toHaveCount(0);
   const blockLabels = await page.locator(".set-block .set-label").allTextContents();
   expect(blockLabels.map((t) => t.trim().replace(/\s+/g, " "))).toEqual([
     "Série 1", "↳ Outro lado",

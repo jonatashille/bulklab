@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { addDays, cleanSets, countedSets, dequeueOp, enqueueOp, ensureOtherSidePerSet, initialSets, initialTrainingDay, isExecutionFinished, isWeekClosed, isWeekUnlocked, lastRecordFor, maxLoad, nextOp, openWeek, personalRecord, plannedDate, pushWeek, setsVolume, skipWeek, swapDays, techniqueComboKey, } from "./execution.js";
+import { addDays, cleanSets, countedSets, dequeueOp, enqueueOp, ensureOtherSidePerSet, initialSets, initialTrainingDay, isExecutionFinished, isWeekClosed, isWeekUnlocked, lastRecordFor, maxLoad, nextOp, openWeek, personalRecord, plannedDate, pushWeek, setDividerAfter, setsVolume, skipWeek, swapDays, techniqueComboKey, } from "./execution.js";
 const day = (id, weekNumber, status, planned = "2026-12-28") => ({ id, weekNumber, dayKey: "seg", plannedDate: planned, status });
 const set = (partial) => ({ kind: "normal", reps: null, loadKg: null, drops: [], ...partial });
 describe("datas planejadas", () => {
@@ -185,6 +185,21 @@ describe("séries iniciais e limpeza", () => {
             set({ kind: "extra", reps: 6, loadKg: 20 }),
         ]);
         expect(withExtra.map((x) => x.kind)).toEqual(["warmup", "normal", "other_side", "extra", "other_side"]);
+    });
+    it("divisor: descanso só entre séries, nunca entre um lado e o outro", () => {
+        // Série → outro lado dela: sem descanso e sem linha.
+        expect(setDividerAfter("normal", "other_side")).toBe("none");
+        expect(setDividerAfter("extra", "other_side")).toBe("none");
+        // Outro lado → próxima série: divisor com descanso.
+        expect(setDividerAfter("other_side", "normal")).toBe("rest");
+        expect(setDividerAfter("normal", "normal")).toBe("rest");
+        expect(setDividerAfter("normal", "extra")).toBe("rest");
+        expect(setDividerAfter("other_side", "extra")).toBe("rest");
+        // Depois do aquecimento, só a linha divisória.
+        expect(setDividerAfter("warmup", "normal")).toBe("plain");
+        // Último bloco: nada embaixo.
+        expect(setDividerAfter("normal", null)).toBe("none");
+        expect(setDividerAfter("other_side", null)).toBe("none");
     });
     it("limpeza remove série prescrita não feita e queda em branco", () => {
         const cleaned = cleanSets([

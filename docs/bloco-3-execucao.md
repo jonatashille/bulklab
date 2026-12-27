@@ -251,3 +251,29 @@ Quatro ajustes anotados por Jonatas testando, implementados de uma vez:
    pausa/retoma a contagem. Pausar cancela os apitos agendados e
    solta a tela; retomar reagenda os apitos dos 5s e do zero a partir
    do tempo restante. Atalhos, apitos e Wake Lock como antes.
+
+## Lista seguinte de ajustes (27/12/2026 à tarde)
+
+Quatro ajustes anotados por Jonatas testando, implementados de uma vez:
+
+1. **Marca do exercício atual**: saiu o texto "atual" do card. O card
+   do exercício atual (primeiro sem registro do dia pendente) fica com
+   cor mais destacada e um ícone de halter discreto e monocromático
+   ao lado do nome, combinando com os temas claro/escuro.
+2. **Controles do cronômetro juntos embaixo**: play ▶, pausa ⏸ e stop
+   ⏹ (quadrado) todos juntos na parte de baixo; o "Parar" em texto que
+   ficava em cima saiu. Pausado, o ícone de pausa continua pausa, só
+   destacado — tocar de novo retoma. Apitos, Wake Lock e
+   comportamento com tela bloqueada como antes.
+3. **⋯ e setinha fixos à direita**: título do dia ou nome do
+   exercício longo quebra só o texto; o menu ⋯ e a setinha › ficam
+   fixos no lado direito (vale para os cabeçalhos com menu em geral:
+   planilha, semana, dia, exercício e modal).
+4. **Descanso entre séries × entre lados**: entre um lado e o outro
+   do unilateral, sem descanso e sem linha divisória (descanso entre
+   lados só se um dia for explícito na prescrição — hoje não há essa
+   configuração). Entre séries, o divisor é a linha com o texto
+   embutido, só "descanso 60–90s" (sem "sugerido"), respeitando a
+   configuração de exibição do descanso da planilha: desligada, fica
+   só a linha. Regra pura `setDividerAfter` em
+   `packages/core/src/execution.ts`, com testes.

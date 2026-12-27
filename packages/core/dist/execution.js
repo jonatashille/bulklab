@@ -229,6 +229,20 @@ export function ensureOtherSidePerSet(sets) {
     return out;
 }
 /**
+ * Divisor entre dois blocos do registro: entre um lado e o outro do
+ * unilateral não há descanso nem linha ("none") — descanso entre lados
+ * só se um dia for explícito na prescrição. Entre séries, divisor com
+ * o descanso prescrito embutido ("rest"). Depois do aquecimento, só a
+ * linha ("plain"). Sem próximo bloco, nada.
+ */
+export function setDividerAfter(current, next) {
+    if (next === null || next === "other_side")
+        return "none";
+    if (current === "warmup")
+        return "plain";
+    return "rest";
+}
+/**
  * Limpa o registro ao completar: série prescrita não feita (em branco,
  * sem quedas preenchidas) sai; o que foi feito fica.
  */

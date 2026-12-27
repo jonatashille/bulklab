@@ -23,7 +23,7 @@ export const RECORD_FIELD_LABELS = {
     techniqueInfo: "Descrição da técnica",
     techniqueVideo: "Vídeo da técnica",
     personalRecord: "Carga máxima de referência",
-    restHint: "Descanso sugerido entre séries",
+    restHint: "Descanso entre séries",
 };
 export const PLAN_RECORD_FIELDS = [
     "exerciseVideo", "techniqueVideo", "techniqueInfo", "comment",

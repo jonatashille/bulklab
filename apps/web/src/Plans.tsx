@@ -582,8 +582,8 @@ export default function Plans() {
               </ol>
               {dayOwn.map((o) => (
                 <div key={o.id} className="row-between own-item">
-                  {o.kind === "aerobico" ? "🚴" : "🧘"} {o.name}
-                  {o.minutes ? ` · ${o.minutes} min` : ""}{o.note ? ` · ${o.note}` : ""}
+                  <span>{o.kind === "aerobico" ? "🚴" : "🧘"} {o.name}
+                  {o.minutes ? ` · ${o.minutes} min` : ""}{o.note ? ` · ${o.note}` : ""}</span>
                   {editable && (
                     <ContextMenu label={`Ações de ${o.name}`} actions={[
                       { label: "Remover", danger: true,

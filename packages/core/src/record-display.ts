@@ -48,7 +48,7 @@ export const RECORD_FIELD_LABELS: Record<RecordField, string> = {
   techniqueInfo: "Descrição da técnica",
   techniqueVideo: "Vídeo da técnica",
   personalRecord: "Carga máxima de referência",
-  restHint: "Descanso sugerido entre séries",
+  restHint: "Descanso entre séries",
 };
 
 export const PLAN_RECORD_FIELDS: PlanRecordField[] = [
