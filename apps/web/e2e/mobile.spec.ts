@@ -153,7 +153,13 @@ test("celular: registro com queda compacto, sem overflow, e PWA instalável", as
       display_name: "Tríceps Pulley com Corda c/ Mãos Juntas", position: 0, sets: 3,
       reps_label: "8-12", rest_min: 60, rest_max: 90, variation: "", note: "",
       group_key: null, group_kind: null, group_rest_sec: null,
-    }],
+    },
+    ...[2, 3].map((n) => ({
+      id: `item-${n}`, plan_id: "plan-1", day_id: "day-1", exercise_id: 1,
+      display_name: n === 2 ? "Tríceps Testa" : "Flexão de Braços Fechada",
+      position: n - 1, sets: 3, reps_label: "8-12", rest_min: 60, rest_max: 90,
+      variation: "", note: "", group_key: "grupo-1", group_kind: "bi-set", group_rest_sec: 90,
+    }))],
     plan_item_techniques: [{
       id: "pt-1", plan_id: "plan-1", item_id: "item-1", technique_id: 1,
       scope: "exercise", set_index: null, params: { drops: 1, pauseSec: 0 }, position: 0,
@@ -194,8 +200,29 @@ test("celular: registro com queda compacto, sem overflow, e PWA instalável", as
   await page.getByRole("button", { name: "Treino", exact: true }).click();
   await page.getByRole("button", { name: "Iniciar", exact: true }).click();
   await page.getByRole("button", { name: "Iniciar execução" }).click();
-  await page.getByRole("button", { name: /Ações de Tríceps Pulley/ }).click();
-  await page.getByRole("menuitem", { name: "Registrar" }).click();
+  // Cards separados; bi-set junto no mesmo card agrupado.
+  await expect(page.locator(".exercise-card")).toHaveCount(2);
+  const grouped = page.locator(".exercise-card.grouped-card");
+  await expect(grouped).toContainText("Bi-set");
+  await expect(grouped).toContainText("Tríceps Testa");
+  await expect(grouped).toContainText("Flexão de Braços Fechada");
+  const cardGap = await page.evaluate(() => {
+    const cards = [...document.querySelectorAll<HTMLElement>(".exercise-card")];
+    return cards[1].getBoundingClientRect().top - cards[0].getBoundingClientRect().bottom;
+  });
+  expect(cardGap).toBeGreaterThanOrEqual(10);
+
+  // Cronômetro fixo encostado na base da tela do celular.
+  const timerBox = await page.locator(".timer").boundingBox();
+  expect(timerBox).not.toBeNull();
+  expect(Math.abs(timerBox!.y + timerBox!.height - 844)).toBeLessThanOrEqual(1);
+
+  // Botão direto de registro, alvo de toque confortável, um toque só.
+  const register = page.getByRole("button", { name: /Registrar Tríceps Pulley/ });
+  const registerBox = await register.boundingBox();
+  expect(registerBox!.height).toBeGreaterThanOrEqual(44);
+  expect(registerBox!.width).toBeGreaterThanOrEqual(44);
+  await register.click();
   await expect(page.getByLabel("Repetições da queda 1 da série 1")).toBeVisible();
 
   // Campos compactos: altura de input normal, nunca quadradão.

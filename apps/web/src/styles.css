@@ -191,3 +191,26 @@ li.card { padding: 8px 8px 8px 16px; }
   .set-input { height: 46px; font-size: 1.1rem; padding: 6px 6px; }
   .drop-row .set-label { padding-left: 10px; }
 }
+
+/* --- Treino: cards separados, botão direto de registro, cronômetro fixo --- */
+.exercise-cards { gap: 14px; }
+.exercise-card { list-style: none; background: #101713; border: 1px solid #26392d;
+  border-radius: 16px; padding: 14px 14px 12px; display: flex; flex-direction: column;
+  gap: 10px; min-width: 0; box-shadow: 0 2px 10px rgba(0,0,0,0.25); }
+.exercise-card.grouped-card { border-color: #3d6b4c; border-left: 4px solid #b8f0cd;
+  background: #0f1a13; }
+.exercise-entry { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+.grouped-card .exercise-entry + .exercise-entry { border-top: 1px dashed #2c4a36; padding-top: 10px; }
+.item-actions { display: inline-flex; gap: 8px; align-items: center; flex: 0 0 auto; }
+.register-button { width: 46px; height: 46px; padding: 0; border-radius: 14px;
+  background: #b8f0cd; color: #0b0f0c; display: inline-flex; align-items: center;
+  justify-content: center; flex: 0 0 auto; }
+.register-button:active { background: #93ddb0; }
+
+/* Cronômetro preso na base da viewport: nada vaza por baixo dele. */
+.plans.training { padding-bottom: 230px; }
+.timer { position: fixed; left: 0; right: 0; bottom: 0; z-index: 18;
+  width: min(760px, 100%); margin: 0 auto; border-radius: 18px 18px 0 0;
+  border-bottom: 0; background: #101713;
+  padding: 12px 16px calc(12px + env(safe-area-inset-bottom));
+  box-shadow: 0 -10px 28px rgba(0,0,0,0.55); }

@@ -94,3 +94,25 @@ registros reais já feitos (Bloco 5).
 ## Validação
 
 A preencher após o aval na homologação.
+
+## Ajustes de 26/12/2026 (validação no celular)
+
+- Cronômetro de descanso fixo encostado na base da viewport
+  (safe-area respeitada), sem conteúdo vazando por baixo; a lista
+  ganha espaço no fim para o último item não ficar atrás dele.
+- Botão direto de registrar (ícone) em cada card de exercício: um
+  toque abre o registro; o menu ⋯ fica só com ações secundárias
+  (pular exercício, apagar registro).
+- Cards de exercício separados visualmente (borda, fundo e respiro);
+  bi-set/tri-set junto dentro do mesmo card agrupado.
+- Aviso sonoro do cronômetro: 1 apito faltando 5 segundos; ao zerar,
+  2 apitos curtos + 1 mais longo, em volume alto. Os apitos são
+  agendados no relógio do Web Audio já no toque de iniciar, o Wake
+  Lock mantém a tela acordada durante o descanso (retomado se a tela
+  voltar) e há vibração nos 5 segundos finais e ao zerar.
+- Limite honesto no Android/Chrome: com a tela bloqueada manualmente
+  ou o aparelho no silencioso/não perturbe, o navegador pode suspender
+  o áudio e a vibração da página — PWA instalada melhora a chance
+  (processo próprio e Wake Lock), mas não há garantia como num app
+  nativo com alarme do sistema. Com a tela acesa e o app aberto, o
+  padrão de apitos e a vibração funcionam.

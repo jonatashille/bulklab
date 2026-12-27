@@ -105,40 +105,95 @@ export function RestTimer({ shortcuts }: { shortcuts: { label: string; seconds: 
   const [remaining, setRemaining] = useState<number | null>(null);
   const [custom, setCustom] = useState("");
   const wakeRef = useRef<{ release: () => Promise<void> } | null>(null);
+  const audioRef = useRef<{ ctx: AudioContext; nodes: OscillatorNode[] } | null>(null);
+  const warnedRef = useRef(false);
 
-  const stop = useCallback(() => {
-    setEndsAt(null);
-    setRemaining(null);
-    void wakeRef.current?.release().catch(() => undefined);
-    wakeRef.current = null;
+  const cancelBeeps = useCallback(() => {
+    for (const node of audioRef.current?.nodes ?? []) {
+      try { node.stop(); } catch { /* já parou */ }
+      node.disconnect();
+    }
+    if (audioRef.current) audioRef.current.nodes = [];
   }, []);
 
-  const start = useCallback((seconds: number) => {
-    if (seconds <= 0) return;
-    setEndsAt(Date.now() + seconds * 1000);
-    setRemaining(seconds);
+  // Apitos agendados no relógio do Web Audio já no toque de iniciar:
+  // 1 apito faltando 5s; ao zerar, 2 curtos + 1 longo, volume alto.
+  // Agendar (em vez de criar o som no fim) é o que dá chance de tocar
+  // mesmo se a tela bloquear durante o descanso.
+  const scheduleBeeps = useCallback((seconds: number) => {
+    cancelBeeps();
+    try {
+      const ctx = audioRef.current?.ctx ?? new AudioContext();
+      void ctx.resume();
+      const beeps: { at: number; duration: number; frequency: number }[] = [
+        ...(seconds > 5 ? [{ at: seconds - 5, duration: 0.2, frequency: 660 }] : []),
+        { at: seconds, duration: 0.15, frequency: 880 },
+        { at: seconds + 0.25, duration: 0.15, frequency: 880 },
+        { at: seconds + 0.5, duration: 0.7, frequency: 880 },
+      ];
+      const nodes = beeps.map(({ at, duration, frequency }) => {
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+        const startAt = ctx.currentTime + at;
+        osc.frequency.value = frequency;
+        gain.gain.setValueAtTime(0.0001, startAt);
+        gain.gain.exponentialRampToValueAtTime(0.9, startAt + 0.02);
+        gain.gain.setValueAtTime(0.9, startAt + Math.max(0.02, duration - 0.03));
+        gain.gain.exponentialRampToValueAtTime(0.0001, startAt + duration);
+        osc.connect(gain); gain.connect(ctx.destination);
+        osc.start(startAt); osc.stop(startAt + duration + 0.05);
+        return osc;
+      });
+      audioRef.current = { ctx, nodes };
+    } catch { /* sem áudio: vibração tenta no fim */ }
+  }, [cancelBeeps]);
+
+  const acquireWakeLock = useCallback(() => {
     const nav = navigator as Navigator & {
       wakeLock?: { request: (t: string) => Promise<{ release: () => Promise<void> }> };
     };
     nav.wakeLock?.request("screen").then((lock) => { wakeRef.current = lock; }).catch(() => undefined);
   }, []);
 
+  const stop = useCallback(() => {
+    setEndsAt(null);
+    setRemaining(null);
+    cancelBeeps();
+    void wakeRef.current?.release().catch(() => undefined);
+    wakeRef.current = null;
+  }, [cancelBeeps]);
+
+  const start = useCallback((seconds: number) => {
+    if (seconds <= 0) return;
+    warnedRef.current = false;
+    setEndsAt(Date.now() + seconds * 1000);
+    setRemaining(seconds);
+    scheduleBeeps(seconds);
+    acquireWakeLock();
+  }, [scheduleBeeps, acquireWakeLock]);
+
+  // Se a tela apagar e voltar durante o descanso, retoma o Wake Lock.
+  useEffect(() => {
+    if (endsAt === null) return;
+    const onVisible = () => {
+      if (document.visibilityState === "visible") acquireWakeLock();
+    };
+    document.addEventListener("visibilitychange", onVisible);
+    return () => document.removeEventListener("visibilitychange", onVisible);
+  }, [endsAt, acquireWakeLock]);
+
   useEffect(() => {
     if (endsAt === null) return;
     const tick = () => {
       const left = Math.ceil((endsAt - Date.now()) / 1000);
+      if (left <= 5 && left > 0 && !warnedRef.current) {
+        warnedRef.current = true;
+        navigator.vibrate?.(200);
+      }
       if (left <= 0) {
         setRemaining(0);
         setEndsAt(null);
-        try {
-          const ctx = new AudioContext();
-          const osc = ctx.createOscillator();
-          const gain = ctx.createGain();
-          osc.connect(gain); gain.connect(ctx.destination);
-          osc.frequency.value = 880; gain.gain.value = 0.4;
-          osc.start(); osc.stop(ctx.currentTime + 0.7);
-        } catch { /* sem áudio: vibração tenta */ }
-        navigator.vibrate?.([300, 100, 300, 100, 500]);
+        navigator.vibrate?.([300, 100, 300, 100, 600]);
         void wakeRef.current?.release().catch(() => undefined);
         wakeRef.current = null;
       } else {
@@ -428,7 +483,7 @@ export default function Training() {
   const otherExecutions = data.executions.filter((e) => e.id !== execution?.id);
 
   return (
-    <div className="plans">
+    <div className="plans training">
       {(offline || pending > 0) && (
         <p className="hint" role="status">
           {offline ? "Sem rede: mostrando o cache do aparelho. " : ""}
@@ -604,106 +659,139 @@ export default function Training() {
                 </div>
               )}
 
-              <ol className="plan-items">
-                {dayItems.map((item, index) => {
-                  const exercise = exerciseById.get(item.exercise_id);
-                  const record = recordOf(item.id);
-                  const techs = techsOf(item.id);
-                  const groupItems = item.group_key
-                    ? dayItems.filter((i) => i.group_key === item.group_key) : [item];
-                  const isGroupStart = !item.group_key || groupItems[0].id === item.id;
-                  const pr = personalRecord(
-                    data.records.map((r) => ({
-                      exerciseId: r.exercise_id,
-                      techniqueIds: r.techniques.map((t) => t.id),
-                      recordedOn: r.recorded_on, sets: r.sets,
-                    })),
-                    item.exercise_id, techs.map((t) => t.techniqueId),
-                  );
-                  return (
-                    <li key={item.id} className={item.group_key ? "plan-item grouped" : "plan-item"}>
-                      {item.group_key && isGroupStart && (
-                        <p className="group-label">
-                          {item.group_kind === "tri-set" ? "Tri-set" : "Bi-set"}
-                          {item.group_rest_sec ? ` · descanso do conjunto ${item.group_rest_sec}s` : ""}
-                        </p>
-                      )}
-                      <div className="row-between item-head">
-                        <span className="item-name">
-                          {index + 1}. {item.display_name || exercise?.name}
-                          {item.id === currentItemId && execDay.status === "pending" ? " · atual" : ""}
-                          {record?.status === "done" ? " ✓" : record?.status === "skipped" ? " ⏭ pulado" : ""}
-                        </span>
-                        <ContextMenu label={`Ações de ${item.display_name || exercise?.name}`} actions={[
-                          ...(weekUnlocked && execDay.status === "pending" ? [{
-                            label: record ? "Editar registro" : "Registrar",
-                            onClick: () => {
-                              setEditing(groupItems.map((i) => i.id));
-                              setTimerShortcuts(shortcutsFor(groupItems));
-                            },
-                          }] : []),
-                          ...(weekUnlocked && execDay.status === "pending" && !record ? [{
-                            label: "Pular exercício",
-                            onClick: () => saveRecord(item, {
-                              status: "skipped", techniques: [], sets: [], comment: "",
-                            }),
-                          }] : []),
-                          ...(record ? [{
-                            label: "Apagar registro", danger: true,
-                            onClick: () => {
-                              if (window.confirm("Apagar o registro deste exercício?")) {
-                                mutate(
-                                  { ...data, records: data.records.filter((r) => r.id !== record.id) },
-                                  [["execution_records", "delete", { id: record.id }]],
-                                );
-                                setMessage("Registro apagado.");
-                              }
-                            },
-                          }] : []),
-                        ]} />
-                      </div>
-                      <span className="hint">
-                        {prescriptionLabel({
-                          sets: item.sets, repsLabel: item.reps_label,
-                          restMin: item.rest_min, restMax: item.rest_max,
-                        })}
-                        {item.variation ? ` · ${item.variation}` : ""}
-                        {pr !== null ? ` · máxima ${pr} kg` : ""}
-                      </span>
-                      {techs.map((t) => (
-                        <span key={t.techniqueId} className="hint">
-                          ⚠️ {t.name} — {SCOPE_LABELS[t.scope]}
-                        </span>
-                      ))}
-                      {record?.status === "done" && (
-                        <span className="hint">
-                          {record.sets.map((s) =>
-                            `${s.kind === "warmup" ? "aq. " : s.kind === "other_side" ? "outro lado " : s.kind === "extra" ? "extra " : ""}${s.reps ?? "-"}${s.loadKg !== null ? `×${s.loadKg}kg` : ""}${s.drops.map((d) => ` → ${d.reps ?? "-"}×${d.loadKg ?? "-"}kg${d.pauseSec ? ` (pausa ${d.pauseSec}s)` : ""}`).join("")}`,
-                          ).join(" · ")}
-                          {record.comment ? ` · “${record.comment}”` : ""}
-                        </span>
-                      )}
-                      {editing?.includes(item.id) && isGroupStart && (
-                        <RecordEditor
-                          items={groupItems}
-                          exerciseById={exerciseById}
-                          techniqueById={techniqueById}
-                          allTechniques={data.techniques}
-                          techsOf={techsOf}
-                          recordOf={recordOf}
-                          allRecords={data.records}
-                          onCancel={() => setEditing(null)}
-                          onSave={(itemId, payload) => {
-                            const target = dayItems.find((i) => i.id === itemId)!;
-                            saveRecord(target, payload);
-                          }}
-                          onDone={() => { setEditing(null); setMessage("Registro salvo."); }}
-                        />
-                      )}
-                    </li>
-                  );
-                })}
-              </ol>
+              {(() => {
+                // Um card por exercício; bi/tri-set fica junto no mesmo card.
+                const chunks: { key: string; entries: { item: Item; index: number }[] }[] = [];
+                dayItems.forEach((item, index) => {
+                  const prev = chunks[chunks.length - 1];
+                  if (item.group_key && prev && prev.entries[0].item.group_key === item.group_key) {
+                    prev.entries.push({ item, index });
+                  } else {
+                    chunks.push({ key: item.id, entries: [{ item, index }] });
+                  }
+                });
+                return (
+                  <ol className="plan-items exercise-cards">
+                    {chunks.map((chunk) => {
+                      const groupItems = chunk.entries.map((e) => e.item);
+                      const first = groupItems[0];
+                      return (
+                        <li key={chunk.key}
+                          className={first.group_key ? "exercise-card grouped-card" : "exercise-card"}>
+                          {first.group_key && (
+                            <p className="group-label">
+                              {first.group_kind === "tri-set" ? "Tri-set" : "Bi-set"}
+                              {first.group_rest_sec ? ` · descanso do conjunto ${first.group_rest_sec}s` : ""}
+                            </p>
+                          )}
+                          {chunk.entries.map(({ item, index }) => {
+                            const exercise = exerciseById.get(item.exercise_id);
+                            const name = item.display_name || exercise?.name || "exercício";
+                            const record = recordOf(item.id);
+                            const techs = techsOf(item.id);
+                            const canRegister = weekUnlocked && execDay.status === "pending";
+                            const pr = personalRecord(
+                              data.records.map((r) => ({
+                                exerciseId: r.exercise_id,
+                                techniqueIds: r.techniques.map((t) => t.id),
+                                recordedOn: r.recorded_on, sets: r.sets,
+                              })),
+                              item.exercise_id, techs.map((t) => t.techniqueId),
+                            );
+                            return (
+                              <div key={item.id} className="exercise-entry">
+                                <div className="row-between item-head">
+                                  <span className="item-name">
+                                    {index + 1}. {name}
+                                    {item.id === currentItemId && execDay.status === "pending" ? " · atual" : ""}
+                                    {record?.status === "done" ? " ✓" : record?.status === "skipped" ? " ⏭ pulado" : ""}
+                                  </span>
+                                  <span className="item-actions">
+                                    {canRegister && (
+                                      <button type="button" className="register-button"
+                                        aria-label={record ? `Editar registro de ${name}` : `Registrar ${name}`}
+                                        title={record ? "Editar registro" : "Registrar"}
+                                        onClick={() => {
+                                          setEditing(groupItems.map((i) => i.id));
+                                          setTimerShortcuts(shortcutsFor(groupItems));
+                                        }}>
+                                        <svg viewBox="0 0 24 24" width="20" height="20" fill="none"
+                                          stroke="currentColor" strokeWidth="1.8" strokeLinecap="round"
+                                          strokeLinejoin="round" aria-hidden="true">
+                                          <path d="M12 20h9" />
+                                          <path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z" />
+                                        </svg>
+                                      </button>
+                                    )}
+                                    <ContextMenu label={`Ações de ${name}`} actions={[
+                                      ...(canRegister && !record ? [{
+                                        label: "Pular exercício",
+                                        onClick: () => saveRecord(item, {
+                                          status: "skipped", techniques: [], sets: [], comment: "",
+                                        }),
+                                      }] : []),
+                                      ...(record ? [{
+                                        label: "Apagar registro", danger: true,
+                                        onClick: () => {
+                                          if (window.confirm("Apagar o registro deste exercício?")) {
+                                            mutate(
+                                              { ...data, records: data.records.filter((r) => r.id !== record.id) },
+                                              [["execution_records", "delete", { id: record.id }]],
+                                            );
+                                            setMessage("Registro apagado.");
+                                          }
+                                        },
+                                      }] : []),
+                                    ]} />
+                                  </span>
+                                </div>
+                                <span className="hint">
+                                  {prescriptionLabel({
+                                    sets: item.sets, repsLabel: item.reps_label,
+                                    restMin: item.rest_min, restMax: item.rest_max,
+                                  })}
+                                  {item.variation ? ` · ${item.variation}` : ""}
+                                  {pr !== null ? ` · máxima ${pr} kg` : ""}
+                                </span>
+                                {techs.map((t) => (
+                                  <span key={t.techniqueId} className="hint">
+                                    ⚠️ {t.name} — {SCOPE_LABELS[t.scope]}
+                                  </span>
+                                ))}
+                                {record?.status === "done" && (
+                                  <span className="hint">
+                                    {record.sets.map((set) =>
+                                      `${set.kind === "warmup" ? "aq. " : set.kind === "other_side" ? "outro lado " : set.kind === "extra" ? "extra " : ""}${set.reps ?? "-"}${set.loadKg !== null ? `×${set.loadKg}kg` : ""}${set.drops.map((d) => ` → ${d.reps ?? "-"}×${d.loadKg ?? "-"}kg${d.pauseSec ? ` (pausa ${d.pauseSec}s)` : ""}`).join("")}`,
+                                    ).join(" · ")}
+                                    {record.comment ? ` · “${record.comment}”` : ""}
+                                  </span>
+                                )}
+                              </div>
+                            );
+                          })}
+                          {editing?.includes(first.id) && (
+                            <RecordEditor
+                              items={groupItems}
+                              exerciseById={exerciseById}
+                              techniqueById={techniqueById}
+                              allTechniques={data.techniques}
+                              techsOf={techsOf}
+                              recordOf={recordOf}
+                              allRecords={data.records}
+                              onCancel={() => setEditing(null)}
+                              onSave={(itemId, payload) => {
+                                const target = dayItems.find((i) => i.id === itemId)!;
+                                saveRecord(target, payload);
+                              }}
+                              onDone={() => { setEditing(null); setMessage("Registro salvo."); }}
+                            />
+                          )}
+                        </li>
+                      );
+                    })}
+                  </ol>
+                );
+              })()}
 
               {dayOwn.length > 0 && (
                 <ul className="items">

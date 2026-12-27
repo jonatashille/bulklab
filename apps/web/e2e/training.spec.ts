@@ -80,6 +80,40 @@ test("treino: execução, registro com drop, semana seguinte e offline", async (
     return route.fulfill({ json: rows });
   });
 
+  // Mock de Web Audio/vibração para conferir o padrão de apitos agendado.
+  await page.addInitScript(() => {
+    const w = window as unknown as { __beeps: unknown[]; __vibrations: unknown[] };
+    w.__beeps = []; w.__vibrations = [];
+    class MockOscillator {
+      frequency = { value: 0 };
+      startAt = 0;
+      connect() { /* mock */ }
+      disconnect() { /* mock */ }
+      start(t: number) { this.startAt = t; }
+      stop(t?: number) {
+        w.__beeps.push({ start: this.startAt, stop: t ?? null, frequency: this.frequency.value });
+      }
+    }
+    class MockGain {
+      gain = {
+        setValueAtTime() { /* mock */ },
+        exponentialRampToValueAtTime() { /* mock */ },
+      };
+      connect() { /* mock */ }
+    }
+    class MockAudioContext {
+      currentTime = 100;
+      destination = {};
+      createOscillator() { return new MockOscillator(); }
+      createGain() { return new MockGain(); }
+      resume() { return Promise.resolve(); }
+    }
+    Object.defineProperty(window, "AudioContext", { value: MockAudioContext });
+    Object.defineProperty(navigator, "vibrate", {
+      value: (pattern: unknown) => { w.__vibrations.push(pattern); return true; },
+    });
+  });
+
   await page.route("**/rest/v1/invites*", (route) =>
     route.fulfill({ json: { email, status: "approved" } }));
   await page.route("**/rest/v1/rpc/import_seed_plans", (route) =>
@@ -94,9 +128,13 @@ test("treino: execução, registro com drop, semana seguinte e offline", async (
   await expect(page.getByText("1. Supino Reto")).toBeVisible();
   await expect(page.getByText(/⚠️ Drop-Set/)).toBeVisible();
 
-  // Registrar com drop na última série.
+  // Botão direto de registrar no card, sem passar pelo menu ⋯.
+  await expect(page.locator(".exercise-card")).toHaveCount(1);
   await page.getByRole("button", { name: "Ações de Supino Reto" }).click();
-  await page.getByRole("menuitem", { name: "Registrar" }).click();
+  await expect(page.getByRole("menuitem", { name: "Registrar" })).toHaveCount(0);
+  await expect(page.getByRole("menuitem", { name: "Pular exercício" })).toBeVisible();
+  await page.keyboard.press("Escape");
+  await page.getByRole("button", { name: "Registrar Supino Reto" }).click();
   await page.getByLabel("Repetições da série 1").fill("10");
   await page.getByLabel("Carga da série 1").fill("80");
   await page.getByLabel("Repetições da série 2").fill("8");
@@ -108,11 +146,35 @@ test("treino: execução, registro com drop, semana seguinte e offline", async (
   await expect(page.getByText(/1\/1 exercícios/)).toBeVisible();
   await expect(page.getByText(/volume 1\.800 kg|volume 1800 kg/)).toBeVisible();
 
+  // Cronômetro preso na base da viewport, sem conteúdo vazando por baixo.
+  const timerBox = await page.locator(".timer").boundingBox();
+  const viewport = page.viewportSize()!;
+  expect(timerBox).not.toBeNull();
+  expect(Math.abs(timerBox!.y + timerBox!.height - viewport.height)).toBeLessThanOrEqual(1);
+  expect(await page.locator(".timer").evaluate((el) => getComputedStyle(el).position)).toBe("fixed");
+
   // Aeróbico prescrito e cronômetro.
   await page.getByRole("button", { name: "Marcar feito" }).click();
   await expect(page.getByText(/Bike.*feito/)).toBeVisible();
   await page.getByRole("button", { name: "60s", exact: true }).click();
   await expect(page.getByRole("timer")).toHaveText(/1:00|0:59/);
+  await page.getByRole("button", { name: "Parar" }).click();
+
+  // Padrão de apitos: 1 faltando 5s; ao zerar, 2 curtos + 1 longo.
+  await page.evaluate(() => {
+    (window as unknown as { __beeps: unknown[] }).__beeps = [];
+  });
+  await page.getByLabel("Tempo ajustável em segundos").fill("6");
+  await page.getByRole("button", { name: "Iniciar tempo" }).click();
+  const beeps = await page.evaluate(() =>
+    (window as unknown as { __beeps: { start: number; stop: number; frequency: number }[] }).__beeps);
+  expect(beeps.map((b) => b.frequency)).toEqual([660, 880, 880, 880]);
+  expect(beeps.map((b) => Math.round((b.start - 100) * 100) / 100)).toEqual([1, 6, 6.25, 6.5]);
+  const durations = beeps.map((b) => Math.round((b.stop - b.start) * 100) / 100);
+  expect(durations[0]).toBeCloseTo(0.25, 1); // aviso dos 5s
+  expect(durations[1]).toBeCloseTo(0.2, 1); // curto
+  expect(durations[2]).toBeCloseTo(0.2, 1); // curto
+  expect(durations[3]).toBeGreaterThan(0.6); // longo
   await page.getByRole("button", { name: "Parar" }).click();
 
   // Fechar o dia libera a semana 2.
@@ -124,8 +186,7 @@ test("treino: execução, registro com drop, semana seguinte e offline", async (
 
   // Offline: registra na semana 2 sem rede e sincroniza ao voltar.
   await context.setOffline(true);
-  await page.getByRole("button", { name: "Ações de Supino Reto" }).click();
-  await page.getByRole("menuitem", { name: "Registrar" }).click();
+  await page.getByRole("button", { name: "Registrar Supino Reto" }).click();
   await page.getByLabel("Repetições da série 1").fill("9");
   await page.getByLabel("Carga da série 1").fill("85");
   await page.getByRole("button", { name: "Salvar Supino Reto" }).click();
