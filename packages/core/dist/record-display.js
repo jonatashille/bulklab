@@ -10,6 +10,7 @@
 // No treino aparece só o configurado, sem botão para revelar o resto;
 // para mudar, edita-se a planilha. "Adicionar série" saiu: fica só a
 // série extra.
+import { techniqueRecordFields } from "./plans.js";
 export const RECORD_FIELD_LABELS = {
     drops: "Adicionar queda no treino",
     otherSide: "Outro lado",
@@ -46,7 +47,8 @@ const normalize = (value) => value.toLowerCase().normalize("NFD").replace(/[\u03
  * - qualquer técnica prescrita mostra o aviso ⚠️ com a descrição dela
  *   recolhida, para executar certo sem poluir a tela;
  * - "Aquecer Antes" libera o aquecimento;
- * - exercício unilateral/alternado libera o outro lado;
+ * - exercício unilateral/alternado libera o outro lado, e técnica
+ *   No-Stop também (alterna os lados sem parar), mesmo combinada;
  * - todo o resto nasce desligado: tela clean, só registrar, tempo e
  *   próximo. Vídeo, comentário, sugestão, máxima, editar técnicas e
  *   botões extras só aparecem se forem ligados na planilha.
@@ -55,7 +57,8 @@ export function defaultRecordDisplay(techniques, exerciseName = "") {
     const name = normalize(exerciseName);
     return {
         drops: false,
-        otherSide: /unilateral|alternad|um lado|uma perna|um braco/.test(name),
+        otherSide: /unilateral|alternad|um lado|uma perna|um braco/.test(name) ||
+            techniqueRecordFields(techniques).otherSide,
         extraSet: false,
         warmup: techniques.some((t) => normalize(t.name).includes("aquec")),
         copyPrevious: false,

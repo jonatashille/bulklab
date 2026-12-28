@@ -44,23 +44,58 @@ test("treino: execução, registro com drop, semana seguinte e offline", async (
       group_key: null, group_kind: null, group_rest_sec: null,
       // Na outra planilha, "adicionar queda no treino" e outro lado ligados.
       record_display: n === 3 ? { drops: true, otherSide: true } : null,
-    })),
-    plan_item_techniques: [1, 2, 3].map((n) => ({
-      id: `pt-${n}`, plan_id: "plan-1", item_id: `item-${n}`, technique_id: 1,
-      scope: "last_set", set_index: null, params: {}, position: 0,
-    })),
+    })).concat([
+      { id: "item-4", plan_id: "plan-2", day_id: "day-3", exercise_id: 2,
+        display_name: "Rosca Direta", position: 1, sets: 1, reps_label: "NO REPS",
+        rest_min: 60, rest_max: 90, variation: "", note: "",
+        group_key: null, group_kind: null, group_rest_sec: null, record_display: null },
+      { id: "item-5", plan_id: "plan-2", day_id: "day-3", exercise_id: 1,
+        display_name: "Supino Cluster", position: 2, sets: 1, reps_label: "15",
+        rest_min: 60, rest_max: 90, variation: "", note: "",
+        group_key: null, group_kind: null, group_rest_sec: null, record_display: null },
+      { id: "item-6", plan_id: "plan-2", day_id: "day-3", exercise_id: 3,
+        display_name: "Tríceps Testa", position: 3, sets: 2, reps_label: "NO REPS",
+        rest_min: 60, rest_max: 90, variation: "", note: "",
+        group_key: null, group_kind: null, group_rest_sec: null, record_display: null },
+    ]),
+    plan_item_techniques: [
+      ...[1, 2, 3].map((n) => ({
+        id: `pt-${n}`, plan_id: "plan-1", item_id: `item-${n}`, technique_id: 1,
+        scope: "last_set", set_index: null, params: {}, position: 0,
+      })),
+      { id: "pt-4", plan_id: "plan-2", item_id: "item-4", technique_id: 2,
+        scope: "exercise", set_index: null, params: { ladderSteps: 4, ladderStepSec: 1 }, position: 0 },
+      { id: "pt-5", plan_id: "plan-2", item_id: "item-5", technique_id: 3,
+        scope: "exercise", set_index: null, params: { blockReps: 3, blockRestSec: 10 }, position: 0 },
+      { id: "pt-6", plan_id: "plan-2", item_id: "item-6", technique_id: 4,
+        scope: "exercise", set_index: null, params: { holdSec: 3 }, position: 0 },
+      { id: "pt-7", plan_id: "plan-2", item_id: "item-6", technique_id: 5,
+        scope: "exercise", set_index: null, params: {}, position: 1 },
+    ],
     plan_day_own_items: [{
       id: "own-1", plan_id: "plan-1", day_id: "day-1", kind: "aerobico",
       name: "Bike", minutes: 20, note: "", position: 0,
     }],
-    exercises: [{
-      id: 1, name: "Supino Reto", muscle_group: "Peitoral", modality: "musculação",
-      video_url: "https://www.youtube.com/watch?v=apmprS8H1MY", video_status: "ok",
-    }],
-    techniques: [{
-      id: 1, name: "Drop-Set", kind: "estrutura", description: "Queda sem pausa.",
-      params: {}, video_url: null,
-    }],
+    exercises: [
+      { id: 1, name: "Supino Reto", muscle_group: "Peitoral", modality: "musculação",
+        video_url: "https://www.youtube.com/watch?v=apmprS8H1MY", video_status: "ok" },
+      { id: 2, name: "Rosca Direta", muscle_group: "Bíceps", modality: "musculação",
+        video_url: null, video_status: "missing" },
+      { id: 3, name: "Tríceps Testa", muscle_group: "Tríceps", modality: "musculação",
+        video_url: null, video_status: "missing" },
+    ],
+    techniques: [
+      { id: 1, name: "Drop-Set", kind: "estrutura", description: "Queda sem pausa.",
+        params: {}, video_url: null },
+      { id: 2, name: "Tensão Progressiva", kind: "execucao", description: "Escada de pico.",
+        params: { recordType: "ladder", ladderStepSec: 1 }, video_url: null },
+      { id: 3, name: "Cluster", kind: "estrutura", description: "Blocos curtos.",
+        params: { blockReps: 3, blockRestSec: 10 }, video_url: null },
+      { id: 4, name: "Contração de Pico", kind: "execucao", description: "Segura 3s.",
+        params: { holdSec: 3 }, video_url: null },
+      { id: 5, name: "No-Stop", kind: "estrutura", description: "Alterna os lados.",
+        params: {}, video_url: null },
+    ],
     exercise_aliases: [],
     executions: [], execution_days: [], execution_records: [], execution_own_items: [],
   };
@@ -181,7 +216,7 @@ test("treino: execução, registro com drop, semana seguinte e offline", async (
   await expect(page.locator(".set-block").nth(0).getByLabel(/Técnica nesta série/)).toHaveCount(0);
   await expect(page.locator(".set-block").nth(1).getByLabel("Técnica nesta série: Drop-Set")).toBeVisible();
   await expect(page.getByRole("dialog").getByText(/⚠️ Drop-Set/)).toBeVisible();
-  await expect(page.getByLabel("Comentário")).toHaveCount(0);
+  await expect(page.getByRole("dialog").getByLabel("Comentário", { exact: true })).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Vídeo do exercício" })).toHaveCount(0);
   await expect(page.getByRole("button", { name: /Mostrar tudo/i })).toHaveCount(0);
   await expect(page.getByRole("button", { name: "+ Outro lado" })).toHaveCount(0);
@@ -192,6 +227,12 @@ test("treino: execução, registro com drop, semana seguinte e offline", async (
   await page.getByRole("dialog").getByRole("button", { name: "Descrição da técnica Drop-Set" }).click();
   await expect(page.getByRole("dialog").getByText("Queda sem pausa.")).toBeVisible();
   await expect(page.getByRole("button", { name: "+ Aquecimento" })).toHaveCount(0);
+  // Cronômetro sem botão do exercício/tempo proposto: só 30/60/90 e
+  // o campo livre, parte de baixo centralizada.
+  await expect(page.locator(".timer").getByRole("button", { name: /Supino Reto:/ })).toHaveCount(0);
+  await expect(page.locator(".timer").getByRole("button", { name: "30s", exact: true })).toBeVisible();
+  await expect(page.locator(".timer").getByRole("button", { name: "90s", exact: true })).toBeVisible();
+  await expect(page.locator(".timer").getByRole("button", { name: "120s", exact: true })).toHaveCount(0);
   await expect(page.getByText(/Técnicas feitas/)).toHaveCount(0);
   // Descanso desligado na configuração: divisor entre as séries é só
   // a linha, sem texto e sem "descanso sugerido".
@@ -218,6 +259,14 @@ test("treino: execução, registro com drop, semana seguinte e offline", async (
   await page.getByRole("button", { name: "Salvar Supino Reto" }).click();
   await page.getByRole("button", { name: "Concluir registro" }).click();
   await expect(page.getByText(/1\/1 exercícios/)).toBeVisible();
+  // Todos os exercícios feitos: o dia conclui sozinho, sem encerrar
+  // na mão, e continua na tela (extra só reabrindo o dia).
+  await expect(page.getByText(/dia concluído automaticamente/)).toBeVisible();
+  await expect(page.getByText(/Planejado para .* · concluído/)).toBeVisible();
+  // Comentário do dia sempre visível no fim da tela do treino.
+  await page.getByLabel("Comentário do dia").fill("Treino forte hoje");
+  await page.getByRole("button", { name: "Salvar comentário do dia" }).click();
+  await expect(page.getByText("Comentário do dia salvo.")).toBeVisible();
   await expect(page.getByText(/volume 1\.800 kg|volume 1800 kg/)).toBeVisible();
 
   // Cronômetro preso na base da viewport, sem conteúdo vazando por baixo.
@@ -275,10 +324,8 @@ test("treino: execução, registro com drop, semana seguinte e offline", async (
   expect(durations[3]).toBeGreaterThan(0.6); // longo
   await page.getByRole("button", { name: "Parar" }).click();
 
-  // Fechar o dia libera a semana 2.
-  await page.getByRole("button", { name: "Ações do dia" }).click();
-  await page.getByRole("menuitem", { name: "Encerrar concluído" }).click();
-  await page.getByRole("button", { name: "Encerrar concluído" }).click();
+  // Dia já concluído sozinho liberou a semana 2; comentário gravado.
+  expect(tables.execution_days.some((d) => d.comment === "Treino forte hoje")).toBe(true);
   // Semana 1 concluída na grade (✓) e clique na 2 abre a semana.
   await expect(page.getByRole("button", { name: "Semana 1, concluída" })).toHaveText("1✓");
   await page.getByRole("button", { name: "Semana 2, atual" }).click();
@@ -290,31 +337,27 @@ test("treino: execução, registro com drop, semana seguinte e offline", async (
   await expect(page.getByRole("dialog", { name: /Registrar Supino Reto/ })).toBeVisible();
   await page.getByLabel("Repetições da série 1").fill("9");
   await page.getByLabel("Carga da série 1").fill("85");
-  await page.getByRole("button", { name: "Salvar Supino Reto" }).click();
+  // Fechar com registro sem salvar pergunta se quer salvar.
+  await page.getByRole("button", { name: "Fechar", exact: true }).click();
+  await expect(page.getByRole("alertdialog", { name: "Salvar alterações?" })).toBeVisible();
+  await page.getByRole("button", { name: "Salvar e fechar" }).click();
+  // Salvo em andamento: não concluiu, exercício continua atual e as
+  // linhas em branco voltam ao reabrir.
+  await expect(page.getByText(/em andamento/)).toBeVisible();
+  await expect(page.getByText(/0\/1 exercícios/)).toBeVisible();
+  await page.locator(".exercise-card").click();
+  await expect(page.getByLabel("Repetições da série 1")).toHaveValue("9");
+  await expect(page.getByLabel("Repetições da série 2")).toHaveValue("");
+  await expect(page.getByLabel("Repetições da queda 1 da série 2")).toBeVisible();
   await page.getByRole("button", { name: "Concluir registro" }).click();
   await expect(page.getByText(/aguardando sincronização/)).toBeVisible();
   await context.setOffline(false);
   await expect(page.getByText(/aguardando sincronização/)).toBeHidden({ timeout: 15_000 });
   expect(tables.execution_records.length).toBe(2);
 
-  // Recarregar com execução ativa abre direto no Treino do dia,
-  // sem passar pelas Planilhas nem pelo menu.
+  // Semana 2 também concluiu sozinha: planilha inteira concluída.
+  await expect(page.getByText(/Dia e planilha concluídos/)).toBeVisible();
   await page.reload();
-  await expect(page.getByRole("heading", { name: "Treino" })).toBeVisible();
-  await expect(page.getByText(/Execução ativa/)).toBeVisible();
-
-  // Iniciar outra planilha com execução ativa: modal avisa que precisa
-  // pausar a atual primeiro; cancelar não pausa nada.
-  await page.getByRole("button", { name: "Ações da execução" }).click();
-  await page.getByRole("menuitem", { name: "Iniciar outra planilha" }).click();
-  await expect(page.getByRole("dialog", { name: /Pausar a planilha atual/ })).toBeVisible();
-  await expect(page.getByText(/Só é possível iniciar outra planilha pausando a atual/)).toBeVisible();
-  await page.getByRole("button", { name: "Cancelar" }).click();
-  await expect(page.getByText(/Execução ativa/)).toBeVisible();
-  // Confirmando, pausa a atual e abre a escolha da outra.
-  await page.getByRole("button", { name: "Ações da execução" }).click();
-  await page.getByRole("menuitem", { name: "Iniciar outra planilha" }).click();
-  await page.getByRole("button", { name: "Pausar atual e escolher outra" }).click();
   await expect(page.getByRole("heading", { name: "Começar um treino" })).toBeVisible();
   await expect(page.getByText("Outra Planilha")).toBeVisible();
   // Inicia a outra: comentário e série extra ligados NA PLANILHA
@@ -323,9 +366,9 @@ test("treino: execução, registro com drop, semana seguinte e offline", async (
   await otherCard.getByRole("button", { name: "Iniciar", exact: true }).click();
   await page.getByRole("button", { name: "Iniciar execução" }).click();
   await expect(page.getByRole("heading", { name: "Outra Planilha" })).toBeVisible();
-  await page.locator(".exercise-card").click();
+  await page.locator(".exercise-card").first().click();
   await expect(page.getByRole("dialog", { name: /Registrar Supino Reto/ })).toBeVisible();
-  await expect(page.getByLabel("Comentário")).toBeVisible();
+  await expect(page.getByRole("dialog").getByLabel("Comentário", { exact: true })).toBeVisible();
   await expect(page.getByRole("button", { name: "+ Extra" })).toBeVisible();
   // Com "adicionar queda" ligado no exercício, o botão aparece e a
   // queda prescrita continua lá.
@@ -375,4 +418,55 @@ test("treino: execução, registro com drop, semana seguinte e offline", async (
   expect(saved.sets.map((x) => x.kind)).toEqual(
     ["normal", "other_side", "normal", "other_side"]);
   expect(saved.sets.map((x) => x.reps)).toEqual([10, 10, 9, 8]);
+  // Copiar série anterior alinhado à esquerda com o campo de reps.
+  const copyBox = await page.getByRole("button", { name: "Copiar série anterior" }).boundingBox();
+  const repsBox = await page.getByLabel("Repetições da série 2").boundingBox();
+  expect(Math.abs(copyBox!.x - repsBox!.x)).toBeLessThanOrEqual(2);
+  await page.getByRole("button", { name: "Fechar", exact: true }).click();
+
+  // Escada da Tensão Progressiva: degraus prescritos montados, marca
+  // até onde foi, parcial do próximo e total calculado; + Degrau
+  // passa do prescrito.
+  await page.locator(".exercise-card", { hasText: "Rosca Direta" }).click();
+  await expect(page.getByRole("dialog", { name: /Registrar Rosca Direta/ })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Degrau 4 da série 1" })).toBeVisible();
+  await page.getByRole("button", { name: "Degrau 3 da série 1" }).click();
+  await page.getByLabel("Reps parciais do próximo degrau da série 1").fill("2");
+  await expect(page.getByText(/Escada até o degrau 3 de 4 prescritos · parcial 2 · total 8 reps/)).toBeVisible();
+  await page.getByLabel("Carga da série 1").fill("20");
+  await page.getByRole("button", { name: "Salvar Rosca Direta" }).click();
+  const ladderSaved = tables.execution_records[tables.execution_records.length - 1] as {
+    status: string; sets: { reps: number; ladder?: { step: number; partial: number } }[];
+  };
+  expect(ladderSaved.sets[0].reps).toBe(8);
+  expect(ladderSaved.sets[0].ladder).toEqual({ step: 3, partial: 2 });
+  await page.getByRole("button", { name: "Fechar", exact: true }).click();
+
+  // Cluster: digita o total e a leitura de blocos sai sozinha.
+  await page.locator(".exercise-card", { hasText: "Supino Cluster" }).click();
+  await page.getByLabel("Repetições da série 1").fill("16");
+  await expect(page.getByText(/16 reps = 5 blocos de 3 \+ 1 onde quebrou/)).toBeVisible();
+  await expect(page.getByText(/descanso de 10s entre blocos/)).toBeVisible();
+  await page.getByRole("button", { name: "Fechar", exact: true }).click();
+  await page.getByRole("button", { name: "Fechar sem salvar" }).click();
+
+  // Contração de Pico + No-Stop: outro lado aparece sempre, mesmo
+  // sem ser exercício unilateral e sem ligar na configuração.
+  await page.locator(".exercise-card", { hasText: "Tríceps Testa" }).click();
+  await expect(page.getByLabel("Repetições da outro lado da série 1")).toBeVisible();
+  await expect(page.getByLabel("Repetições da outro lado da série 2")).toBeVisible();
+  await page.getByRole("button", { name: "Fechar", exact: true }).click();
+
+  // Iniciar outra planilha com execução ativa: modal avisa que precisa
+  // pausar a atual primeiro; cancelar não pausa nada.
+  await page.getByRole("button", { name: "Ações da execução" }).click();
+  await page.getByRole("menuitem", { name: "Iniciar outra planilha" }).click();
+  await expect(page.getByRole("dialog", { name: /Pausar a planilha atual/ })).toBeVisible();
+  await expect(page.getByText(/Só é possível iniciar outra planilha pausando a atual/)).toBeVisible();
+  await page.getByRole("button", { name: "Cancelar" }).click();
+  await expect(page.getByText(/Execução ativa/)).toBeVisible();
+  // Recarregar com execução ativa abre direto no Treino do dia.
+  await page.reload();
+  await expect(page.getByRole("heading", { name: "Treino", exact: true })).toBeVisible();
+  await expect(page.getByText(/Execução ativa/)).toBeVisible();
 });

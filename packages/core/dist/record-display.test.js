@@ -38,6 +38,18 @@ describe("padrão derivado da técnica", () => {
         expect(defaultRecordDisplay([], "Elevação Frontal Alternada").otherSide).toBe(true);
         expect(defaultRecordDisplay([], "Supino Reto").otherSide).toBe(false);
     });
+    it("No-Stop libera o outro lado, mesmo combinada e sem nome unilateral", () => {
+        expect(defaultRecordDisplay([tech("No-Stop", "execucao")], "Rosca Direta").otherSide)
+            .toBe(true);
+        expect(defaultRecordDisplay([tech("Drop-Set", "estrutura", { drops: 1, pauseSec: 0 }), tech("no stop", "execucao")], "Rosca Direta").otherSide).toBe(true);
+        expect(defaultRecordDisplay([tech("Contração de Pico", "execucao")], "Rosca Direta").otherSide)
+            .toBe(false);
+        // Derivado da técnica: salvar sem mexer não gera desvio no exercício.
+        const techniques = [tech("No-Stop", "execucao")];
+        const config = resolveRecordDisplay(techniques, null, null, "Rosca Direta");
+        expect(config.otherSide).toBe(true);
+        expect(exerciseRecordDisplayOverrides(config, techniques, "Rosca Direta")).toEqual({});
+    });
 });
 describe("níveis da configuração", () => {
     it("campos de planilha e de exercício não se misturam nem repetem", () => {

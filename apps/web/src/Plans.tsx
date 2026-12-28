@@ -32,6 +32,12 @@ interface Technique { id: number; name: string; kind: string; params: Record<str
 
 const DAY_KEYS = ["dom", "seg", "ter", "qua", "qui", "sex", "sab"];
 
+// Nome da técnica sem acento/caixa, para decidir quais parâmetros a
+// prescrição mostra (quedas/pausa, blocos do cluster, escada).
+const normalizeTechniqueName = (name: string): string =>
+  name.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").trim();
+const DROP_TECHNIQUES = new Set(["drop-set", "rest-pause", "rest-pause 10s", "1 rest"]);
+
 async function fetchAll<T>(table: string): Promise<T[]> {
   const rows: T[] = [];
   for (let from = 0; ; from += 1000) {
@@ -548,6 +554,10 @@ export default function Plans() {
                           {t.scope === "set" && t.setIndex ? ` ${t.setIndex}` : ""}
                           {typeof t.params.drops === "number" ? ` · ${t.params.drops} queda(s)` : ""}
                           {typeof t.params.pauseSec === "number" ? ` · pausa ${t.params.pauseSec}s` : ""}
+                          {typeof t.params.blockReps === "number" ? ` · blocos de ${t.params.blockReps} reps` : ""}
+                          {typeof t.params.blockRestSec === "number" ? ` · descanso de ${t.params.blockRestSec}s entre blocos` : ""}
+                          {typeof t.params.ladderSteps === "number" ? ` · ${t.params.ladderSteps} degrau(s) prescritos` : ""}
+                          {typeof t.params.ladderStepSec === "number" ? ` · escada de ${t.params.ladderStepSec}s por degrau` : ""}
                         </p>
                       ))}
                       {item.note && <p className="hint">{item.note}</p>}
@@ -684,8 +694,7 @@ function ItemEditor({ item, exerciseName, techniques, current, onSave }: {
     setSelected(selected.map((s) => (s.techniqueId === id ? { ...s, ...patch } : s)));
 
   const visibleTechniques = techniques.filter((t) =>
-    t.name.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "")
-      .includes(techQuery.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "")));
+    normalizeTechniqueName(t.name).includes(normalizeTechniqueName(techQuery)));
 
   return (
     <div className="form editor">
@@ -709,7 +718,16 @@ function ItemEditor({ item, exerciseName, techniques, current, onSave }: {
                 onClick={() => toggle(t)}>{t.name}</button>
             ))}
           </div>
-          {selected.map((sel) => (
+          {selected.map((sel) => {
+            const normalized = normalizeTechniqueName(sel.name);
+            const paramField = (
+              label: string, key: string, ariaLabel: string, min: number, placeholder?: string,
+            ) => (
+              <label>{label}<input type="number" min={min} aria-label={ariaLabel} placeholder={placeholder}
+                value={typeof sel.params[key] === "number" ? (sel.params[key] as number) : ""}
+                onChange={(e) => patchTech(sel.techniqueId, { params: { ...sel.params, [key]: num(e.target.value) } })} /></label>
+            );
+            return (
             <div key={sel.techniqueId} className="row wrap">
               <span>⚠️ {sel.name}</span>
               <select value={sel.scope} aria-label={`Escopo de ${sel.name}`}
@@ -722,14 +740,21 @@ function ItemEditor({ item, exerciseName, techniques, current, onSave }: {
                 <input type="number" min={1} placeholder="série nº" aria-label="Número da série"
                   value={sel.setIndex ?? ""} onChange={(e) => patchTech(sel.techniqueId, { setIndex: num(e.target.value) })} />
               )}
-              <label>quedas<input type="number" min={0} aria-label={`Quedas de ${sel.name}`}
-                value={typeof sel.params.drops === "number" ? sel.params.drops : ""}
-                onChange={(e) => patchTech(sel.techniqueId, { params: { ...sel.params, drops: num(e.target.value) } })} /></label>
-              <label>pausa (s)<input type="number" min={0} aria-label={`Pausa de ${sel.name}`}
-                value={typeof sel.params.pauseSec === "number" ? sel.params.pauseSec : ""}
-                onChange={(e) => patchTech(sel.techniqueId, { params: { ...sel.params, pauseSec: num(e.target.value) } })} /></label>
+              {DROP_TECHNIQUES.has(normalized) && (<>
+                {paramField("quedas", "drops", `Quedas de ${sel.name}`, 0)}
+                {paramField("pausa (s)", "pauseSec", `Pausa de ${sel.name}`, 0)}
+              </>)}
+              {normalized === "cluster" && (<>
+                {paramField("reps por bloco", "blockReps", `Reps por bloco de ${sel.name}`, 1)}
+                {paramField("descanso entre blocos (s)", "blockRestSec", `Descanso entre blocos de ${sel.name}`, 0)}
+              </>)}
+              {normalized === "tensao progressiva" && (<>
+                {paramField("degraus prescritos (opcional)", "ladderSteps", `Degraus prescritos de ${sel.name}`, 1, "vazio = NO REPS")}
+                {paramField("segundos por degrau", "ladderStepSec", `Segundos por degrau de ${sel.name}`, 0)}
+              </>)}
             </div>
-          ))}
+            );
+          })}
           <p className="hint">Até 3 técnicas, só 1 estrutural.</p>
         </div>
       </Collapsible>

@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
 import {
   groupSize, planWarnings, prescriptionLabel, renumberWeeks, restLabel,
-  techniqueAppliesToSet, techniqueParamDefaults, withTechniqueParamDefaults,
+  techniqueAppliesToSet, techniqueParamDefaults, techniqueRecordFields,
+  withTechniqueParamDefaults,
   validateGroup, validatePrescription, validateTechniques,
   type PrescribedTechnique,
 } from "./plans.js";
@@ -113,5 +114,136 @@ describe("padrão de parâmetros da técnica", () => {
     const t = { name: "Contração de Pico", params: { holdSec: 3 } };
     expect(techniqueParamDefaults(t.name)).toBeNull();
     expect(withTechniqueParamDefaults(t)).toBe(t);
+  });
+});
+
+describe("padrão de Cluster e Tensão Progressiva", () => {
+  it("Cluster nasce com blocos de 3 e 10s entre blocos", () => {
+    expect(techniqueParamDefaults("Cluster")).toEqual({ blockReps: 3, blockRestSec: 10 });
+    expect(withTechniqueParamDefaults({ name: "Cluster", params: {} }).params)
+      .toEqual({ blockReps: 3, blockRestSec: 10 });
+  });
+  it("Tensão Progressiva nasce com 1s por degrau, sem degrau prescrito", () => {
+    expect(techniqueParamDefaults("Tensão Progressiva")).toEqual({ ladderStepSec: 1 });
+    expect(techniqueParamDefaults("tensao progressiva")).toEqual({ ladderStepSec: 1 });
+    expect(withTechniqueParamDefaults({ name: "Tensão Progressiva", params: {} }).params)
+      .toEqual({ ladderStepSec: 1 });
+  });
+  it("completa só o que falta, sem sobrescrever o ajustado", () => {
+    expect(withTechniqueParamDefaults({ name: "Cluster", params: { blockReps: 5 } }).params)
+      .toEqual({ blockReps: 5, blockRestSec: 10 });
+    expect(withTechniqueParamDefaults(
+      { name: "Cluster", params: { blockReps: 0, blockRestSec: 0 } }).params)
+      .toEqual({ blockReps: 0, blockRestSec: 0 });
+    expect(withTechniqueParamDefaults(
+      { name: "Cluster", params: { blockReps: null, blockRestSec: "10" } }).params)
+      .toEqual({ blockReps: 3, blockRestSec: 10 });
+    expect(withTechniqueParamDefaults(
+      { name: "Tensão Progressiva", params: { ladderSteps: 6 } }).params)
+      .toEqual({ ladderSteps: 6, ladderStepSec: 1 });
+    expect(withTechniqueParamDefaults(
+      { name: "Tensão Progressiva", params: { ladderStepSec: 2 } }).params)
+      .toEqual({ ladderStepSec: 2 });
+  });
+});
+
+describe("campos do registro por técnica combinada", () => {
+  let nextId = 100;
+  const named = (
+    name: string, params: Record<string, unknown> = {},
+    scope: PrescribedTechnique["scope"] = "exercise", setIndex: number | null = null,
+  ): PrescribedTechnique => ({
+    techniqueId: nextId++, name, kind: "estrutura", scope, setIndex, params,
+  });
+
+  it("sem técnica, nenhum campo próprio", () => {
+    expect(techniqueRecordFields([])).toEqual(
+      { drops: null, otherSide: false, ladder: null, cluster: null });
+    expect(techniqueRecordFields([named("Contração de Pico", { holdSec: 3 })])).toEqual(
+      { drops: null, otherSide: false, ladder: null, cluster: null });
+  });
+
+  it("quedas vêm da técnica com drops nos parâmetros, com escopo dela", () => {
+    const fields = techniqueRecordFields([
+      named("Drop-Set", { drops: 2, pauseSec: 0 }, "last_set"),
+    ]);
+    expect(fields.drops).toEqual(
+      { count: 2, pauseSec: 0, scope: "last_set", setIndex: null });
+    expect(fields.otherSide).toBe(false);
+    expect(fields.ladder).toBeNull();
+    expect(fields.cluster).toBeNull();
+  });
+
+  it("combinada não perde campo: No-Stop dá outro lado e Rest-Pause, as quedas", () => {
+    const fields = techniqueRecordFields([
+      named("No-Stop"),
+      named("Rest-Pause", { drops: 2, pauseSec: 15 }, "set", 2),
+    ]);
+    expect(fields.otherSide).toBe(true);
+    expect(fields.drops).toEqual(
+      { count: 2, pauseSec: 15, scope: "set", setIndex: 2 });
+  });
+
+  it("params vazio completa o padrão da técnica de quedas", () => {
+    expect(techniqueRecordFields([named("Drop-Set")]).drops).toEqual(
+      { count: 1, pauseSec: 0, scope: "exercise", setIndex: null });
+    expect(techniqueRecordFields([named("1 Rest", { drops: 3 })]).drops).toEqual(
+      { count: 3, pauseSec: 15, scope: "exercise", setIndex: null });
+    // Técnica qualquer com drops nos parâmetros também abre quedas.
+    expect(techniqueRecordFields([named("Outra", { drops: 2 })]).drops).toEqual(
+      { count: 2, pauseSec: 0, scope: "exercise", setIndex: null });
+  });
+
+  it("drops zerado ou inválido não abre quedas", () => {
+    expect(techniqueRecordFields([named("Drop-Set", { drops: 0, pauseSec: 0 })]).drops)
+      .toBeNull();
+    expect(techniqueRecordFields([named("Outra", { drops: "2" })]).drops).toBeNull();
+  });
+
+  it("No-Stop reconhece variações de nome", () => {
+    expect(techniqueRecordFields([named("No-Stop")]).otherSide).toBe(true);
+    expect(techniqueRecordFields([named("no stop")]).otherSide).toBe(true);
+    expect(techniqueRecordFields([named("NoStop")]).otherSide).toBe(true);
+    expect(techniqueRecordFields([named("No-Stopper")]).otherSide).toBe(false);
+  });
+
+  it("Tensão Progressiva abre a escada com degrau prescrito e s/degrau", () => {
+    expect(techniqueRecordFields([
+      named("Tensão Progressiva", { ladderSteps: 6, ladderStepSec: 2 }),
+    ]).ladder).toEqual({ prescribedStep: 6, stepSec: 2 });
+    // Sem prescrição: escada livre (0) e 1s por degrau.
+    expect(techniqueRecordFields([named("Tensão Progressiva")]).ladder)
+      .toEqual({ prescribedStep: 0, stepSec: 1 });
+    expect(techniqueRecordFields([
+      named("tensao progressiva", { ladderSteps: "6", ladderStepSec: null }),
+    ]).ladder).toEqual({ prescribedStep: 0, stepSec: 1 });
+  });
+
+  it("Cluster abre blocos com padrão 3 reps e 10s, com escopo dele", () => {
+    expect(techniqueRecordFields([
+      named("Cluster", { blockReps: 4, blockRestSec: 20 }, "set", 3),
+    ]).cluster).toEqual(
+      { blockReps: 4, blockRestSec: 20, scope: "set", setIndex: 3 });
+    expect(techniqueRecordFields([named("Cluster")]).cluster).toEqual(
+      { blockReps: 3, blockRestSec: 10, scope: "exercise", setIndex: null });
+    expect(techniqueRecordFields([
+      named("Cluster", { blockReps: null, blockRestSec: "10" }),
+    ]).cluster).toEqual(
+      { blockReps: 3, blockRestSec: 10, scope: "exercise", setIndex: null });
+  });
+
+  it("todas combinadas: cada campo vem da sua técnica", () => {
+    const fields = techniqueRecordFields([
+      named("No-Stop"),
+      named("Drop-Set", { drops: 1, pauseSec: 0 }, "last_set"),
+      named("Tensão Progressiva", { ladderSteps: 5 }),
+      named("Cluster", { blockReps: 3, blockRestSec: 10 }),
+    ]);
+    expect(fields).toEqual({
+      drops: { count: 1, pauseSec: 0, scope: "last_set", setIndex: null },
+      otherSide: true,
+      ladder: { prescribedStep: 5, stepSec: 1 },
+      cluster: { blockReps: 3, blockRestSec: 10, scope: "exercise", setIndex: null },
+    });
   });
 });

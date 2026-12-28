@@ -4,6 +4,8 @@
 export type ExecutionStatus = "active" | "paused" | "completed";
 export type DayStatus = "pending" | "completed" | "incomplete" | "skipped";
 export type SetKind = "normal" | "warmup" | "extra" | "other_side";
+/** Estado de um registro: feito, pulado ou ainda em andamento. */
+export type RecordStatus = "done" | "skipped" | "in_progress";
 
 export interface SetDrop {
   reps: number | null;
@@ -11,11 +13,23 @@ export interface SetDrop {
   pauseSec: number;
 }
 
+/**
+ * Escada da Tensão Progressiva: `step` é o último degrau fechado
+ * (1 rep, depois 2, depois 3…) e `partial` são as reps feitas no
+ * degrau seguinte sem fechá-lo (onde quebrou).
+ */
+export interface LadderState {
+  step: number;
+  partial: number;
+}
+
 export interface RecordedSet {
   kind: SetKind;
   reps: number | null;
   loadKg: number | null;
   drops: SetDrop[];
+  /** Só em série de Tensão Progressiva; reps guarda o total da escada. */
+  ladder?: LadderState;
 }
 
 export interface ExecutionDayLike {
@@ -360,6 +374,7 @@ export function copyPreviousSeries(sets: RecordedSet[], targetIndex: number): Re
     out[index] = {
       ...set, reps: source.reps, loadKg: source.loadKg,
       drops: source.drops.map((d) => ({ ...d })),
+      ladder: source.ladder ? { ...source.ladder } : undefined,
     };
   }
   return out;
@@ -391,6 +406,125 @@ export function cleanSets(sets: RecordedSet[]): RecordedSet[] {
       drops: set.drops.filter((d) => d.reps !== null || d.loadKg !== null),
     }))
     .filter((set) => set.reps !== null || set.loadKg !== null || set.drops.length > 0);
+}
+
+// --- Estado do registro e conclusão do dia ---
+
+/** Registro encerrado: feito ou pulado. Em andamento não encerra. */
+export function isRecordConcluded(status: RecordStatus): boolean {
+  return status === "done" || status === "skipped";
+}
+
+/**
+ * Registro completo: toda série normal e todo outro lado têm reps (e
+ * carga, salvo peso corporal), e as quedas idem. Aquecimento e série
+ * extra em branco não bloqueiam — mas parcialmente preenchidos (só
+ * reps, só carga, queda pela metade) bloqueiam: ou a linha está
+ * inteira em branco, ou está inteira preenchida. Sem série normal,
+ * incompleto.
+ */
+export function isRecordComplete(sets: RecordedSet[], bodyweight: boolean): boolean {
+  const unitComplete = (reps: number | null, loadKg: number | null): boolean =>
+    reps !== null && (bodyweight || loadKg !== null);
+  const unitBlank = (reps: number | null, loadKg: number | null): boolean =>
+    reps === null && loadKg === null;
+  const setComplete = (set: RecordedSet): boolean =>
+    unitComplete(set.reps, set.loadKg) &&
+    set.drops.every((d) => unitComplete(d.reps, d.loadKg));
+  if (!sets.some((s) => s.kind === "normal")) return false;
+  return sets.every((set) => {
+    if (set.kind === "warmup" || set.kind === "extra") {
+      const blank = unitBlank(set.reps, set.loadKg) &&
+        set.drops.every((d) => unitBlank(d.reps, d.loadKg));
+      return blank || setComplete(set);
+    }
+    return setComplete(set);
+  });
+}
+
+/**
+ * Estado ao salvar: "done" se a pessoa concluiu na mão ou se o
+ * registro já está completo; senão continua em andamento.
+ */
+export function recordSaveStatus(
+  sets: RecordedSet[], bodyweight: boolean, conclude: boolean,
+): "done" | "in_progress" {
+  return conclude || isRecordComplete(sets, bodyweight) ? "done" : "in_progress";
+}
+
+/**
+ * O dia fecha sozinho quando está pendente, tem itens e todos eles
+ * têm registro encerrado (feito ou pulado). Dia já encerrado, dia sem
+ * itens ou item sem registro (ou em andamento) não fecha.
+ */
+export function dayAutoCompletes(
+  dayStatus: DayStatus,
+  itemIds: string[],
+  records: { planItemId: string; status: RecordStatus }[],
+): boolean {
+  if (dayStatus !== "pending" || itemIds.length === 0) return false;
+  return itemIds.every((itemId) =>
+    records.some((r) => r.planItemId === itemId && isRecordConcluded(r.status)));
+}
+
+// --- Escada (Tensão Progressiva) ---
+
+/**
+ * Total de reps da escada: soma dos degraus fechados (1+2+…+step)
+ * mais o parcial onde quebrou. Sem degrau fechado, só o parcial.
+ */
+export function ladderTotal(step: number, partial: number): number {
+  return step <= 0 ? partial : (step * (step + 1)) / 2 + partial;
+}
+
+/**
+ * Métrica da escada pelo degrau alcançado: degrau fechado mais a
+ * fração do parcial dentro do próximo degrau (degrau 3 com parcial 2
+ * de 4 = 3.5). Comparável entre registros mesmo com totais próximos.
+ */
+export function ladderMetric(step: number, partial: number): number {
+  const reached = Math.max(step, 0);
+  return reached + partial / (reached + 1);
+}
+
+/**
+ * Quantos degraus a tela mostra: o prescrito ou o já feito, o que for
+ * maior, e pelo menos 1 — sem prescrição, a escada nasce com 1 degrau
+ * e cresce conforme a pessoa avança.
+ */
+export function ladderShownSteps(
+  prescribedStep: number | null | undefined, doneStep: number,
+): number {
+  return Math.max(prescribedStep || 0, doneStep, 1);
+}
+
+// --- Cluster ---
+
+export interface ClusterReading {
+  /** Blocos inteiros fechados. */
+  blocks: number;
+  /** Reps no bloco em que quebrou (0 = fechou exato). */
+  remainder: number;
+  label: string;
+}
+
+/**
+ * Leitura do total de reps em blocos de Cluster: 16 reps em blocos de
+ * 3 = "5 blocos de 3 + 1 onde quebrou"; fechando exato, sem o resto.
+ * Total ausente/não positivo ou bloco menor que 1 não tem leitura.
+ */
+export function clusterReading(
+  totalReps: number | null, blockReps: number,
+): ClusterReading | null {
+  if (totalReps === null || !Number.isFinite(totalReps) || totalReps <= 0) return null;
+  if (!Number.isFinite(blockReps) || blockReps < 1) return null;
+  const blocks = Math.floor(totalReps / blockReps);
+  const remainder = totalReps % blockReps;
+  const base = `${blocks} ${blocks === 1 ? "bloco" : "blocos"} de ${blockReps}`;
+  return {
+    blocks, remainder,
+    label: remainder > 0 ? `${base} + ${remainder} onde quebrou` : base,
+  };
 }
 
 // --- Fila de sincronização offline ---

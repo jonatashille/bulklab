@@ -36,13 +36,30 @@ test("catálogo busca, filtra e abre detalhe com vídeo", async ({ page }) => {
       params: { drops: 1, pauseSec: 0 }, video_url: null, video_status: "review",
       video_note: "conferir execução", archived: false,
     },
+    {
+      id: 2, name: "Cluster", kind: "estrutura", description: "Blocos curtos com pausas breves.",
+      params: { blockReps: 3, blockRestSec: 10 }, video_url: null, video_status: "ok",
+      video_note: null, archived: false,
+    },
+    {
+      id: 3, name: "Tensão Progressiva", kind: "execucao", description: null,
+      params: { recordType: "ladder", ladderStepSec: 1 }, video_url: null,
+      video_status: "missing", video_note: null, archived: false,
+    },
   ];
+  let savedDescription: Record<string, unknown> | null = null;
 
   await page.route("**/rest/v1/invites*", (route) =>
     route.fulfill({ json: { email, status: "approved" } }),
   );
   await page.route("**/rest/v1/exercises*", (route) => route.fulfill({ json: exercises }));
-  await page.route("**/rest/v1/techniques*", (route) => route.fulfill({ json: techniques }));
+  await page.route("**/rest/v1/techniques*", (route) => {
+    if (route.request().method() === "PATCH") {
+      savedDescription = route.request().postDataJSON() as Record<string, unknown>;
+      return route.fulfill({ json: [] });
+    }
+    return route.fulfill({ json: techniques });
+  });
   await page.route("**/rest/v1/exercise_aliases*", (route) =>
     route.fulfill({ json: [{ exercise_id: 1, alias: "Testa com Barra W" }] }),
   );
@@ -79,4 +96,36 @@ test("catálogo busca, filtra e abre detalhe com vídeo", async ({ page }) => {
   await page.getByRole("tab", { name: /Técnicas/ }).click();
   await expect(page.getByText("Drop-Set")).toBeVisible();
   await expect(page.getByText("revisar vídeo")).toBeVisible();
+
+  // Editar a descrição de uma técnica que já tem descrição.
+  await page.getByText("Drop-Set").click();
+  await expect(page.getByText("Reduza a carga e continue.")).toBeVisible();
+  await page.getByRole("button", { name: "Editar descrição" }).click();
+  await expect(page.getByLabel("Descrição da técnica")).toHaveValue("Reduza a carga e continue.");
+  await page.getByLabel("Descrição da técnica").fill("Reduza a carga e continue até falhar de novo.");
+  await page.getByRole("button", { name: "Salvar descrição" }).click();
+  await expect(page.getByText("Descrição salva.")).toBeVisible();
+  await expect(page.locator("p", { hasText: "Reduza a carga e continue até falhar de novo." })).toBeVisible();
+  expect(savedDescription?.description).toBe("Reduza a carga e continue até falhar de novo.");
+  expect(savedDescription?.updated_at).toBeTruthy();
+  await page.getByRole("button", { name: "← Voltar ao catálogo" }).click();
+
+  // Parâmetros do cluster aparecem no detalhe.
+  await page.getByText("Cluster").click();
+  await expect(page.getByText(/blocos de 3 reps · descanso de 10s entre blocos/)).toBeVisible();
+  await page.getByRole("button", { name: "← Voltar ao catálogo" }).click();
+
+  // Técnica sem descrição: aviso, registro em escada e adicionar descrição.
+  await page.getByText("Tensão Progressiva").click();
+  await expect(page.getByText(/ainda não tem descrição/)).toBeVisible();
+  await expect(page.getByText(/registro em escada \(1s por degrau\)/)).toBeVisible();
+  await page.getByRole("button", { name: "Adicionar descrição" }).click();
+  await expect(page.getByLabel("Descrição da técnica")).toHaveValue("");
+  await page.getByLabel("Descrição da técnica")
+    .fill("Escada: 1 rep com 1s de pico, 2 reps com 2s, 3 com 3s…");
+  await page.getByRole("button", { name: "Salvar descrição" }).click();
+  await expect(page.getByText("Descrição salva.")).toBeVisible();
+  await expect(page.locator("p", { hasText: "Escada: 1 rep com 1s de pico, 2 reps com 2s, 3 com 3s…" })).toBeVisible();
+  await expect(page.getByText(/ainda não tem descrição/)).toHaveCount(0);
+  expect(savedDescription?.description).toBe("Escada: 1 rep com 1s de pico, 2 reps com 2s, 3 com 3s…");
 });

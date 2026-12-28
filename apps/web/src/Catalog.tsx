@@ -52,6 +52,12 @@ function paramsText(params: Record<string, unknown>): string | null {
   if (typeof params.drops === "number") parts.push(`${params.drops} queda(s)`);
   if (typeof params.pauseSec === "number") parts.push(`pausa de ${params.pauseSec}s`);
   if (typeof params.blockReps === "number") parts.push(`blocos de ${params.blockReps} reps`);
+  if (typeof params.blockRestSec === "number") parts.push(`descanso de ${params.blockRestSec}s entre blocos`);
+  if (params.recordType === "ladder" || typeof params.ladderStepSec === "number") {
+    parts.push(typeof params.ladderStepSec === "number"
+      ? `registro em escada (${params.ladderStepSec}s por degrau)`
+      : "registro em escada");
+  }
   if (typeof params.holdSec === "number") parts.push(`segurar ${params.holdSec}s`);
   return parts.length > 0 ? parts.join(" · ") : null;
 }
@@ -72,6 +78,9 @@ export default function Catalog({ embedded = false }: { embedded?: boolean }) {
   const [videoDraft, setVideoDraft] = useState("");
   const [videoMessage, setVideoMessage] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
+  const [descriptionDraft, setDescriptionDraft] = useState("");
+  const [descriptionMessage, setDescriptionMessage] = useState<string | null>(null);
+  const [savingDescription, setSavingDescription] = useState(false);
 
   useEffect(() => {
     const client = supabase;
@@ -146,6 +155,8 @@ export default function Catalog({ embedded = false }: { embedded?: boolean }) {
     setSelected(next);
     setVideoDraft(next.item.videoUrl ?? "");
     setVideoMessage(null);
+    setDescriptionDraft(next.type === "technique" ? next.item.description ?? "" : "");
+    setDescriptionMessage(null);
   };
 
   const saveVideo = async () => {
@@ -177,6 +188,25 @@ export default function Catalog({ embedded = false }: { embedded?: boolean }) {
     setVideoMessage("Vídeo salvo.");
   };
 
+  const saveDescription = async () => {
+    if (!selected || selected.type !== "technique" || !supabase) return;
+    const description = descriptionDraft.trim() || null;
+    setSavingDescription(true);
+    const { error: updateError } = await supabase
+      .from("techniques")
+      .update({ description, updated_at: new Date().toISOString() })
+      .eq("id", selected.item.id);
+    setSavingDescription(false);
+    if (updateError) {
+      setDescriptionMessage("Não consegui salvar a descrição. Tente de novo.");
+      return;
+    }
+    const updated = { ...selected.item, description };
+    setTechniques((list) => list.map((t) => (t.id === updated.id ? updated : t)));
+    setSelected({ type: "technique", item: updated });
+    setDescriptionMessage("Descrição salva.");
+  };
+
   const badge = (status: VideoStatus) =>
     VIDEO_BADGES[status] ? <span className={`badge badge-${status}`}>{VIDEO_BADGES[status]}</span> : null;
 
@@ -195,10 +225,29 @@ export default function Catalog({ embedded = false }: { embedded?: boolean }) {
       ) : (
         <>
           <p className="hint">{KIND_LABELS[selected.item.kind] ?? selected.item.kind}</p>
-          {selected.item.description && <p>{selected.item.description}</p>}
+          {selected.item.description?.trim() ? (
+            <p>{selected.item.description}</p>
+          ) : (
+            <p className="missing">⚠️ Esta técnica ainda não tem descrição.</p>
+          )}
           {paramsText(selected.item.params) && (
             <p className="hint">Parâmetros padrão: {paramsText(selected.item.params)}</p>
           )}
+          <Collapsible title={selected.item.description?.trim() ? "Editar descrição" : "Adicionar descrição"}>
+            <label className="video-form">
+              Descrição da técnica
+              <textarea
+                value={descriptionDraft}
+                onChange={(event) => setDescriptionDraft(event.target.value)}
+                placeholder="Como executar a técnica e como registrar…"
+                rows={5}
+              />
+            </label>
+            <button onClick={saveDescription} disabled={savingDescription}>
+              {savingDescription ? "Salvando…" : "Salvar descrição"}
+            </button>
+          </Collapsible>
+          {descriptionMessage && <p className="hint">{descriptionMessage}</p>}
         </>
       )}
       {selected.item.aliases.length > 0 && (

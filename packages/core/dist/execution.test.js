@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { addDays, cleanSets, copyPreviousSeries, countedSets, dequeueOp, enqueueOp, ensureOtherSidePerSet, initialSets, initialTrainingDay, isExecutionFinished, isWeekClosed, isWeekUnlocked, lastRecordFor, maxLoad, nextOp, openWeek, personalRecord, plannedDate, pushWeek, setDividerAfter, setsVolume, skipWeek, swapDays, techniqueComboKey, weekSummary, } from "./execution.js";
+import { addDays, cleanSets, clusterReading, copyPreviousSeries, countedSets, dayAutoCompletes, dequeueOp, enqueueOp, ensureOtherSidePerSet, initialSets, initialTrainingDay, isExecutionFinished, isRecordComplete, isRecordConcluded, isWeekClosed, isWeekUnlocked, ladderMetric, ladderShownSteps, ladderTotal, lastRecordFor, maxLoad, nextOp, openWeek, personalRecord, plannedDate, pushWeek, recordSaveStatus, setDividerAfter, setsVolume, skipWeek, swapDays, techniqueComboKey, weekSummary, } from "./execution.js";
 const day = (id, weekNumber, status, planned = "2026-12-28") => ({ id, weekNumber, dayKey: "seg", plannedDate: planned, status });
 const set = (partial) => ({ kind: "normal", reps: null, loadKg: null, drops: [], ...partial });
 describe("datas planejadas", () => {
@@ -294,5 +294,190 @@ describe("copiar série anterior inteira", () => {
             set({ kind: "extra", reps: 6, loadKg: 22 }), set({ reps: null, loadKg: null }),
         ], 1);
         expect(afterExtra[1]).toMatchObject({ reps: 6, loadKg: 22 });
+    });
+});
+describe("estado do registro", () => {
+    it("encerrado é feito ou pulado; em andamento não", () => {
+        expect(isRecordConcluded("done")).toBe(true);
+        expect(isRecordConcluded("skipped")).toBe(true);
+        expect(isRecordConcluded("in_progress")).toBe(false);
+    });
+    const drop = (reps, loadKg) => ({ reps, loadKg, pauseSec: 0 });
+    it("completo: normais, outro lado e quedas com reps e carga", () => {
+        expect(isRecordComplete([
+            set({ reps: 8, loadKg: 100, drops: [drop(6, 80)] }),
+            set({ kind: "other_side", reps: 8, loadKg: 100, drops: [drop(5, 80)] }),
+            set({ reps: 7, loadKg: 100 }),
+        ], false)).toBe(true);
+    });
+    it("peso corporal dispensa carga, inclusive nas quedas", () => {
+        expect(isRecordComplete([
+            set({ reps: 12, loadKg: null, drops: [drop(8, null)] }),
+            set({ kind: "other_side", reps: 11, loadKg: null }),
+        ], true)).toBe(true);
+        // Com carga anotada também vale.
+        expect(isRecordComplete([set({ reps: 12, loadKg: 10 })], true)).toBe(true);
+    });
+    it("série normal ou outro lado faltando reps/carga bloqueia", () => {
+        expect(isRecordComplete([set({ reps: null, loadKg: 100 })], false)).toBe(false);
+        expect(isRecordComplete([set({ reps: 8, loadKg: null })], false)).toBe(false);
+        expect(isRecordComplete([
+            set({ reps: 8, loadKg: 100 }),
+            set({ kind: "other_side", reps: null, loadKg: null }),
+        ], false)).toBe(false);
+        expect(isRecordComplete([
+            set({ reps: 8, loadKg: 100 }),
+            set({ kind: "other_side", reps: 8, loadKg: null }),
+        ], false)).toBe(false);
+    });
+    it("queda em branco ou parcial bloqueia", () => {
+        expect(isRecordComplete([
+            set({ reps: 8, loadKg: 100, drops: [drop(null, null)] }),
+        ], false)).toBe(false);
+        expect(isRecordComplete([
+            set({ reps: 8, loadKg: 100, drops: [drop(6, null)] }),
+        ], false)).toBe(false);
+        expect(isRecordComplete([
+            set({ reps: 8, loadKg: 100 }),
+            set({ kind: "other_side", reps: 8, loadKg: 100, drops: [drop(null, 80)] }),
+        ], false)).toBe(false);
+    });
+    it("aquecimento e extra em branco não bloqueiam", () => {
+        expect(isRecordComplete([
+            set({ kind: "warmup" }),
+            set({ reps: 8, loadKg: 100 }),
+            set({ kind: "extra", drops: [drop(null, null)] }),
+        ], false)).toBe(true);
+    });
+    it("aquecimento e extra parcialmente preenchidos bloqueiam", () => {
+        const normal = set({ reps: 8, loadKg: 100 });
+        expect(isRecordComplete([set({ kind: "warmup", reps: 10 }), normal], false)).toBe(false);
+        expect(isRecordComplete([set({ kind: "warmup", loadKg: 20 }), normal], false)).toBe(false);
+        expect(isRecordComplete([normal, set({ kind: "extra", reps: 5 })], false)).toBe(false);
+        expect(isRecordComplete([normal, set({ kind: "extra", loadKg: 60 })], false)).toBe(false);
+        // Extra preenchida com queda em branco, e extra em branco com queda feita.
+        expect(isRecordComplete([
+            normal, set({ kind: "extra", reps: 5, loadKg: 60, drops: [drop(null, null)] }),
+        ], false)).toBe(false);
+        expect(isRecordComplete([
+            normal, set({ kind: "extra", drops: [drop(4, 40)] }),
+        ], false)).toBe(false);
+        // Peso corporal: extra só com carga (sem reps) também é parcial.
+        expect(isRecordComplete([
+            set({ reps: 12 }), set({ kind: "extra", loadKg: 10 }),
+        ], true)).toBe(false);
+    });
+    it("aquecimento e extra inteiros preenchidos não bloqueiam", () => {
+        expect(isRecordComplete([
+            set({ kind: "warmup", reps: 10, loadKg: 20 }),
+            set({ reps: 8, loadKg: 100 }),
+            set({ kind: "extra", reps: 5, loadKg: 60, drops: [drop(4, 40)] }),
+        ], false)).toBe(true);
+        // Peso corporal: aquecimento só com reps está inteiro.
+        expect(isRecordComplete([
+            set({ kind: "warmup", reps: 10 }), set({ reps: 12 }),
+        ], true)).toBe(true);
+    });
+    it("sem série normal é incompleto, mesmo com o resto feito", () => {
+        expect(isRecordComplete([], false)).toBe(false);
+        expect(isRecordComplete([set({ kind: "other_side", reps: 8, loadKg: 100 })], false)).toBe(false);
+        expect(isRecordComplete([set({ kind: "extra", reps: 5, loadKg: 60 })], false)).toBe(false);
+        expect(isRecordComplete([set({ kind: "warmup", reps: 10, loadKg: 20 })], false)).toBe(false);
+    });
+    it("salvar: conclui na mão ou por estar completo; senão em andamento", () => {
+        const complete = [set({ reps: 8, loadKg: 100 })];
+        const incomplete = [set({ reps: 8, loadKg: null })];
+        expect(recordSaveStatus(incomplete, false, true)).toBe("done");
+        expect(recordSaveStatus(complete, false, true)).toBe("done");
+        expect(recordSaveStatus(complete, false, false)).toBe("done");
+        expect(recordSaveStatus(incomplete, false, false)).toBe("in_progress");
+        expect(recordSaveStatus([set({ reps: 12 })], true, false)).toBe("done");
+    });
+});
+describe("dia fecha sozinho", () => {
+    const records = [
+        { planItemId: "a", status: "done" },
+        { planItemId: "b", status: "skipped" },
+    ];
+    it("pendente com todos os itens encerrados fecha", () => {
+        expect(dayAutoCompletes("pending", ["a", "b"], records)).toBe(true);
+        // Registro de item fora do dia não interfere.
+        expect(dayAutoCompletes("pending", ["a"], records)).toBe(true);
+    });
+    it("item sem registro ou em andamento não fecha", () => {
+        expect(dayAutoCompletes("pending", ["a", "c"], records)).toBe(false);
+        expect(dayAutoCompletes("pending", ["a", "b"], [
+            records[0], { planItemId: "b", status: "in_progress" },
+        ])).toBe(false);
+        expect(dayAutoCompletes("pending", ["a"], [])).toBe(false);
+    });
+    it("dia sem itens ou já encerrado não fecha sozinho", () => {
+        expect(dayAutoCompletes("pending", [], records)).toBe(false);
+        expect(dayAutoCompletes("completed", ["a", "b"], records)).toBe(false);
+        expect(dayAutoCompletes("skipped", ["a", "b"], records)).toBe(false);
+        expect(dayAutoCompletes("incomplete", ["a", "b"], records)).toBe(false);
+    });
+});
+describe("escada da Tensão Progressiva", () => {
+    it("total soma os degraus fechados mais o parcial", () => {
+        expect(ladderTotal(3, 2)).toBe(8); // 1+2+3+2
+        expect(ladderTotal(1, 0)).toBe(1);
+        expect(ladderTotal(5, 0)).toBe(15);
+        expect(ladderTotal(0, 0)).toBe(0);
+        expect(ladderTotal(0, 2)).toBe(2); // sem degrau fechado, só o parcial
+        expect(ladderTotal(-2, 1)).toBe(1);
+    });
+    it("métrica é o degrau alcançado mais a fração do próximo", () => {
+        expect(ladderMetric(3, 2)).toBe(3.5); // parcial 2 de 4
+        expect(ladderMetric(3, 0)).toBe(3);
+        expect(ladderMetric(1, 1)).toBe(1.5);
+        expect(ladderMetric(0, 0)).toBe(0);
+        expect(ladderMetric(-1, 0)).toBe(0);
+    });
+    it("degraus mostrados: o maior entre prescrito e feito, no mínimo 1", () => {
+        expect(ladderShownSteps(5, 3)).toBe(5);
+        expect(ladderShownSteps(3, 5)).toBe(5);
+        expect(ladderShownSteps(0, 0)).toBe(1); // escada livre nasce com 1
+        expect(ladderShownSteps(null, 0)).toBe(1);
+        expect(ladderShownSteps(undefined, 4)).toBe(4);
+    });
+    it("copiar série anterior copia também a escada", () => {
+        const sets = [
+            set({ reps: 8, loadKg: 20, ladder: { step: 3, partial: 2 } }),
+            set({ reps: null, loadKg: null, ladder: { step: 0, partial: 0 } }),
+            set({ reps: null, loadKg: null }),
+        ];
+        const out = copyPreviousSeries(sets, 1);
+        expect(out[1].ladder).toEqual({ step: 3, partial: 2 });
+        expect(out[1].ladder).not.toBe(sets[0].ladder); // cópia, não referência
+        // Série anterior sem escada limpa a escada da copiada.
+        const cleared = copyPreviousSeries([
+            set({ reps: 10, loadKg: 20 }),
+            set({ reps: null, loadKg: null, ladder: { step: 2, partial: 1 } }),
+        ], 1);
+        expect(cleared[1].ladder).toBeUndefined();
+    });
+});
+describe("leitura de Cluster", () => {
+    it("blocos inteiros mais onde quebrou", () => {
+        expect(clusterReading(16, 3)).toEqual({ blocks: 5, remainder: 1, label: "5 blocos de 3 + 1 onde quebrou" });
+        expect(clusterReading(17, 3)).toEqual({ blocks: 5, remainder: 2, label: "5 blocos de 3 + 2 onde quebrou" });
+    });
+    it("fechando exato, sem resto; singular com 1 bloco", () => {
+        expect(clusterReading(15, 3)).toEqual({ blocks: 5, remainder: 0, label: "5 blocos de 3" });
+        expect(clusterReading(3, 3)).toEqual({ blocks: 1, remainder: 0, label: "1 bloco de 3" });
+        expect(clusterReading(4, 3)).toEqual({ blocks: 1, remainder: 1, label: "1 bloco de 3 + 1 onde quebrou" });
+    });
+    it("sem fechar o primeiro bloco", () => {
+        expect(clusterReading(2, 3)).toEqual({ blocks: 0, remainder: 2, label: "0 blocos de 3 + 2 onde quebrou" });
+    });
+    it("inválido não tem leitura", () => {
+        expect(clusterReading(null, 3)).toBeNull();
+        expect(clusterReading(0, 3)).toBeNull();
+        expect(clusterReading(-5, 3)).toBeNull();
+        expect(clusterReading(Number.NaN, 3)).toBeNull();
+        expect(clusterReading(16, 0)).toBeNull();
+        expect(clusterReading(16, -1)).toBeNull();
+        expect(clusterReading(16, Number.NaN)).toBeNull();
     });
 });

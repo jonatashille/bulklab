@@ -303,3 +303,49 @@ Três ajustes anotados por Jonatas testando, implementados de uma vez:
    semana sem dias aparece vazia), com adicionar/duplicar/remover
    semana no ⋯. Regra pura `weekSummary` em
    `packages/core/src/execution.ts`, com testes.
+
+## Lista de ajustes de 27/12/2026, 21h
+
+Nove ajustes anotados por Jonatas testando, implementados de uma vez:
+
+1. **Cronômetro sem atalho do exercício**: saiu o botão com nome do
+   exercício e tempo proposto; atalhos só 30/60/90 e o campo de
+   segundos livre, parte de baixo centralizada.
+2. **Salvar/fechar ≠ concluir registro**: registro ganha o estado
+   `in_progress`. Salvar e fechar com série em branco mantém o
+   registro em andamento, com as linhas em branco ao reabrir, sem
+   contar no progresso nem avançar o exercício atual. Tudo
+   preenchido + salvar + fechar conclui. Fechar com dado não salvo
+   pergunta se quer salvar. "Concluir registro" salva e conclui de
+   uma vez, limpando as linhas em branco. Regras puras
+   `isRecordComplete`/`recordSaveStatus` no core, com testes.
+3. **"Copiar série anterior" alinhado** à esquerda com o campo de
+   reps, bem embaixo dos quadradinhos de preenchimento.
+4. **Comentário do dia** sempre visível no fim da tela do treino,
+   além do comentário por exercício.
+5. **Dia conclui sozinho** ao concluir todos os exercícios, sem
+   clicar em encerrar; o dia continua na tela e exercício extra
+   depois disso só entra reabrindo o dia — nunca cai no dia seguinte
+   sem perceber. Apagar registro de dia concluído reabre o dia.
+   Regra pura `dayAutoCompletes` no core, com testes.
+6. **Editar descrição das técnicas** no catálogo, incluindo
+   preencher as vazias (grant de coluna + RLS de convidado aprovado,
+   como o vídeo).
+7. **Registro em escada da Tensão Progressiva** (mock aprovado):
+   degraus prescritos vêm montados e tocáveis para marcar até onde
+   foi, reps parciais do próximo degrau, total calculado, botão
+   "+ Degrau" para passar do prescrito; sem prescrição (NO REPS)
+   nasce só com o degrau 1. Configuração no catálogo da técnica
+   (`recordType: ladder`, segundos por degrau) e degraus prescritos
+   por exercício na planilha. Métrica pelo degrau alcançado
+   (`ladderMetric` no core).
+8. **Cluster com parâmetros e leitura automática**: reps por bloco
+   e descanso entre blocos por exercício na planilha; no registro,
+   digita só o total e a leitura sai sozinha (15 com bloco de 3 =
+   5 blocos de 3; 16 = 5 blocos + 1 onde quebrou). Regra pura
+   `clusterReading` no core, com testes.
+9. **Técnica que pede campo próprio mostra esse campo mesmo
+   combinada**: No-Stop sempre com outro lado, drop-set/rest com as
+   quedas conforme prescrito, escada e cluster idem. Derivação de
+   todas as técnicas combinadas em `techniqueRecordFields` no core,
+   com testes.

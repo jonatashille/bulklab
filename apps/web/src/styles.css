@@ -350,3 +350,30 @@ li.card { padding: 8px 8px 8px 16px; }
   .week-cell { padding: 11px 1px; font-size: .95rem; }
   .week-cell.week-current { padding: 10px 0; }
 }
+
+/* Lista 21h: cronômetro centralizado, copiar alinhado, escada, dia. */
+.timer-shortcuts { justify-content: center; }
+.timer-custom { justify-content: center; }
+.copy-row { display: grid; grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr) minmax(0, 1fr) 34px;
+  gap: 8px; }
+.copy-row.bodyweight { grid-template-columns: minmax(0, 1.6fr) minmax(0, 1fr) 34px; }
+.copy-row .chip { grid-column: 2; justify-self: start; }
+@media (max-width: 480px) {
+  .copy-row { gap: 6px; grid-template-columns: minmax(0, 1.05fr) minmax(0, 1fr) minmax(0, 1fr) 32px; }
+  .copy-row.bodyweight { grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr) 32px; }
+}
+.ladder { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.ladder-step { text-align: left; padding: 10px 12px; border-radius: 10px; font-size: .95rem;
+  border: 1px solid var(--border); background: var(--input); color: var(--muted); cursor: pointer; }
+.ladder-step.done { background: var(--accent); color: var(--on-accent); font-weight: 700;
+  border-color: var(--accent); }
+.ladder-add { padding: 10px 12px; border-radius: 10px; font-size: .95rem; font-weight: 700;
+  border: 1px dashed var(--border-strong); background: transparent; color: var(--accent);
+  cursor: pointer; }
+.ladder-partial { display: flex; align-items: center; gap: 10px; font-size: .92rem; }
+.ladder-partial input { width: 76px; flex: 0 0 auto; }
+.cluster-reading { margin: 0; }
+.day-comment { margin-top: 14px; }
+.day-comment textarea { width: 100%; box-sizing: border-box; padding: 11px 12px;
+  border-radius: 12px; border: 1px solid var(--border-strong); background: var(--input);
+  color: var(--text); font: inherit; resize: vertical; }

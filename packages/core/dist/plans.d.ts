@@ -24,19 +24,49 @@ export interface PlanWeekLike {
 }
 export declare const DAY_LABELS: Record<string, string>;
 export declare const SCOPE_LABELS: Record<TechniqueScope, string>;
-export declare function techniqueParamDefaults(name: string): {
-    drops: number;
-    pauseSec: number;
-} | null;
+export declare function techniqueParamDefaults(name: string): Record<string, number> | null;
 /**
- * Completa drops/pauseSec que faltam com o padrão da técnica, sem
+ * Completa os parâmetros que faltam com o padrão da técnica, sem
  * sobrescrever valor já ajustado (inclusive 0). Prescrição migrada
- * com params vazio nasce, por exemplo, Drop-Set com 1 queda e 0s.
+ * com params vazio nasce, por exemplo, Drop-Set com 1 queda e 0s,
+ * Cluster com blocos de 3 e 10s.
  */
 export declare function withTechniqueParamDefaults<T extends {
     name: string;
     params: Record<string, unknown>;
 }>(technique: T): T;
+/** Campos próprios que as técnicas prescritas abrem no registro. */
+export interface TechniqueRecordFields {
+    /** Quedas prescritas (drop-set/rest-pause/1 Rest), ou null. */
+    drops: {
+        count: number;
+        pauseSec: number;
+        scope: TechniqueScope;
+        setIndex: number | null;
+    } | null;
+    /** No-Stop: alterna os lados sem parar, então há outro lado. */
+    otherSide: boolean;
+    /** Tensão Progressiva: degrau prescrito (0 = escada livre) e s/degrau. */
+    ladder: {
+        prescribedStep: number;
+        stepSec: number;
+    } | null;
+    /** Cluster: reps por bloco, descanso entre blocos e onde vale. */
+    cluster: {
+        blockReps: number;
+        blockRestSec: number;
+        scope: TechniqueScope;
+        setIndex: number | null;
+    } | null;
+}
+/**
+ * Deriva os campos do registro de TODAS as técnicas combinadas, não
+ * só da estrutural: quedas vêm da técnica que tiver drops > 0 nos
+ * parâmetros (com o padrão da técnica completado), outro lado de
+ * qualquer No-Stop, escada da Tensão Progressiva e blocos do
+ * Cluster. Técnica combinada não perde o campo dela.
+ */
+export declare function techniqueRecordFields(techniques: PrescribedTechnique[]): TechniqueRecordFields;
 /** No máximo 3 técnicas por exercício, só 1 estrutural. */
 export declare function validateTechniques(techniques: PrescribedTechnique[]): string[];
 export declare function validatePrescription(item: PlanItemLike): string[];

@@ -1,15 +1,17 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
-  DAY_LABELS, SCOPE_LABELS, cleanSets, copyPreviousSeries, countedSets,
-  ensureOtherSidePerSet, initialSets,
-  initialTrainingDay, isExecutionFinished, isWeekUnlocked, lastRecordFor,
-  maxLoad, openWeek, personalRecord, plannedDate, prescriptionLabel,
-  pushWeek, resolveRecordDisplay, setDividerAfter, setsVolume, skipWeek, swapDays,
-  techniqueAppliesToSet, weekSummary,
+  DAY_LABELS, SCOPE_LABELS, cleanSets, clusterReading, copyPreviousSeries,
+  countedSets, dayAutoCompletes, ensureOtherSidePerSet, initialSets,
+  initialTrainingDay, isExecutionFinished, isRecordComplete,
+  isRecordConcluded, isWeekUnlocked, ladderShownSteps, ladderTotal,
+  lastRecordFor, maxLoad, openWeek, personalRecord, plannedDate,
+  prescriptionLabel, pushWeek, recordSaveStatus, resolveRecordDisplay,
+  setDividerAfter, setsVolume, skipWeek, swapDays, techniqueAppliesToSet,
+  techniqueRecordFields, weekSummary,
   validateTechniques, withTechniqueParamDefaults, youtubeEmbedUrl,
   type DayStatus, type ExecutionStatus, type PrescribedTechnique,
-  type RecordDisplayOverrides, type RecordedSet, type SetKind,
-  type TechniqueScope,
+  type RecordDisplayOverrides, type RecordedSet, type RecordStatus,
+  type SetKind, type TechniqueScope,
 } from "@bulklab/core";
 import { supabase } from "./supabase";
 import { Collapsible, ContextMenu, WeekGrid } from "./ui";
@@ -50,7 +52,7 @@ interface ExecDay {
 interface DoneTechnique { id: number; name: string; kind: string; params: Record<string, unknown>; }
 interface RecordRow {
   id: string; owner_id: string; execution_day_id: string; plan_item_id: string;
-  exercise_id: number; status: "done" | "skipped"; techniques: DoneTechnique[];
+  exercise_id: number; status: RecordStatus; techniques: DoneTechnique[];
   sets: RecordedSet[]; comment: string; recorded_on: string; updated_at: string;
 }
 interface ExecOwn {
@@ -108,7 +110,7 @@ const numOrNull = (v: string): number | null => {
 
 // ---------------- Cronômetro de descanso ----------------
 
-export function RestTimer({ shortcuts }: { shortcuts: { label: string; seconds: number }[] }) {
+export function RestTimer() {
   const [endsAt, setEndsAt] = useState<number | null>(null);
   const [remaining, setRemaining] = useState<number | null>(null);
   const [pausedMs, setPausedMs] = useState<number | null>(null);
@@ -258,12 +260,7 @@ export function RestTimer({ shortcuts }: { shortcuts: { label: string; seconds: 
         <span className="timer-clock" role="timer">{mmss}</span>
       </div>
       <div className="timer-shortcuts">
-        {shortcuts.map((s) => (
-          <button key={s.label} type="button" className="chip" onClick={() => start(s.seconds)}>
-            {s.label}
-          </button>
-        ))}
-        {[60, 90, 120].map((s) => (
+        {[30, 60, 90].map((s) => (
           <button key={s} type="button" className="chip" onClick={() => start(s)}>{s}s</button>
         ))}
         <span className="row timer-custom">
@@ -328,8 +325,8 @@ export default function Training() {
   const [swapWith, setSwapWith] = useState<string | null>(null);
   const [closeMode, setCloseMode] = useState<DayStatus | null>(null);
   const [closeComment, setCloseComment] = useState("");
-  const [timerShortcuts, setTimerShortcuts] = useState<{ label: string; seconds: number }[]>([]);
   const scrollBeforeModal = useRef<number | null>(null);
+  const editorRequestClose = useRef<(() => void) | null>(null);
 
   useEffect(() => onQueueChange(setPending), []);
 
@@ -396,7 +393,6 @@ export default function Training() {
   const openEditor = (groupItems: Item[]) => {
     scrollBeforeModal.current = window.scrollY;
     setEditing(groupItems.map((i) => i.id));
-    setTimerShortcuts(shortcutsFor(groupItems));
   };
   const closeEditor = useCallback(() => {
     setEditing(null);
@@ -411,7 +407,10 @@ export default function Training() {
     const previous = document.body.style.overflow;
     document.body.style.overflow = "hidden";
     const esc = (event: KeyboardEvent) => {
-      if (event.key === "Escape") closeEditor();
+      if (event.key === "Escape") {
+        if (editorRequestClose.current) editorRequestClose.current();
+        else closeEditor();
+      }
     };
     document.addEventListener("keydown", esc);
     return () => {
@@ -575,29 +574,19 @@ export default function Training() {
   };
 
   // ---- progresso do dia ----
-  const doneCount = dayItems.filter((i) => recordOf(i.id)).length;
+  // Concluído é done/skipped; registro em andamento (salvo sem
+  // concluir) não conta no progresso nem avança o exercício atual.
+  const doneCount = dayItems.filter((i) => {
+    const r = recordOf(i.id);
+    return r !== null && isRecordConcluded(r.status);
+  }).length;
   const daySets = dayRecords.reduce((acc, r) => acc + countedSets(r.sets), 0);
   const dayVolume = dayRecords.reduce((acc, r) => acc + setsVolume(r.sets), 0);
-  const currentItemId = dayItems.find((i) => !recordOf(i.id))?.id ?? null;
+  const currentItemId = dayItems.find((i) => {
+    const r = recordOf(i.id);
+    return r === null || !isRecordConcluded(r.status);
+  })?.id ?? null;
 
-  function shortcutsFor(items: Item[]): { label: string; seconds: number }[] {
-    const out: { label: string; seconds: number }[] = [];
-    for (const item of items) {
-      const name = exerciseById.get(item.exercise_id)?.name ?? "exercício";
-      if (item.group_rest_sec) {
-        out.push({ label: `entre exercícios ${item.group_rest_sec}s`, seconds: item.group_rest_sec });
-      }
-      const rest = item.rest_max ?? item.rest_min;
-      if (rest) out.push({ label: `${name}: ${rest}s`, seconds: rest });
-      for (const tech of techsOf(item.id)) {
-        const pause = tech.params.pauseSec;
-        if (typeof pause === "number" && pause > 0) {
-          out.push({ label: `${tech.name}: ${pause}s`, seconds: pause });
-        }
-      }
-    }
-    return [...new Map(out.map((s) => [s.label, s])).values()].slice(0, 4);
-  }
 
   if (loading && data.plans.length === 0) return <p>Carregando treino…</p>;
 
@@ -863,12 +852,12 @@ export default function Training() {
                                         <rect x="19.4" y="8" width="2.6" height="8" rx="1" />
                                       </svg>
                                     )}
-                                    {record?.status === "done" ? " ✓" : record?.status === "skipped" ? " ⏭ pulado" : ""}
+                                    {record?.status === "done" ? " ✓" : record?.status === "skipped" ? " ⏭ pulado" : record?.status === "in_progress" ? " · em andamento" : ""}
                                   </span>
                                   <span className="item-actions" onClick={(e) => e.stopPropagation()}>
                                     {canRegister && <span className="card-chevron" aria-hidden="true">›</span>}
                                     <ContextMenu label={`Ações de ${name}`} actions={[
-                                      ...(canRegister && !record ? [{
+                                      ...(canRegister && (!record || record.status === "in_progress") ? [{
                                         label: "Pular exercício",
                                         onClick: () => saveRecord(item, {
                                           status: "skipped", techniques: [], sets: [], comment: "",
@@ -878,11 +867,27 @@ export default function Training() {
                                         label: "Apagar registro", danger: true,
                                         onClick: () => {
                                           if (window.confirm("Apagar o registro deste exercício?")) {
+                                            const reopen = execDay.status === "completed"
+                                              ? { ...execDay, status: "pending" as DayStatus, closed_at: null }
+                                              : null;
                                             mutate(
-                                              { ...data, records: data.records.filter((r) => r.id !== record.id) },
-                                              [["execution_records", "delete", { id: record.id }]],
+                                              {
+                                                ...data,
+                                                records: data.records.filter((r) => r.id !== record.id),
+                                                execDays: reopen
+                                                  ? data.execDays.map((d) => d.id === reopen.id ? reopen : d)
+                                                  : data.execDays,
+                                              },
+                                              [
+                                                ["execution_records", "delete", { id: record.id }],
+                                                ...(reopen
+                                                  ? [["execution_days", "upsert", { ...reopen }] as [string, "upsert", Record<string, unknown>]]
+                                                  : []),
+                                              ],
                                             );
-                                            setMessage("Registro apagado.");
+                                            setMessage(reopen
+                                              ? "Registro apagado e dia reaberto."
+                                              : "Registro apagado.");
                                           }
                                         },
                                       }] : []),
@@ -902,7 +907,7 @@ export default function Training() {
                                     scopeLabel={SCOPE_LABELS[t.scope]}
                                     description={techniqueById.get(t.techniqueId)?.description ?? null} />
                                 ))}
-                                {record?.status === "done" && (
+                                {(record?.status === "done" || record?.status === "in_progress") && (
                                   <span className="hint">
                                     {(() => {
                                       const totalNormal = record.sets.filter((x) => x.kind === "normal").length;
@@ -947,6 +952,15 @@ export default function Training() {
                   ))}
                 </ul>
               )}
+              <DayComment key={execDay.id} initial={execDay.comment}
+                onSave={(comment) => {
+                  const next = { ...execDay, comment };
+                  mutate(
+                    { ...data, execDays: data.execDays.map((d) => d.id === next.id ? next : d) },
+                    [["execution_days", "upsert", { ...next }]],
+                  );
+                  setMessage("Comentário do dia salvo.");
+                }} />
               <AddOwnItem disabled={!weekUnlocked || execDay.status !== "pending"}
                 onAdd={(kind, name, minutes) => {
                   const row: ExecOwn = {
@@ -959,7 +973,7 @@ export default function Training() {
                 }} />
             </section>
           )}
-          <RestTimer shortcuts={timerShortcuts} />
+          <RestTimer />
         </>
       )}
 
@@ -970,14 +984,14 @@ export default function Training() {
           .map((i) => i.display_name || exerciseById.get(i.exercise_id)?.name || "exercício")
           .join(" + ");
         return (
-          <div className="modal-overlay" onClick={closeEditor}>
+          <div className="modal-overlay" onClick={() => editorRequestClose.current ? editorRequestClose.current() : closeEditor()}>
             <section className="modal-sheet" role="dialog" aria-modal="true"
               aria-label={`Registrar ${title}`}
               onClick={(e) => e.stopPropagation()}>
               <div className="row-between modal-head">
                 <h3>{title}</h3>
                 <button type="button" className="icon-button" aria-label="Fechar registro"
-                  onClick={closeEditor}>✕</button>
+                  onClick={() => editorRequestClose.current ? editorRequestClose.current() : closeEditor()}>✕</button>
               </div>
               <RecordEditor
                 items={groupItems}
@@ -989,11 +1003,15 @@ export default function Training() {
                 allRecords={data.records}
                 planDisplay={execution ? planById.get(execution.plan_id)?.record_display ?? null : null}
                 onCancel={closeEditor}
+                onRegisterClose={(fn) => { editorRequestClose.current = fn; }}
                 onSave={(itemId, payload) => {
                   const target = dayItems.find((i) => i.id === itemId)!;
                   saveRecord(target, payload);
                 }}
-                onDone={() => { closeEditor(); setMessage("Registro salvo."); }}
+                onSaveAll={(entries) => saveRecords(entries.map(({ itemId, payload }) => ({
+                  item: dayItems.find((i) => i.id === itemId)!, payload,
+                })))}
+                onDone={closeEditor}
               />
             </section>
           </div>
@@ -1039,34 +1057,97 @@ export default function Training() {
           </div>
         </div>
       )}
-      {!execution && <RestTimer shortcuts={[]} />}
+      {!execution && <RestTimer />}
     </div>
   );
 
-  function saveRecord(item: Item, payload: {
-    status: "done" | "skipped"; techniques: DoneTechnique[];
-    sets: RecordedSet[]; comment: string;
-  }) {
-    if (!execDay) return;
-    const existing = recordOf(item.id);
-    const row: RecordRow = {
-      id: existing?.id ?? crypto.randomUUID(),
+  function saveRecord(item: Item, payload: EditorPayload) {
+    saveRecords([{ item, payload }]);
+  }
+
+  function saveRecords(entries: { item: Item; payload: EditorPayload }[]) {
+    if (!execDay || entries.length === 0) return;
+    const rows: RecordRow[] = entries.map(({ item, payload }) => ({
+      id: recordOf(item.id)?.id ?? crypto.randomUUID(),
       owner_id: data.ownerId, execution_day_id: execDay.id,
       plan_item_id: item.id, exercise_id: item.exercise_id,
       status: payload.status, techniques: payload.techniques,
       sets: payload.sets, comment: payload.comment,
       recorded_on: todayIso(), updated_at: new Date().toISOString(),
+    }));
+    const rowByItem = new Map(rows.map((r) => [r.plan_item_id, r]));
+    const records = [
+      ...data.records.map((r) => rowByItem.get(r.plan_item_id) ?? r),
+      ...rows.filter((r) => !data.records.some((x) => x.plan_item_id === r.plan_item_id
+        && x.execution_day_id === execDay.id)),
+    ];
+    // Dia conclui sozinho: todos os exercícios concluídos (done ou
+    // pulado) encerram o dia como concluído, sem clicar em encerrar.
+    // O dia continua na tela — exercício extra depois disso só entra
+    // reabrindo o dia, nunca cai no dia seguinte sem perceber.
+    const autoComplete = dayAutoCompletes(
+      execDay.status, dayItems.map((i) => i.id),
+      records.filter((r) => r.execution_day_id === execDay.id)
+        .map((r) => ({ planItemId: r.plan_item_id, status: r.status })));
+    if (!autoComplete) {
+      mutate({ ...data, records }, rows.map((row) =>
+        ["execution_records", "upsert", { ...row }] as [string, "upsert", Record<string, unknown>]));
+      return;
+    }
+    const closedDay: ExecDay = {
+      ...execDay, status: "completed", closed_at: new Date().toISOString(),
     };
+    const nextDays = data.execDays.map((d) => d.id === closedDay.id ? closedDay : d);
+    const finished = isExecutionFinished(
+      nextDays.filter((d) => d.execution_id === execution?.id).map((d) => ({
+        id: d.id, weekNumber: d.week_number, dayKey: d.day_key,
+        plannedDate: d.planned_date, status: d.status,
+      })));
+    const executions = finished && execution && execution.status !== "completed"
+      ? data.executions.map((e) => e.id === execution.id
+        ? { ...e, status: "completed" as ExecutionStatus, updated_at: new Date().toISOString() } : e)
+      : data.executions;
     mutate(
-      {
-        ...data,
-        records: existing
-          ? data.records.map((r) => r.id === row.id ? row : r)
-          : [...data.records, row],
-      },
-      [["execution_records", "upsert", { ...row }]],
+      { ...data, records, execDays: nextDays, executions },
+      [
+        ...rows.map((row) =>
+          ["execution_records", "upsert", { ...row }] as [string, "upsert", Record<string, unknown>]),
+        ["execution_days", "upsert", { ...closedDay }],
+        ...executions.filter((e) => data.executions.find((x) => x.id === e.id)?.status !== e.status)
+          .map((e) => ["executions", "upsert", { ...e }] as [string, "upsert", Record<string, unknown>]),
+      ],
     );
+    setMessage(finished
+      ? "Dia e planilha concluídos. Parabéns! 🎉"
+      : "Todos os exercícios feitos: dia concluído automaticamente. Para adicionar algo, reabra o dia.");
   }
+}
+
+/**
+ * Comentário do dia: campo sempre visível no fim da tela do treino,
+ * além do comentário por exercício. Salva ao sair do campo ou no botão.
+ */
+function DayComment({ initial, onSave }: {
+  initial: string;
+  onSave: (comment: string) => void;
+}) {
+  const [draft, setDraft] = useState(initial);
+  const dirty = draft !== initial;
+  return (
+    <div className="form day-comment">
+      <label>Comentário do dia
+        <textarea value={draft} rows={2}
+          placeholder="Como foi o treino de hoje?"
+          onChange={(e) => setDraft(e.target.value)}
+          onBlur={() => { if (dirty) onSave(draft); }} />
+      </label>
+      {dirty && (
+        <button type="button" className="ghost" onClick={() => onSave(draft)}>
+          Salvar comentário do dia
+        </button>
+      )}
+    </div>
+  );
 }
 
 /**
@@ -1127,12 +1208,17 @@ function AddOwnItem({ disabled, onAdd }: {
 // ---------------- Editor de registro (exercício ou grupo) ----------------
 
 interface EditorPayload {
-  status: "done" | "skipped"; techniques: DoneTechnique[];
+  status: RecordStatus; techniques: DoneTechnique[];
   sets: RecordedSet[]; comment: string;
 }
 
+interface ItemEditorApi {
+  payload: (conclude: boolean) => EditorPayload;
+  dirty: () => boolean;
+}
+
 function RecordEditor({ items, exerciseById, techniqueById, allTechniques, techsOf,
-  recordOf, allRecords, planDisplay, onCancel, onSave, onDone }: {
+  recordOf, allRecords, planDisplay, onCancel, onRegisterClose, onSave, onSaveAll, onDone }: {
   items: Item[];
   exerciseById: Map<number, Exercise>;
   techniqueById: Map<number, Technique>;
@@ -1142,9 +1228,30 @@ function RecordEditor({ items, exerciseById, techniqueById, allTechniques, techs
   allRecords: RecordRow[];
   planDisplay: RecordDisplayOverrides | null;
   onCancel: () => void;
+  onRegisterClose: (fn: () => void) => void;
   onSave: (itemId: string, payload: EditorPayload) => void;
+  onSaveAll: (entries: { itemId: string; payload: EditorPayload }[]) => void;
   onDone: () => void;
 }) {
+  const apis = useRef(new Map<string, ItemEditorApi>());
+  const [confirmClose, setConfirmClose] = useState(false);
+
+  // Fechar com registro nos campos sem salvar pergunta se quer salvar.
+  const requestClose = useCallback(() => {
+    const anyDirty = items.some((item) => apis.current.get(item.id)?.dirty());
+    if (anyDirty) setConfirmClose(true);
+    else onCancel();
+  }, [items, onCancel]);
+  useEffect(() => { onRegisterClose(requestClose); }, [onRegisterClose, requestClose]);
+
+  const saveAll = (conclude: boolean) => {
+    onSaveAll(items.map((item) => ({
+      itemId: item.id,
+      payload: apis.current.get(item.id)!.payload(conclude),
+    })));
+    onDone();
+  };
+
   return (
     <div className="editor form">
       {items.map((item) => (
@@ -1156,19 +1263,34 @@ function RecordEditor({ items, exerciseById, techniqueById, allTechniques, techs
           techniqueById={techniqueById}
           allRecords={allRecords}
           planDisplay={planDisplay}
+          registerApi={(api) => { apis.current.set(item.id, api); }}
           onSave={(payload) => onSave(item.id, payload)} />
       ))}
-      <div className="row">
-        <button type="button" onClick={onDone}>Concluir registro</button>
-        <button type="button" className="ghost" onClick={onCancel}>Fechar</button>
-      </div>
-      <p className="hint">Cada parte salva ao tocar em “Salvar” dela; série em branco sai ao completar.</p>
+      {confirmClose ? (
+        <div className="form" role="alertdialog" aria-label="Salvar alterações?">
+          <p>Você tem registro nos campos sem salvar. Quer salvar antes de fechar?</p>
+          <div className="row">
+            <button type="button" onClick={() => saveAll(false)}>Salvar e fechar</button>
+            <button type="button" className="ghost" onClick={onCancel}>Fechar sem salvar</button>
+            <button type="button" className="ghost" onClick={() => setConfirmClose(false)}>Cancelar</button>
+          </div>
+        </div>
+      ) : (
+        <div className="row">
+          <button type="button" onClick={() => saveAll(true)}>Concluir registro</button>
+          <button type="button" className="ghost" onClick={requestClose}>Fechar</button>
+        </div>
+      )}
+      <p className="hint">
+        Salvar e fechar com série em branco mantém o registro em andamento;
+        tudo preenchido conclui. “Concluir registro” salva e conclui de uma vez.
+      </p>
     </div>
   );
 }
 
 function ItemEditor({ item, exercise, prescribed, existing, allTechniques,
-  techniqueById, allRecords, planDisplay, onSave }: {
+  techniqueById, allRecords, planDisplay, registerApi, onSave }: {
   item: Item;
   exercise: Exercise | undefined;
   prescribed: PrescribedTechnique[];
@@ -1177,35 +1299,64 @@ function ItemEditor({ item, exercise, prescribed, existing, allTechniques,
   techniqueById: Map<number, Technique>;
   allRecords: RecordRow[];
   planDisplay: RecordDisplayOverrides | null;
+  registerApi: (api: ItemEditorApi) => void;
   onSave: (payload: EditorPayload) => void;
 }) {
-  const structural = prescribed.find((t) => t.kind === "estrutura");
   const [techniqueIds, setTechniqueIds] = useState<number[]>(
     existing ? existing.techniques.map((t) => t.id) : prescribed.map((t) => t.techniqueId),
   );
   // Tela clean: só o configurado na planilha aparece. Sem "mostrar
   // tudo" — para mudar, edita o exercício na planilha. Dado já gravado
   // em campo escondido continua no estado e é preservado ao salvar.
-  const display = resolveRecordDisplay(
+  // Exceção combinada: técnica que pede campo próprio mostra esse
+  // campo mesmo combinada com outras (No-Stop => outro lado,
+  // drop-set/rest => quedas, escada, cluster).
+  const fields = techniqueRecordFields(prescribed);
+  const baseDisplay = resolveRecordDisplay(
     prescribed, planDisplay, item.record_display,
     item.display_name || exercise?.name || "");
+  const display = { ...baseDisplay, otherSide: baseDisplay.otherSide || fields.otherSide };
   const [sets, setSets] = useState<RecordedSet[]>(() => {
+    const dropSpec = fields.drops;
+    const withDrops = (rows: RecordedSet[]): RecordedSet[] => {
+      if (!dropSpec || dropSpec.count <= 0) return rows;
+      const totalNormal = rows.filter((x) => x.kind === "normal").length;
+      let normal = 0;
+      return rows.map((row) => {
+        if (row.kind === "normal") normal += 1;
+        if (row.kind !== "normal" && row.kind !== "other_side") return row;
+        const seriesNumber = row.kind === "other_side" ? normal : normal;
+        const applies = dropSpec.scope === "exercise"
+          || (dropSpec.scope === "last_set" && seriesNumber === totalNormal)
+          || (dropSpec.scope === "set" && seriesNumber === dropSpec.setIndex);
+        if (!applies || row.drops.length > 0) return row;
+        return {
+          ...row,
+          drops: Array.from({ length: dropSpec.count }, () => ({
+            reps: null, loadKg: null, pauseSec: dropSpec.pauseSec,
+          })),
+        };
+      });
+    };
     if (existing && existing.sets.length > 0) {
       // Registro antigo tinha um "outro lado" só embaixo de todas:
       // remapeia para a série correspondente e completa as demais.
-      return display.otherSide ? ensureOtherSidePerSet(existing.sets) : existing.sets;
+      // Registro em andamento volta com as linhas em branco.
+      const rows = display.otherSide ? ensureOtherSidePerSet(existing.sets) : existing.sets;
+      return withDrops(rows);
     }
-    const drops = typeof structural?.params.drops === "number" ? structural.params.drops : 0;
-    const pause = typeof structural?.params.pauseSec === "number" ? structural.params.pauseSec : 0;
     return initialSets({
-      prescribedSets: item.sets, drops, pauseSec: pause,
-      scope: structural?.scope ?? null, setIndex: structural?.setIndex ?? null,
+      prescribedSets: item.sets,
+      drops: dropSpec?.count ?? 0, pauseSec: dropSpec?.pauseSec ?? 0,
+      scope: dropSpec?.scope ?? null, setIndex: dropSpec?.setIndex ?? null,
       otherSide: display.otherSide,
     });
   });
   const [comment, setComment] = useState(existing?.comment ?? "");
   const [video, setVideo] = useState<string | null>(null);
   const [techQuery, setTechQuery] = useState("");
+  const [savedNote, setSavedNote] = useState<string | null>(null);
+  const [ladderShown, setLadderShown] = useState<Record<number, number>>({});
   const bodyweight = exercise?.modality === "peso corporal";
 
   const last = lastRecordFor(
@@ -1239,17 +1390,43 @@ function ItemEditor({ item, exercise, prescribed, existing, allTechniques,
     setIndex: null, params: {},
   })));
 
-  const save = () => {
-    onSave({
-      status: "done",
+  // Escada: reps da série é o total calculado dos degraus + parcial.
+  const setsWithLadder = sets.map((set) => set.ladder && set.ladder.step > 0
+    ? { ...set, reps: ladderTotal(set.ladder.step, set.ladder.partial) }
+    : set);
+
+  const buildPayload = (conclude: boolean): EditorPayload => {
+    const status = recordSaveStatus(setsWithLadder, bodyweight, conclude);
+    return {
+      status,
       techniques: techniqueIds.map((id) => {
         const tech = techniqueById.get(id)!;
         const fromPrescription = prescribed.find((t) => t.techniqueId === id);
         return withTechniqueParamDefaults({ id, name: tech.name, kind: tech.kind, params: fromPrescription?.params ?? tech.params ?? {} });
       }),
-      sets: cleanSets(sets),
+      // Concluído limpa as linhas em branco; em andamento preserva
+      // tudo, para reabrir do mesmo jeito.
+      sets: status === "done" ? cleanSets(setsWithLadder) : setsWithLadder,
       comment,
+    };
+  };
+
+  const snapshot = JSON.stringify({ sets, comment, techniqueIds });
+  const [savedSnapshot, setSavedSnapshot] = useState(snapshot);
+  useEffect(() => {
+    registerApi({
+      payload: buildPayload,
+      dirty: () => snapshot !== savedSnapshot,
     });
+  });
+
+  const save = () => {
+    const payload = buildPayload(false);
+    onSave(payload);
+    setSavedSnapshot(snapshot);
+    setSavedNote(payload.status === "done"
+      ? "Salvo e concluído (tudo preenchido)."
+      : "Salvo em andamento — as séries em branco ficam para depois.");
   };
 
   const embed = youtubeEmbedUrl(video);
@@ -1337,6 +1514,20 @@ function ItemEditor({ item, exercise, prescribed, existing, allTechniques,
           .filter((x) => x.kind === "normal" || x.kind === "extra").length;
         const hasPreviousSeries = set.kind === "other_side"
           ? seriesStartsBefore >= 2 : seriesStartsBefore >= 1;
+        const ladderTech = fields.ladder && (set.kind === "normal" || set.kind === "other_side")
+          && prescribed.some((t) => t.name.toLowerCase().includes("tensão progressiva")
+            && techniqueAppliesToSet(t, seriesNumber, normalTotal))
+          ? fields.ladder : null;
+        const ladder = set.ladder ?? { step: 0, partial: 0 };
+        const shownSteps = ladderTech
+          ? Math.max(ladderShownSteps(ladderTech.prescribedStep, ladder.step),
+              ladderShown[index] ?? 0)
+          : 0;
+        const clusterTech = fields.cluster && (set.kind === "normal" || set.kind === "other_side")
+          && prescribed.some((t) => t.name.toLowerCase() === "cluster"
+            && techniqueAppliesToSet(t, seriesNumber, normalTotal))
+          ? fields.cluster : null;
+        const reading = clusterTech ? clusterReading(set.reps, clusterTech.blockReps) : null;
         const restText = divider === "rest" && display.restHint && (item.rest_min || item.rest_max)
           ? `descanso ${item.rest_min ?? item.rest_max}${
             item.rest_max && item.rest_max !== item.rest_min ? `–${item.rest_max}` : ""}s`
@@ -1355,7 +1546,10 @@ function ItemEditor({ item, exercise, prescribed, existing, allTechniques,
             </strong>
             <input type="number" min={0} inputMode="numeric" className="set-input"
               aria-label={`Repetições da ${rowName}`}
-              value={set.reps ?? ""} onChange={(e) => patchSet(index, { reps: numOrNull(e.target.value) })} />
+              readOnly={ladderTech !== null}
+              value={ladderTech && ladder.step > 0
+                ? ladderTotal(ladder.step, ladder.partial) : set.reps ?? ""}
+              onChange={(e) => patchSet(index, { reps: numOrNull(e.target.value) })} />
             {!bodyweight && (
               <input type="number" min={0} step="0.5" inputMode="decimal" className="set-input"
                 aria-label={`Carga da ${rowName}`}
@@ -1388,7 +1582,57 @@ function ItemEditor({ item, exercise, prescribed, existing, allTechniques,
               ) : <span />}
             </div>
           ))}
-          <div className="chips">
+          {ladderTech && (
+            <div className="ladder" aria-label={`Escada da ${rowName}`}>
+              {Array.from({ length: shownSteps }, (_, i) => i + 1).map((step) => (
+                <button key={step} type="button"
+                  className={step <= ladder.step ? "ladder-step done" : "ladder-step"}
+                  aria-pressed={step <= ladder.step}
+                  aria-label={`Degrau ${step} da ${rowName}`}
+                  onClick={() => patchSet(index, {
+                    ladder: { step: ladder.step === step ? step - 1 : step, partial: ladder.partial },
+                  })}>
+                  {step} rep{step > 1 ? "s" : ""} + {step * ladderTech.stepSec}s de pico
+                  {step <= ladder.step ? " ✓" : ""}
+                  {ladderTech.prescribedStep > 0 && step > ladderTech.prescribedStep ? " · extra" : ""}
+                </button>
+              ))}
+              <button type="button" className="ladder-add"
+                aria-label={`Adicionar degrau na ${rowName}`}
+                onClick={() => {
+                  if (ladder.step < shownSteps) {
+                    patchSet(index, { ladder: { step: ladder.step + 1, partial: ladder.partial } });
+                  } else {
+                    setLadderShown({ ...ladderShown, [index]: shownSteps + 1 });
+                    patchSet(index, { ladder: { step: shownSteps + 1, partial: ladder.partial } });
+                  }
+                }}>
+                + Degrau {shownSteps + 1} ({shownSteps + 1} reps + {(shownSteps + 1) * ladderTech.stepSec}s)
+              </button>
+              <label className="ladder-partial">Parcial no próximo degrau
+                <input type="number" min={0} inputMode="numeric" className="set-input"
+                  aria-label={`Reps parciais do próximo degrau da ${rowName}`}
+                  value={ladder.partial || ""}
+                  onChange={(e) => patchSet(index, {
+                    ladder: { step: ladder.step, partial: numOrNull(e.target.value) ?? 0 },
+                  })} />
+                reps
+              </label>
+              <p className="hint">
+                Escada até o degrau {ladder.step}
+                {ladderTech.prescribedStep > 0 ? ` de ${ladderTech.prescribedStep} prescritos` : ""}
+                {" · parcial "}{ladder.partial}
+                {" · total "}{ladderTotal(ladder.step, ladder.partial)} reps
+              </p>
+            </div>
+          )}
+          {clusterTech && (
+            <p className="hint cluster-reading">
+              Cluster: blocos de {clusterTech.blockReps} reps · descanso de {clusterTech.blockRestSec}s entre blocos
+              {reading ? ` · ${set.reps} reps = ${reading.label}` : ""}
+            </p>
+          )}
+          <div className={bodyweight ? "chips copy-row bodyweight" : "chips copy-row"}>
             {display.copyPrevious && isSeriesEnd && hasPreviousSeries && (
               <button type="button" className="chip"
                 onClick={() => setSets(copyPreviousSeries(sets, index))}>
@@ -1459,6 +1703,7 @@ function ItemEditor({ item, exercise, prescribed, existing, allTechniques,
       <button type="button" disabled={errors.length > 0} onClick={save}>
         Salvar {item.display_name || exercise?.name}
       </button>
+      {savedNote && <p className="hint" role="status">{savedNote}</p>}
       {display.personalRecord && maxLoad(cleanSets(sets)) !== null && (
         <p className="hint">Maior carga deste registro: {maxLoad(cleanSets(sets))} kg</p>
       )}

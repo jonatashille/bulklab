@@ -78,7 +78,11 @@ test("planilhas: lista, detalhe, clone e montador", async ({ page }) => {
         video_url: "https://www.youtube.com/watch?v=apmprS8H1MY", video_status: "ok", video_note: null, archived: false },
     ] }));
   await page.route("**/rest/v1/techniques*", (route) =>
-    route.fulfill({ json: [{ id: 1, name: "Drop-Set", kind: "estrutura", params: {} }] }));
+    route.fulfill({ json: [
+      { id: 1, name: "Drop-Set", kind: "estrutura", params: {} },
+      { id: 2, name: "Cluster", kind: "estrutura", params: { blockReps: 3, blockRestSec: 10 } },
+      { id: 3, name: "Tensão Progressiva", kind: "execucao", params: { recordType: "ladder", ladderStepSec: 1 } },
+    ] }));
   await page.route("**/rest/v1/exercise_aliases*", (route) => route.fulfill({ json: [] }));
 
   page.on("response", (r) => { if (r.url().includes("/rest/")) console.log("RESP", r.status(), r.url()); });
@@ -111,6 +115,27 @@ test("planilhas: lista, detalhe, clone e montador", async ({ page }) => {
   await page.getByRole("button", { name: /Técnicas/ }).click();
   await expect(page.getByLabel("Quedas de Drop-Set")).toHaveValue("1");
   await expect(page.getByLabel("Pausa de Drop-Set")).toHaveValue("0");
+  // Cluster: campos de bloco vindos do catálogo, sem quedas/pausa.
+  await page.getByRole("button", { name: "Cluster", exact: true }).click();
+  await expect(page.getByLabel("Reps por bloco de Cluster")).toHaveValue("3");
+  await expect(page.getByLabel("Descanso entre blocos de Cluster")).toHaveValue("10");
+  await expect(page.getByLabel("Quedas de Cluster")).toHaveCount(0);
+  await expect(page.getByLabel("Pausa de Cluster")).toHaveCount(0);
+  await page.getByLabel("Descanso entre blocos de Cluster").fill("15");
+  await expect(page.getByLabel("Descanso entre blocos de Cluster")).toHaveValue("15");
+  // Tensão Progressiva: escada com degraus opcionais (vazio = NO
+  // REPS) e segundos por degrau do catálogo, sem quedas/pausa.
+  await page.getByRole("button", { name: "Tensão Progressiva", exact: true }).click();
+  await expect(page.getByLabel("Degraus prescritos de Tensão Progressiva")).toHaveValue("");
+  await expect(page.getByLabel("Segundos por degrau de Tensão Progressiva")).toHaveValue("1");
+  await expect(page.getByLabel("Quedas de Tensão Progressiva")).toHaveCount(0);
+  await page.getByLabel("Degraus prescritos de Tensão Progressiva").fill("5");
+  await expect(page.getByLabel("Degraus prescritos de Tensão Progressiva")).toHaveValue("5");
+  // Desseleciona as duas para o restante do fluxo seguir como antes.
+  await page.getByRole("button", { name: "Cluster", exact: true }).click();
+  await page.getByRole("button", { name: "Tensão Progressiva", exact: true }).click();
+  await expect(page.getByLabel("Reps por bloco de Cluster")).toHaveCount(0);
+  await expect(page.getByLabel("Degraus prescritos de Tensão Progressiva")).toHaveCount(0);
   // Painel da tela clean por exercício: só editar técnicas, adicionar
   // queda, outro lado e aquecimento. Comentário é da planilha, não
   // aparece aqui. As quedas prescritas sempre aparecem no registro;

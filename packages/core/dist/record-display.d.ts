@@ -1,4 +1,4 @@
-import type { PrescribedTechnique } from "./plans.js";
+import { type PrescribedTechnique } from "./plans.js";
 export type PlanRecordField = "extraSet" | "copyPrevious" | "lastSuggestion" | "comment" | "exerciseVideo" | "techniqueInfo" | "techniqueVideo" | "personalRecord" | "restHint";
 export type ExerciseRecordField = "drops" | "otherSide" | "warmup" | "editTechniques";
 export type RecordField = PlanRecordField | ExerciseRecordField;
@@ -25,7 +25,8 @@ export declare const RECORD_FIELDS: RecordField[];
  * - qualquer técnica prescrita mostra o aviso ⚠️ com a descrição dela
  *   recolhida, para executar certo sem poluir a tela;
  * - "Aquecer Antes" libera o aquecimento;
- * - exercício unilateral/alternado libera o outro lado;
+ * - exercício unilateral/alternado libera o outro lado, e técnica
+ *   No-Stop também (alterna os lados sem parar), mesmo combinada;
  * - todo o resto nasce desligado: tela clean, só registrar, tempo e
  *   próximo. Vídeo, comentário, sugestão, máxima, editar técnicas e
  *   botões extras só aparecem se forem ligados na planilha.

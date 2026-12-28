@@ -11,7 +11,7 @@
 // para mudar, edita-se a planilha. "Adicionar série" saiu: fica só a
 // série extra.
 
-import type { PrescribedTechnique } from "./plans.js";
+import { techniqueRecordFields, type PrescribedTechnique } from "./plans.js";
 
 export type PlanRecordField =
   | "extraSet" | "copyPrevious" | "lastSuggestion" | "comment"
@@ -77,7 +77,8 @@ const normalize = (value: string): string =>
  * - qualquer técnica prescrita mostra o aviso ⚠️ com a descrição dela
  *   recolhida, para executar certo sem poluir a tela;
  * - "Aquecer Antes" libera o aquecimento;
- * - exercício unilateral/alternado libera o outro lado;
+ * - exercício unilateral/alternado libera o outro lado, e técnica
+ *   No-Stop também (alterna os lados sem parar), mesmo combinada;
  * - todo o resto nasce desligado: tela clean, só registrar, tempo e
  *   próximo. Vídeo, comentário, sugestão, máxima, editar técnicas e
  *   botões extras só aparecem se forem ligados na planilha.
@@ -89,7 +90,8 @@ export function defaultRecordDisplay(
   const name = normalize(exerciseName);
   return {
     drops: false,
-    otherSide: /unilateral|alternad|um lado|uma perna|um braco/.test(name),
+    otherSide: /unilateral|alternad|um lado|uma perna|um braco/.test(name) ||
+      techniqueRecordFields(techniques).otherSide,
     extraSet: false,
     warmup: techniques.some((t) => normalize(t.name).includes("aquec")),
     copyPrevious: false,
