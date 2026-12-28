@@ -377,3 +377,17 @@ li.card { padding: 8px 8px 8px 16px; }
 .day-comment textarea { width: 100%; box-sizing: border-box; padding: 11px 12px;
   border-radius: 12px; border: 1px solid var(--border-strong); background: var(--input);
   color: var(--text); font: inherit; resize: vertical; }
+
+/* Confirmação "quer salvar antes de fechar?": modal de verdade sobre
+   o editor (e sobre o cronômetro), não mensagem no rodapé. */
+.confirm-overlay { position: fixed; inset: 0; z-index: 60;
+  background: rgba(0,0,0,0.66); display: flex; align-items: center;
+  justify-content: center; padding: 20px 16px; }
+.confirm-sheet { width: min(420px, 100%); background: var(--surface-2);
+  border: 1px solid var(--border-strong); border-radius: 20px;
+  padding: 20px; display: flex; flex-direction: column; gap: 10px;
+  box-shadow: 0 18px 48px rgba(0,0,0,0.65); }
+.confirm-sheet h3 { margin: 0; }
+.confirm-sheet p { margin: 0; color: var(--muted); line-height: 1.45; }
+.confirm-actions { display: flex; flex-direction: column; gap: 8px; margin-top: 6px; }
+.confirm-actions button { width: 100%; }

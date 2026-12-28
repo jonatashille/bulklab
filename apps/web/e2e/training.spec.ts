@@ -50,9 +50,10 @@ test("treino: execução, registro com drop, semana seguinte e offline", async (
         rest_min: 60, rest_max: 90, variation: "", note: "",
         group_key: null, group_kind: null, group_rest_sec: null, record_display: null },
       { id: "item-5", plan_id: "plan-2", day_id: "day-3", exercise_id: 1,
-        display_name: "Supino Cluster", position: 2, sets: 1, reps_label: "15",
+        display_name: "Supino Cluster", position: 2, sets: 2, reps_label: "15",
         rest_min: 60, rest_max: 90, variation: "", note: "",
-        group_key: null, group_kind: null, group_rest_sec: null, record_display: null },
+        group_key: null, group_kind: null, group_rest_sec: null,
+        record_display: { otherSide: true } },
       { id: "item-6", plan_id: "plan-2", day_id: "day-3", exercise_id: 3,
         display_name: "Tríceps Testa", position: 3, sets: 2, reps_label: "NO REPS",
         rest_min: 60, rest_max: 90, variation: "", note: "",
@@ -337,10 +338,26 @@ test("treino: execução, registro com drop, semana seguinte e offline", async (
   await expect(page.getByRole("dialog", { name: /Registrar Supino Reto/ })).toBeVisible();
   await page.getByLabel("Repetições da série 1").fill("9");
   await page.getByLabel("Carga da série 1").fill("85");
-  // Fechar com registro sem salvar pergunta se quer salvar.
+  // Fechar com registro sem salvar pergunta se quer salvar num modal
+  // de verdade sobre a tela (não mensagem no rodapé): Cancelar volta
+  // ao registro com o dado lá; Esc abre de novo e tocar fora da
+  // pergunta cancela; o ✕ abre e "Salvar e fechar" fecha salvando.
   await page.getByRole("button", { name: "Fechar", exact: true }).click();
-  await expect(page.getByRole("alertdialog", { name: "Salvar alterações?" })).toBeVisible();
-  await page.getByRole("button", { name: "Salvar e fechar" }).click();
+  const confirm = page.getByRole("alertdialog", { name: "Salvar alterações?" });
+  await expect(confirm).toBeVisible();
+  await expect(confirm.getByRole("heading", { name: "Quer salvar antes de fechar?" })).toBeVisible();
+  await expect(page.locator(".confirm-overlay")).toBeVisible();
+  await confirm.getByRole("button", { name: "Cancelar" }).click();
+  await expect(confirm).toHaveCount(0);
+  await expect(page.getByLabel("Repetições da série 1")).toHaveValue("9");
+  await page.keyboard.press("Escape");
+  await expect(confirm).toBeVisible();
+  await page.locator(".confirm-overlay").click({ position: { x: 4, y: 4 } });
+  await expect(confirm).toHaveCount(0);
+  await expect(page.getByRole("dialog", { name: /Registrar Supino Reto/ })).toBeVisible();
+  await page.getByRole("button", { name: "Fechar registro" }).click();
+  await expect(confirm).toBeVisible();
+  await confirm.getByRole("button", { name: "Salvar e fechar" }).click();
   // Salvo em andamento: não concluiu, exercício continua atual e as
   // linhas em branco voltam ao reabrir.
   await expect(page.getByText(/em andamento/)).toBeVisible();
@@ -442,13 +459,24 @@ test("treino: execução, registro com drop, semana seguinte e offline", async (
   expect(ladderSaved.sets[0].ladder).toEqual({ step: 3, partial: 2 });
   await page.getByRole("button", { name: "Fechar", exact: true }).click();
 
-  // Cluster: digita o total e a leitura de blocos sai sozinha.
+  // Cluster: parte fixa uma vez só no topo, junto do ⚠️; embaixo de
+  // cada série/lado só a leitura curta, sem repetir a frase inteira.
   await page.locator(".exercise-card", { hasText: "Supino Cluster" }).click();
-  await page.getByLabel("Repetições da série 1").fill("16");
-  await expect(page.getByText(/16 reps = 5 blocos de 3 \+ 1 onde quebrou/)).toBeVisible();
-  await expect(page.getByText(/descanso de 10s entre blocos/)).toBeVisible();
+  await expect(page.getByText(/blocos de 3 reps · 10s entre blocos/)).toHaveCount(1);
+  await page.getByLabel("Repetições da série 1").fill("10");
+  await page.getByLabel("Repetições da outro lado da série 1").fill("10");
+  await expect(page.locator(".cluster-reading")).toHaveCount(2);
+  await expect(page.locator(".cluster-reading").first()).toHaveText("= 3 blocos de 3 + 1");
+  await expect(page.locator(".cluster-reading").nth(1)).toHaveText("= 3 blocos de 3 + 1");
+  await expect(page.getByText(/Cluster: blocos/)).toHaveCount(0);
+  await expect(page.getByText(/10 reps =/)).toHaveCount(0);
+  await expect(page.getByText(/blocos de 3 reps · 10s entre blocos/)).toHaveCount(1);
+  await page.getByLabel("Repetições da série 2").fill("15");
+  await expect(page.locator(".cluster-reading")).toHaveCount(3);
+  await expect(page.locator(".cluster-reading").nth(2)).toHaveText("= 5 blocos de 3");
   await page.getByRole("button", { name: "Fechar", exact: true }).click();
-  await page.getByRole("button", { name: "Fechar sem salvar" }).click();
+  await page.getByRole("alertdialog", { name: "Salvar alterações?" })
+    .getByRole("button", { name: "Fechar sem salvar" }).click();
 
   // Contração de Pico + No-Stop: outro lado aparece sempre, mesmo
   // sem ser exercício unilateral e sem ligar na configuração.

@@ -349,3 +349,21 @@ Nove ajustes anotados por Jonatas testando, implementados de uma vez:
    quedas conforme prescrito, escada e cluster idem. Derivação de
    todas as técnicas combinadas em `techniqueRecordFields` no core,
    com testes.
+
+## Correções dos testes de 28/12/2026
+
+Dois erros encontrados por Jonatas testando o deploy da lista das 21h:
+
+1. **Cluster sem repetição**: a parte fixa ("blocos de 3 reps · 10s
+   entre blocos") aparece uma vez só no topo do registro, junto do ⚠️
+   da técnica. Embaixo de cada série/lado fica só a leitura curta
+   ("= 3 blocos de 3 + 1"), e série em branco não mostra leitura
+   nenhuma. Leitura curta em `clusterReading` (`shortLabel`), com
+   testes.
+2. **"Quer salvar antes de fechar?" é modal de verdade**: fechar com
+   registro não salvo (botão Fechar, ✕, Esc ou tocar fora do editor)
+   abre um modal sobre a tela — inclusive sobre o cronômetro — com
+   "Salvar e fechar", "Fechar sem salvar" e "Cancelar". Cancelar (ou
+   Esc/tocar fora da pergunta) volta ao registro sem fechar nada. Saiu
+   a mensagem no rodapé que só trocava os botões e parecia não fazer
+   nada ao tocar no ✕.

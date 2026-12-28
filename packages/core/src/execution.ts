@@ -506,12 +506,16 @@ export interface ClusterReading {
   /** Reps no bloco em que quebrou (0 = fechou exato). */
   remainder: number;
   label: string;
+  /** Leitura curta para embaixo da série: "= 5 blocos de 3 + 1". */
+  shortLabel: string;
 }
 
 /**
  * Leitura do total de reps em blocos de Cluster: 16 reps em blocos de
  * 3 = "5 blocos de 3 + 1 onde quebrou"; fechando exato, sem o resto.
- * Total ausente/não positivo ou bloco menor que 1 não tem leitura.
+ * A leitura curta ("= 5 blocos de 3 + 1") vai embaixo de cada série,
+ * sem repetir a parte fixa da técnica. Total ausente/não positivo ou
+ * bloco menor que 1 não tem leitura.
  */
 export function clusterReading(
   totalReps: number | null, blockReps: number,
@@ -524,6 +528,7 @@ export function clusterReading(
   return {
     blocks, remainder,
     label: remainder > 0 ? `${base} + ${remainder} onde quebrou` : base,
+    shortLabel: remainder > 0 ? `= ${base} + ${remainder}` : `= ${base}`,
   };
 }
 

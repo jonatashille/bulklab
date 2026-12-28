@@ -503,21 +503,21 @@ describe("escada da Tensão Progressiva", () => {
 describe("leitura de Cluster", () => {
   it("blocos inteiros mais onde quebrou", () => {
     expect(clusterReading(16, 3)).toEqual(
-      { blocks: 5, remainder: 1, label: "5 blocos de 3 + 1 onde quebrou" });
+      { blocks: 5, remainder: 1, label: "5 blocos de 3 + 1 onde quebrou", shortLabel: "= 5 blocos de 3 + 1" });
     expect(clusterReading(17, 3)).toEqual(
-      { blocks: 5, remainder: 2, label: "5 blocos de 3 + 2 onde quebrou" });
+      { blocks: 5, remainder: 2, label: "5 blocos de 3 + 2 onde quebrou", shortLabel: "= 5 blocos de 3 + 2" });
   });
   it("fechando exato, sem resto; singular com 1 bloco", () => {
     expect(clusterReading(15, 3)).toEqual(
-      { blocks: 5, remainder: 0, label: "5 blocos de 3" });
+      { blocks: 5, remainder: 0, label: "5 blocos de 3", shortLabel: "= 5 blocos de 3" });
     expect(clusterReading(3, 3)).toEqual(
-      { blocks: 1, remainder: 0, label: "1 bloco de 3" });
+      { blocks: 1, remainder: 0, label: "1 bloco de 3", shortLabel: "= 1 bloco de 3" });
     expect(clusterReading(4, 3)).toEqual(
-      { blocks: 1, remainder: 1, label: "1 bloco de 3 + 1 onde quebrou" });
+      { blocks: 1, remainder: 1, label: "1 bloco de 3 + 1 onde quebrou", shortLabel: "= 1 bloco de 3 + 1" });
   });
   it("sem fechar o primeiro bloco", () => {
     expect(clusterReading(2, 3)).toEqual(
-      { blocks: 0, remainder: 2, label: "0 blocos de 3 + 2 onde quebrou" });
+      { blocks: 0, remainder: 2, label: "0 blocos de 3 + 2 onde quebrou", shortLabel: "= 0 blocos de 3 + 2" });
   });
   it("inválido não tem leitura", () => {
     expect(clusterReading(null, 3)).toBeNull();

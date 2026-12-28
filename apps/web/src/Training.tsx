@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import {
   DAY_LABELS, SCOPE_LABELS, cleanSets, clusterReading, copyPreviousSeries,
   countedSets, dayAutoCompletes, ensureOtherSidePerSet, initialSets,
@@ -1155,12 +1156,14 @@ function DayComment({ initial, onSave }: {
  * para baixo abre o texto ao clicar (e fecha de novo), sem poluir a
  * tela. Sem descrição cadastrada, mostra só o aviso.
  */
-function TechniqueInfo({ name, scopeLabel, description }: {
+function TechniqueInfo({ name, scopeLabel, description, detail }: {
   name: string; scopeLabel: string; description: string | null;
+  detail?: string | null;
 }) {
   const [open, setOpen] = useState(false);
+  const head = `⚠️ ${name} — ${scopeLabel}${detail ? ` · ${detail}` : ""}`;
   if (!description) {
-    return <span className="hint">⚠️ {name} — {scopeLabel}</span>;
+    return <span className="hint">{head}</span>;
   }
   return (
     <span className="technique-info">
@@ -1168,7 +1171,7 @@ function TechniqueInfo({ name, scopeLabel, description }: {
         aria-expanded={open}
         aria-label={`Descrição da técnica ${name}`}
         onClick={(e) => { e.stopPropagation(); setOpen(!open); }}>
-        <span>⚠️ {name} — {scopeLabel}</span>
+        <span>{head}</span>
         <span aria-hidden="true">{open ? "▾" : "▸"}</span>
       </button>
       {open && <span className="hint technique-info-body">{description}</span>}
@@ -1236,12 +1239,16 @@ function RecordEditor({ items, exerciseById, techniqueById, allTechniques, techs
   const apis = useRef(new Map<string, ItemEditorApi>());
   const [confirmClose, setConfirmClose] = useState(false);
 
-  // Fechar com registro nos campos sem salvar pergunta se quer salvar.
+  // Fechar com registro nos campos sem salvar pergunta se quer salvar,
+  // num modal sobre a tela (botão Fechar, ✕, Esc ou tocar fora chegam
+  // todos aqui). Com a pergunta aberta, Esc/tocar fora cancela a
+  // pergunta e volta ao registro, sem fechar nada.
   const requestClose = useCallback(() => {
+    if (confirmClose) { setConfirmClose(false); return; }
     const anyDirty = items.some((item) => apis.current.get(item.id)?.dirty());
     if (anyDirty) setConfirmClose(true);
     else onCancel();
-  }, [items, onCancel]);
+  }, [items, onCancel, confirmClose]);
   useEffect(() => { onRegisterClose(requestClose); }, [onRegisterClose, requestClose]);
 
   const saveAll = (conclude: boolean) => {
@@ -1266,20 +1273,35 @@ function RecordEditor({ items, exerciseById, techniqueById, allTechniques, techs
           registerApi={(api) => { apis.current.set(item.id, api); }}
           onSave={(payload) => onSave(item.id, payload)} />
       ))}
-      {confirmClose ? (
-        <div className="form" role="alertdialog" aria-label="Salvar alterações?">
-          <p>Você tem registro nos campos sem salvar. Quer salvar antes de fechar?</p>
-          <div className="row">
-            <button type="button" onClick={() => saveAll(false)}>Salvar e fechar</button>
-            <button type="button" className="ghost" onClick={onCancel}>Fechar sem salvar</button>
-            <button type="button" className="ghost" onClick={() => setConfirmClose(false)}>Cancelar</button>
-          </div>
-        </div>
-      ) : (
-        <div className="row">
-          <button type="button" onClick={() => saveAll(true)}>Concluir registro</button>
-          <button type="button" className="ghost" onClick={requestClose}>Fechar</button>
-        </div>
+      <div className="row">
+        <button type="button" onClick={() => saveAll(true)}>Concluir registro</button>
+        <button type="button" className="ghost" onClick={requestClose}>Fechar</button>
+      </div>
+      {confirmClose && createPortal(
+        <div className="confirm-overlay" onClick={() => setConfirmClose(false)}>
+          <section className="confirm-sheet" role="alertdialog" aria-modal="true"
+            aria-label="Salvar alterações?"
+            aria-describedby="confirm-close-text"
+            onClick={(e) => e.stopPropagation()}>
+            <h3>Quer salvar antes de fechar?</h3>
+            <p id="confirm-close-text">
+              Você tem registro nos campos sem salvar.
+            </p>
+            <div className="confirm-actions">
+              <button type="button" autoFocus onClick={() => saveAll(false)}>
+                Salvar e fechar
+              </button>
+              <button type="button" className="ghost" onClick={onCancel}>
+                Fechar sem salvar
+              </button>
+              <button type="button" className="ghost"
+                onClick={() => setConfirmClose(false)}>
+                Cancelar
+              </button>
+            </div>
+          </section>
+        </div>,
+        document.body,
       )}
       <p className="hint">
         Salvar e fechar com série em branco mantém o registro em andamento;
@@ -1443,8 +1465,16 @@ function ItemEditor({ item, exercise, prescribed, existing, allTechniques,
       {display.techniqueInfo && prescribed.map((t) => (
         <TechniqueInfo key={t.techniqueId} name={t.name}
           scopeLabel={SCOPE_LABELS[t.scope]}
-          description={techniqueById.get(t.techniqueId)?.description ?? null} />
+          description={techniqueById.get(t.techniqueId)?.description ?? null}
+          detail={fields.cluster && t.name.toLowerCase() === "cluster"
+            ? `blocos de ${fields.cluster.blockReps} reps · ${fields.cluster.blockRestSec}s entre blocos`
+            : null} />
       ))}
+      {!display.techniqueInfo && fields.cluster && (
+        <p className="hint">
+          ⚠️ Cluster — blocos de {fields.cluster.blockReps} reps · {fields.cluster.blockRestSec}s entre blocos
+        </p>
+      )}
       <div className="chips">
         {display.exerciseVideo && exercise?.video_url && (
           <button type="button" className="chip" onClick={() => setVideo(exercise.video_url)}>
@@ -1626,11 +1656,8 @@ function ItemEditor({ item, exercise, prescribed, existing, allTechniques,
               </p>
             </div>
           )}
-          {clusterTech && (
-            <p className="hint cluster-reading">
-              Cluster: blocos de {clusterTech.blockReps} reps · descanso de {clusterTech.blockRestSec}s entre blocos
-              {reading ? ` · ${set.reps} reps = ${reading.label}` : ""}
-            </p>
+          {clusterTech && reading && (
+            <p className="hint cluster-reading">{reading.shortLabel}</p>
           )}
           <div className={bodyweight ? "chips copy-row bodyweight" : "chips copy-row"}>
             {display.copyPrevious && isSeriesEnd && hasPreviousSeries && (
