@@ -6,6 +6,7 @@ import {
 } from "@bulklab/core";
 import { supabase } from "./supabase";
 import Catalog from "./Catalog";
+import HistoryArea from "./History";
 import Plans from "./Plans";
 import Training, { RestTimer, type ExerciseTimerContext } from "./Training";
 import { loadCache } from "./sync";
@@ -35,7 +36,7 @@ type InstallPrompt = Event & {
 
 export default function App() {
   const [state, setState] = useState<State>({ kind: "loading" });
-  const [area, setArea] = useState<"catalog" | "plans" | "training" | "account">(initialArea);
+  const [area, setArea] = useState<"catalog" | "plans" | "training" | "history" | "account">(initialArea);
   const navigatedRef = useRef(false);
   const [sheetOpen, setSheetOpen] = useState(false);
   // Exercício aberto na folha de registro (relógio de descanso):
@@ -162,17 +163,19 @@ export default function App() {
   };
 
   if (state.kind === "signed-in") {
-    const go = (next: "catalog" | "plans" | "training" | "account") => { navigatedRef.current = true; setArea(next); };
+    const go = (next: "catalog" | "plans" | "training" | "history" | "account") => { navigatedRef.current = true; setArea(next); };
     const areas = [
       { key: "training" as const, label: "Treino" },
       { key: "plans" as const, label: "Planilhas" },
       { key: "catalog" as const, label: "Catálogo" },
+      { key: "history" as const, label: "Histórico" },
     ];
     return (
       <main className={sheetOpen ? "catalog app-shell sheet-open" : "catalog app-shell"}>
         <header className="app-header">
           <h1>{area === "plans" ? "Planilhas"
             : area === "training" ? "Treino"
+            : area === "history" ? "Histórico"
             : area === "account" ? "Perfil" : "Catálogo"}</h1>
           <img className="logo-mini" src="/logo.png" alt="" />
         </header>
@@ -180,6 +183,7 @@ export default function App() {
           {area === "plans"
             ? <Plans onGoTraining={() => go("training")} />
             : area === "training" ? <Training />
+            : area === "history" ? <HistoryArea />
             : area === "account" ? (
               <section className="card account-screen" aria-label="Perfil">
                 <div className="account-head">
@@ -199,12 +203,7 @@ export default function App() {
                     </p>
                     <p className="hint">{state.email}</p>
                   </div>
-                  <img className="logo-small account-logo"
-                    src="/logo.png" alt="BulkLab" />
                 </div>
-                <button type="button" className="account-item" disabled>
-                  Histórico · em breve
-                </button>
                 <div className="account-theme">
                   <span>Tema</span>
                   <ThemePicker value={theme} onChange={chooseTheme} />
@@ -359,7 +358,7 @@ function ThemeIcon({ preference }: { preference: ThemePreference }) {
 }
 
 /** Ícone monocromático de cada área da barra/coluna de navegação. */
-function AreaIcon({ area }: { area: "catalog" | "plans" | "training" }) {
+function AreaIcon({ area }: { area: "catalog" | "plans" | "training" | "history" }) {
   const common = {
     width: 22, height: 22, viewBox: "0 0 24 24", fill: "none",
     stroke: "currentColor", strokeWidth: 1.8,
@@ -380,6 +379,15 @@ function AreaIcon({ area }: { area: "catalog" | "plans" | "training" }) {
       <svg {...common}>
         <rect x="5" y="3.5" width="14" height="17" rx="2" />
         <path d="M9 8.5h6M9 12.5h6M9 16.5h4" />
+      </svg>
+    );
+  }
+  if (area === "history") {
+    // Gráfico de evolução
+    return (
+      <svg {...common}>
+        <path d="M4 4v16h16" />
+        <path d="M7 15l4-5 3 3 5-7" />
       </svg>
     );
   }

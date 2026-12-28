@@ -9,17 +9,18 @@ import {
   adjustRemainingSeconds, clampRestBubblePosition, cleanSets, clusterReading,
   copyPreviousSeries,
   countedSets, dayAutoCompletes, dayFocusLabel, ensureOtherSidePerSet,
-  formatRestClock, initialSets, initialTrainingDay, isExecutionFinished,
+  exerciseHistory, filterByCombo, formatRestClock, historyMaximum,
+  historyVolume, initialSets, initialTrainingDay, isExecutionFinished,
   isRecordComplete,
   isRecordConcluded, isWeekUnlocked, ladderShownSteps, ladderTotal,
-  lastRecordFor, maxLoad, nextRestBubbleFlags, openWeek,
+  latestReset, maxLoad, nextRestBubbleFlags, openWeek,
   parseRestBubblePosition,
   parseWeeksOpenPreference,
-  personalRecord, plannedDate, prescriptionLabel, pushWeek,
+  plannedDate, prescriptionLabel, pushWeek,
   recordSaveStatus, resolveRecordDisplay, restBeepPlan,
   restBubbleMode, restBubblePositionValue, restTimerProgress,
-  seriesNumberForRow, setDividerAfter, setsVolume, skipWeek,
-  suggestedRestSeconds, swapDays, techniqueAppliesToRow,
+  seriesNumberForRow, setDividerAfter, skipWeek,
+  suggestedRestSeconds, swapDays, techniqueAppliesToRow, techniqueComboKey,
   techniqueRecordFields, techniqueTagLabel, validateTechniques,
   weekSummary, weeksOpenPreferenceValue, withTechniqueParamDefaults,
   youtubeEmbedUrl,
@@ -31,6 +32,10 @@ import {
 import { supabase } from "./supabase";
 import { Collapsible, ContextMenu, WeekGrid } from "./ui";
 import { flushQueue, loadCache, onQueueChange, queueMutation, saveCache } from "./sync";
+import {
+  ExerciseHistory, mapHistoryRecords,
+  type HistoryData, type ResetRow,
+} from "./History";
 
 interface Plan { id: string; name: string; readonly: boolean; draft: boolean; availability: string; record_display: RecordDisplayOverrides | null; }
 interface Week { id: string; plan_id: string; week_number: number; }
@@ -80,12 +85,13 @@ interface Snapshot {
   items: Item[]; itemTechs: ItemTech[]; planOwn: PlanOwn[];
   exercises: Exercise[]; techniques: Technique[]; executions: Execution[];
   execDays: ExecDay[]; records: RecordRow[]; execOwn: ExecOwn[];
+  resets: ResetRow[];
 }
 
 const EMPTY: Snapshot = {
   ownerId: "", plans: [], weeks: [], planDays: [], items: [], itemTechs: [],
   planOwn: [], exercises: [], techniques: [], executions: [], execDays: [],
-  records: [], execOwn: [],
+  records: [], execOwn: [], resets: [],
 };
 
 const DAY_SHORT: Record<string, string> = {
@@ -724,7 +730,10 @@ export function RestTimer({ suggestedSeconds, contextKey, visible, onBubbleTap }
 let initialDayChosen = false;
 
 export default function Training() {
-  const [data, setData] = useState<Snapshot>(() => loadCache<Snapshot>() ?? EMPTY);
+  const [data, setData] = useState<Snapshot>(() => {
+    const cached = loadCache<Partial<Snapshot>>();
+    return cached ? { ...EMPTY, ...cached, resets: cached.resets ?? [] } : EMPTY;
+  });
   const [loading, setLoading] = useState(true);
   const [offline, setOffline] = useState(false);
   const [pending, setPending] = useState(0);
@@ -733,6 +742,8 @@ export default function Training() {
   const [weekNumber, setWeekNumber] = useState<number | null>(null);
   const [execDayId, setExecDayId] = useState<string | null>(null);
   const [editing, setEditing] = useState<string[] | null>(null); // plan_item ids (grupo)
+  const [historyExercise, setHistoryExercise] =
+    useState<{ id: number; name: string } | null>(null);
   const [startPlanId, setStartPlanId] = useState<string | null>(null);
   const [choosingPlan, setChoosingPlan] = useState(false);
   const [warnStartOther, setWarnStartOther] = useState(false);
@@ -771,17 +782,18 @@ export default function Training() {
         new Promise((r) => setTimeout(r, 8000)),
       ]);
       const [plans, weeks, planDays, items, itemTechs, planOwn, exercises,
-        techniques, executions, execDays, records, execOwn] = await Promise.all([
+        techniques, executions, execDays, records, execOwn, resets] = await Promise.all([
         fetchAll<Plan>("plans"), fetchAll<Week>("plan_weeks"),
         fetchAll<PlanDay>("plan_days"), fetchAll<Item>("plan_items"),
         fetchAll<ItemTech>("plan_item_techniques"), fetchAll<PlanOwn>("plan_day_own_items"),
         fetchAll<Exercise>("exercises"), fetchAll<Technique>("techniques"),
         fetchAll<Execution>("executions"), fetchAll<ExecDay>("execution_days"),
         fetchAll<RecordRow>("execution_records"), fetchAll<ExecOwn>("execution_own_items"),
+        fetchAll<ResetRow>("personal_record_resets"),
       ]);
       const snap: Snapshot = {
         ownerId, plans, weeks, planDays, items, itemTechs, planOwn, exercises,
-        techniques, executions, execDays, records, execOwn,
+        techniques, executions, execDays, records, execOwn, resets,
       };
       setData(snap);
       saveCache(snap);
@@ -889,6 +901,26 @@ export default function Training() {
   const exerciseById = useMemo(() => new Map(data.exercises.map((e) => [e.id, e])), [data.exercises]);
   const techniqueById = useMemo(() => new Map(data.techniques.map((t) => [t.id, t])), [data.techniques]);
   const planById = useMemo(() => new Map(data.plans.map((p) => [p.id, p])), [data.plans]);
+
+  // Bloco 4: mesmo snapshot alimenta histórico, máxima e volume.
+  const historyData: HistoryData = {
+    ownerId: data.ownerId, plans: data.plans, planDays: data.planDays,
+    items: data.items, exercises: data.exercises,
+    executions: data.executions, execDays: data.execDays,
+    records: data.records, resets: data.resets,
+  };
+  const historyRecords = mapHistoryRecords(historyData).map((m) => m.core);
+  const historyResets = data.resets.map((r) => ({
+    exerciseId: r.exercise_id, comboKey: r.technique_combo,
+    resetAt: r.reset_at,
+  }));
+  const maximumFor = (exerciseId: number, techniqueIds: number[]) => {
+    const comboKey = techniqueComboKey(techniqueIds);
+    return historyMaximum(
+      filterByCombo(exerciseHistory(historyRecords, exerciseId), comboKey),
+      latestReset(historyResets, exerciseId, comboKey),
+    );
+  };
 
   const active = data.executions.find((e) => e.status === "active") ?? null;
   const execution = data.executions.find((e) => e.id === execId) ?? active;
@@ -1085,7 +1117,8 @@ export default function Training() {
     return r !== null && isRecordConcluded(r.status);
   }).length;
   const daySets = dayRecords.reduce((acc, r) => acc + countedSets(r.sets), 0);
-  const dayVolume = dayRecords.reduce((acc, r) => acc + setsVolume(r.sets), 0);
+  const dayVolume = historyVolume(
+    historyRecords.filter((r) => dayRecords.some((d) => d.id === r.id)));
   const summary = execution ? weekSummary(coreDays,
     data.weeks.filter((w) => w.plan_id === execution.plan_id).length) : null;
   const focusLabel = dayFocusLabel(planDay?.focus,
@@ -1344,14 +1377,10 @@ export default function Training() {
                             const display = resolveRecordDisplay(
                               techs, planById.get(item.plan_id)?.record_display,
                               item.record_display, name);
-                            const pr = display.personalRecord ? personalRecord(
-                              data.records.map((r) => ({
-                                exerciseId: r.exercise_id,
-                                techniqueIds: r.techniques.map((t) => t.id),
-                                recordedOn: r.recorded_on, sets: r.sets,
-                              })),
-                              item.exercise_id, techs.map((t) => t.techniqueId),
-                            ) : null;
+                            const pr = display.personalRecord
+                              ? maximumFor(item.exercise_id,
+                                  techs.map((t) => t.techniqueId))
+                              : null;
                             return (
                               <div key={item.id} className="exercise-entry">
                                 <div className="row-between item-head">
@@ -1376,6 +1405,12 @@ export default function Training() {
                                   <span className="item-actions" onClick={(e) => e.stopPropagation()}>
                                     {canRegister && <span className="card-chevron" aria-hidden="true">›</span>}
                                     <ContextMenu label={`Ações de ${name}`} actions={[
+                                      {
+                                        label: "Histórico",
+                                        onClick: () => setHistoryExercise({
+                                          id: item.exercise_id, name,
+                                        }),
+                                      },
                                       ...(canRegister && (!record || record.status === "in_progress") ? [{
                                         label: "Pular exercício",
                                         onClick: () => saveRecord(item, {
@@ -1419,7 +1454,7 @@ export default function Training() {
                                     restMin: item.rest_min, restMax: item.rest_max,
                                   })}
                                   {item.variation ? ` · ${item.variation}` : ""}
-                                  {pr !== null ? ` · máxima ${pr} kg` : ""}
+                                  {pr !== null ? ` · máxima ${pr.metric.label}` : ""}
                                 </span>
                                 {display.techniqueInfo && techs.map((t) => (
                                   <TechniqueInfo key={t.techniqueId} name={t.name}
@@ -1519,6 +1554,7 @@ export default function Training() {
                 techsOf={techsOf}
                 recordOf={recordOf}
                 allRecords={data.records}
+                historyData={historyData}
                 planDisplay={execution ? planById.get(execution.plan_id)?.record_display ?? null : null}
                 onCancel={closeEditor}
                 onRegisterClose={(fn) => { editorRequestClose.current = fn; }}
@@ -1535,6 +1571,30 @@ export default function Training() {
           </div>
         );
       })()}
+
+      {historyExercise && (
+        <div className="modal-overlay" onClick={() => setHistoryExercise(null)}>
+          <section className="modal-sheet" role="dialog" aria-modal="true"
+            aria-label={`Histórico de ${historyExercise.name}`}
+            onClick={(e) => e.stopPropagation()}>
+            <div className="row-between modal-head">
+              <h3>{historyExercise.name}</h3>
+              <button type="button" className="icon-button"
+                aria-label="Fechar histórico"
+                onClick={() => setHistoryExercise(null)}>✕</button>
+            </div>
+            <ExerciseHistory exerciseId={historyExercise.id}
+              exerciseName={historyExercise.name} data={historyData}
+              onReset={(row) => mutate(
+                {
+                  ...data,
+                  resets: [...data.resets.filter((r) => r.id !== row.id), row],
+                },
+                [["personal_record_resets", "upsert", { ...row }]],
+              )} />
+          </section>
+        </div>
+      )}
 
       {warnStartOther && execution && (
         <div className="modal-overlay" onClick={() => setWarnStartOther(false)}>
@@ -1736,7 +1796,7 @@ interface ItemEditorApi {
 }
 
 function RecordEditor({ items, exerciseById, techniqueById, allTechniques, techsOf,
-  recordOf, allRecords, planDisplay, onCancel, onRegisterClose, onSave, onSaveAll, onDone }: {
+  recordOf, allRecords, historyData, planDisplay, onCancel, onRegisterClose, onSave, onSaveAll, onDone }: {
   items: Item[];
   exerciseById: Map<number, Exercise>;
   techniqueById: Map<number, Technique>;
@@ -1744,6 +1804,7 @@ function RecordEditor({ items, exerciseById, techniqueById, allTechniques, techs
   techsOf: (itemId: string) => PrescribedTechnique[];
   recordOf: (itemId: string) => RecordRow | null;
   allRecords: RecordRow[];
+  historyData: HistoryData;
   planDisplay: RecordDisplayOverrides | null;
   onCancel: () => void;
   onRegisterClose: (fn: () => void) => void;
@@ -1784,6 +1845,7 @@ function RecordEditor({ items, exerciseById, techniqueById, allTechniques, techs
           allTechniques={allTechniques}
           techniqueById={techniqueById}
           allRecords={allRecords}
+          historyData={historyData}
           planDisplay={planDisplay}
           registerApi={(api) => { apis.current.set(item.id, api); }}
           onSave={(payload) => onSave(item.id, payload)} />
@@ -1827,7 +1889,7 @@ function RecordEditor({ items, exerciseById, techniqueById, allTechniques, techs
 }
 
 function ItemEditor({ item, exercise, prescribed, existing, allTechniques,
-  techniqueById, allRecords, planDisplay, registerApi, onSave }: {
+  techniqueById, allRecords, historyData, planDisplay, registerApi, onSave }: {
   item: Item;
   exercise: Exercise | undefined;
   prescribed: PrescribedTechnique[];
@@ -1835,6 +1897,7 @@ function ItemEditor({ item, exercise, prescribed, existing, allTechniques,
   allTechniques: Technique[];
   techniqueById: Map<number, Technique>;
   allRecords: RecordRow[];
+  historyData: HistoryData;
   planDisplay: RecordDisplayOverrides | null;
   registerApi: (api: ItemEditorApi) => void;
   onSave: (payload: EditorPayload) => void;
@@ -1892,20 +1955,23 @@ function ItemEditor({ item, exercise, prescribed, existing, allTechniques,
   const [ladderShown, setLadderShown] = useState<Record<number, number>>({});
   const bodyweight = exercise?.modality === "peso corporal";
 
-  const last = lastRecordFor(
-    allRecords.filter((r) => r.id !== existing?.id).map((r) => ({
-      exerciseId: r.exercise_id, techniqueIds: r.techniques.map((t) => t.id),
-      recordedOn: r.recorded_on, sets: r.sets,
-    })),
-    item.exercise_id, techniqueIds,
+  // Sugestão da última vez e máxima: só registro feito, fora de dia
+  // pulado, na combinação exata; a máxima respeita o reset dela.
+  const comboHistory = filterByCombo(
+    exerciseHistory(
+      mapHistoryRecords(historyData).map((m) => m.core), item.exercise_id),
+    techniqueComboKey(techniqueIds),
   );
-  const pr = personalRecord(
-    allRecords.map((r) => ({
-      exerciseId: r.exercise_id, techniqueIds: r.techniques.map((t) => t.id),
-      recordedOn: r.recorded_on, sets: r.sets,
+  const lastCore = comboHistory.find((r) => r.id !== existing?.id) ?? null;
+  const last = lastCore
+    ? allRecords.find((r) => r.id === lastCore.id) ?? null : null;
+  const pr = historyMaximum(comboHistory, latestReset(
+    historyData.resets.map((r) => ({
+      exerciseId: r.exercise_id, comboKey: r.technique_combo,
+      resetAt: r.reset_at,
     })),
-    item.exercise_id, techniqueIds,
-  );
+    item.exercise_id, techniqueComboKey(techniqueIds),
+  ));
 
   const patchSet = (index: number, patch: Partial<RecordedSet>) =>
     setSets(sets.map((s, i) => (i === index ? { ...s, ...patch } : s)));
@@ -1969,7 +2035,7 @@ function ItemEditor({ item, exercise, prescribed, existing, allTechniques,
       {(bodyweight || (display.personalRecord && pr !== null) || item.note) && (
         <p className="hint">
           {bodyweight ? "peso corporal (métrica por repetições)" : ""}
-          {display.personalRecord && pr !== null ? ` · máxima nesta combinação: ${pr} kg` : ""}
+          {display.personalRecord && pr !== null ? ` · máxima nesta combinação: ${pr.metric.label}` : ""}
           {item.note ? ` · ${item.note}` : ""}
         </p>
       )}
@@ -2001,7 +2067,7 @@ function ItemEditor({ item, exercise, prescribed, existing, allTechniques,
       )}
       {display.lastSuggestion && last && (
         <p className="hint">
-          Última vez ({fmtDate(last.recordedOn)}):{" "}
+          Última vez ({fmtDate(last.recorded_on)}):{" "}
           {last.sets.map((s) => `${s.reps ?? "-"}${s.loadKg !== null ? `×${s.loadKg}kg` : ""}`).join(" · ")}
           {" "}
           <button type="button" className="chip"

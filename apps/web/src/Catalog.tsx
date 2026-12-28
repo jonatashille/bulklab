@@ -12,6 +12,7 @@ import {
 } from "@bulklab/core";
 import { supabase } from "./supabase";
 import { Collapsible } from "./ui";
+import { ExerciseHistory } from "./History";
 
 interface ExerciseRow {
   id: number;
@@ -249,6 +250,10 @@ export default function Catalog({ embedded = false }: { embedded?: boolean }) {
           </Collapsible>
           {descriptionMessage && <p className="hint">{descriptionMessage}</p>}
         </>
+      )}
+      {selected.type === "exercise" && (
+        <ExerciseHistory exerciseId={selected.item.id}
+          exerciseName={selected.item.name} />
       )}
       {selected.item.aliases.length > 0 && (
         <p className="hint">Também conhecido como: {selected.item.aliases.join(", ")}</p>

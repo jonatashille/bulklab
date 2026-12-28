@@ -685,3 +685,35 @@ li.card { padding: 8px 8px 8px 16px; }
 @media (max-width: 480px) {
   .profile-avatar { width: 48px; height: 48px; }
 }
+
+/* --- Bloco 4: histórico, gráfico, máxima e volume --- */
+.history-exercise { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+.history-exercise h3 { margin: 0; }
+.history-max { align-items: flex-start; }
+.history-max-row {
+  width: 100%; display: flex; justify-content: space-between; gap: 12px;
+  background: transparent; color: var(--text); text-align: left;
+  padding: 10px 4px; border-radius: 10px; font-weight: 600;
+}
+.history-max-row:active { background: var(--surface-3); }
+.history-chart { width: 100%; height: auto; display: block; }
+.history-chart-grid { stroke: var(--border); stroke-width: 1; }
+.history-chart-axis { fill: var(--muted); font-size: 15px; }
+.history-chart-line { stroke: var(--accent); stroke-width: 3; stroke-linejoin: round; stroke-linecap: round; }
+.history-chart-hit { fill: transparent; }
+.history-chart-dot { fill: var(--surface); stroke: var(--accent); stroke-width: 3; }
+.history-chart-point { cursor: pointer; outline: none; }
+.history-chart-point.selected .history-chart-dot { fill: var(--accent); }
+.history-chart-point:focus-visible .history-chart-dot { stroke: var(--text); }
+.history-list .item, .history-days .item { width: 100%; }
+.history-record-detail {
+  display: flex; flex-direction: column; gap: 6px;
+  padding: 10px 14px 14px; min-width: 0;
+}
+.history-sets { margin: 0; padding-left: 18px; display: flex; flex-direction: column; gap: 3px; }
+.history-day { padding: 0; overflow: hidden; }
+.history-day > .item { border: 0; border-radius: 0; }
+.history-day-detail {
+  display: flex; flex-direction: column; gap: 10px;
+  padding: 0 14px 14px; min-width: 0;
+}

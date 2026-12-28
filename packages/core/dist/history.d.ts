@@ -1,0 +1,145 @@
+import { type DayStatus, type RecordStatus, type RecordedSet } from "./execution.js";
+export interface HistoryTechnique {
+    id: number;
+    name: string;
+    params?: Record<string, unknown>;
+}
+export interface HistoryRecord {
+    id: string;
+    exerciseId: number;
+    status: RecordStatus;
+    /** Estado do dia do registro; dia pulado não conta como feito. */
+    dayStatus: DayStatus;
+    recordedOn: string;
+    /** Instante da última gravação, para desempatar e para o reset. */
+    recordedAt: string;
+    techniques: HistoryTechnique[];
+    sets: RecordedSet[];
+    comment: string;
+    muscleGroup: string | null;
+    modality: string | null;
+}
+/**
+ * O que conta como feito no histórico: registro concluído ("done")
+ * fora de dia pulado. Em andamento e exercício pulado ficam fora do
+ * histórico, do gráfico, da máxima e do volume; registro feito em
+ * dia incompleto ou ainda pendente conta.
+ */
+export declare function isHistoryRecord(record: HistoryRecord): boolean;
+/** Histórico do exercício entre planilhas, do mais recente ao antigo. */
+export declare function exerciseHistory(records: HistoryRecord[], exerciseId: number): HistoryRecord[];
+/** Chave da combinação exata de técnicas realmente feitas no registro. */
+export declare function recordComboKey(record: HistoryRecord): string;
+/** Rótulo da combinação: "⚠️ Contração de Pico + Drop-Set" ou "Sem técnica". */
+export declare function comboLabel(techniques: HistoryTechnique[]): string;
+export interface ComboOption {
+    key: string;
+    label: string;
+    count: number;
+    latestOn: string;
+}
+/**
+ * Combinações presentes no histórico do exercício, da mais recente
+ * para a mais antiga (pelo último registro de cada uma).
+ */
+export declare function comboOptions(records: HistoryRecord[]): ComboOption[];
+/** Filtra pela combinação exata; null = todas as combinações. */
+export declare function filterByCombo(records: HistoryRecord[], comboKey: string | null): HistoryRecord[];
+export type MetricUnit = "kg" | "degrau" | "reps" | "s";
+export interface RecordMetric {
+    value: number;
+    unit: MetricUnit;
+    /** "80 kg", "degrau 4,5", "21 reps", "45 s". */
+    label: string;
+}
+/**
+ * Métrica do registro no gráfico e na máxima, sem aquecimento:
+ * escada da Tensão Progressiva pelo degrau alcançado; Cluster pelo
+ * maior total de reps de uma série; peso corporal por reps (segundos
+ * em exercício de tempo); o resto pela maior carga. Registro sem
+ * série válida não tem métrica (null).
+ */
+export declare function recordMetric(record: HistoryRecord): RecordMetric | null;
+export interface ChartPoint {
+    record: HistoryRecord;
+    metric: RecordMetric;
+}
+/**
+ * Pontos do gráfico em ordem cronológica (antigo → recente), só dos
+ * registros com métrica. A combinação já vem filtrada de fora.
+ */
+export declare function chartPoints(records: HistoryRecord[]): ChartPoint[];
+export interface RecordReset {
+    exerciseId: number;
+    comboKey: string;
+    /** Instante do reset (ISO). Só registro depois dele conta na máxima. */
+    resetAt: string;
+}
+/** Reset vigente da combinação (o mais recente), ou null. */
+export declare function latestReset(resets: RecordReset[], exerciseId: number, comboKey: string): RecordReset | null;
+/**
+ * Registro conta para a máxima depois do reset? Sem reset, conta.
+ * Com reset, só registro gravado depois do instante do reset — o
+ * histórico continua inteiro, a referência é que recomeça.
+ */
+export declare function countsAfterReset(record: HistoryRecord, reset: RecordReset | null): boolean;
+export interface HistoryMaximum {
+    metric: RecordMetric;
+    record: HistoryRecord;
+}
+/**
+ * Máxima da combinação exata (já filtrada de fora), respeitando o
+ * reset. Empate fica com o registro mais antigo que alcançou o valor.
+ * null quando nada conta (sem registro, sem métrica ou tudo antes do
+ * reset).
+ */
+export declare function historyMaximum(records: HistoryRecord[], reset: RecordReset | null): HistoryMaximum | null;
+/**
+ * Volume de um conjunto de registros em kg: reps × carga das séries
+ * válidas, incluindo quedas, outro lado e extras. Fora aquecimento
+ * (regra de setsVolume), peso corporal, registro não feito e dia
+ * pulado. Aeróbico/alongamento não são registros e nunca entram.
+ */
+export declare function historyVolume(records: HistoryRecord[]): number;
+export interface MuscleVolume {
+    muscleGroup: string;
+    volume: number;
+}
+/** Volume por grupo muscular, do maior para o menor; zero fica fora. */
+export declare function volumeByMuscleGroup(records: HistoryRecord[]): MuscleVolume[];
+export interface HistoryDayLike {
+    id: string;
+    executionId: string;
+    weekNumber: number;
+    plannedDate: string;
+    status: DayStatus;
+    comment: string;
+}
+export interface HistoryDaySummary<T extends HistoryDayLike> {
+    day: T;
+    records: HistoryRecord[];
+    exerciseCount: number;
+    setCount: number;
+    volume: number;
+    muscleVolumes: MuscleVolume[];
+}
+/**
+ * Dias treinados para a área Histórico, do mais recente ao mais
+ * antigo: dia com pelo menos um registro feito (dia pulado e dia só
+ * com registro em andamento/pulado ficam fora). A data de referência
+ * é a do registro mais recente do dia; sem registro feito, o dia não
+ * aparece. `recordsOf` entrega os registros de cada dia já montados.
+ */
+export declare function historyDaySummaries<T extends HistoryDayLike>(days: T[], recordsOf: (day: T) => HistoryRecord[]): HistoryDaySummary<T>[];
+export interface HistoryWeekSummary {
+    executionId: string;
+    weekNumber: number;
+    dayCount: number;
+    volume: number;
+    muscleVolumes: MuscleVolume[];
+}
+/**
+ * Resumo da semana (execução + número da semana) a partir dos dias já
+ * resumidos: quantos dias treinados, volume total e por grupo.
+ */
+export declare function historyWeekSummary<T extends HistoryDayLike>(summaries: HistoryDaySummary<T>[], executionId: string, weekNumber: number): HistoryWeekSummary;

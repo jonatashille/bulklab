@@ -54,17 +54,51 @@ export function formatRestClock(totalSec) {
     const ss = String(seconds % 60).padStart(2, "0");
     return `${mm}:${ss}`;
 }
+export const INITIAL_REST_BUBBLE_FLAGS = {
+    dismissed: false, finishedAlert: false,
+};
 /**
- * Bolha flutuante do descanso (pedido de Jonatas em 28/12/2026):
- * fechar o exercício com o descanso correndo — ou pausado com tempo
- * restante — mostra a bolha só com o tempo; tocar nela volta ao
- * exercício. Com a folha aberta ela some (o relógio completo está
- * na tela) e, ao zerar/parar, some também.
+ * Transições da bolha: começar/parar um descanso, abrir a folha do
+ * exercício (ele viu o relógio — e a bolha volta ao fechar de novo)
+ * e tocar na bolha limpam os dois sinais. Fechar a folha não muda
+ * nada (é aí que a bolha aparece). Zerar fora da tela levanta o
+ * alerta piscando, salvo se a bolha estava escondida no ✕; zerar
+ * dentro da tela não levanta alerta nenhum. O ✕ esconde e também
+ * encerra o alerta piscando.
  */
-export function restBubbleVisible(phase, remainingSec, sheetVisible) {
-    return !sheetVisible
-        && (phase === "running" || phase === "paused")
-        && Number.isFinite(remainingSec) && remainingSec > 0;
+export function nextRestBubbleFlags(flags, event) {
+    switch (event.type) {
+        case "started":
+        case "stopped":
+        case "sheet-opened":
+        case "tapped":
+            return { dismissed: false, finishedAlert: false };
+        case "sheet-closed":
+            return flags;
+        case "finished":
+            return {
+                dismissed: flags.dismissed,
+                finishedAlert: !event.sheetVisible && !flags.dismissed,
+            };
+        case "dismissed":
+            return { dismissed: true, finishedAlert: false };
+    }
+}
+/**
+ * Visibilidade da bolha: escondida com a folha aberta ou depois do
+ * ✕; correndo/pausada com tempo restante; e "finished" (00:00
+ * piscando) só quando zerou fora da tela e o alerta ainda não foi
+ * encerrado no toque, no ✕ ou abrindo o exercício.
+ */
+export function restBubbleMode(phase, remainingSec, sheetVisible, flags) {
+    if (sheetVisible || flags.dismissed)
+        return "hidden";
+    if (phase === "finished")
+        return flags.finishedAlert ? "finished" : "hidden";
+    if ((phase === "running" || phase === "paused")
+        && Number.isFinite(remainingSec) && remainingSec > 0)
+        return phase;
+    return "hidden";
 }
 /**
  * Mantém a bolha inteira dentro da tela (com uma margem), mesmo

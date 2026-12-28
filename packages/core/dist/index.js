@@ -5,3 +5,4 @@ export * from "./execution.js";
 export * from "./record-display.js";
 export * from "./theme.js";
 export * from "./rest-timer.js";
+export * from "./history.js";

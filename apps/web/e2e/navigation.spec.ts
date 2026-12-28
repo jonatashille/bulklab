@@ -266,8 +266,8 @@ test("lote 1: navegação, cronômetro entre áreas, semanas e em uso", async ({
   await expect(timer).toBeHidden();
   await expect(bubble).toBeVisible();
   // Perfil como tela própria: sem relógio completo por cima, foto e
-  // nome da conta Google, e-mail embaixo, logo do BulkLab à direita,
-  // tema e sair acessíveis.
+  // nome da conta Google, e-mail embaixo, sem ícone duplicado à
+  // direita (28/12/2026), tema e sair acessíveis.
   await nav.getByRole("button", { name: "Perfil" }).click();
   await expect(page.getByRole("heading", { name: "Perfil", exact: true })).toBeVisible();
   await expect(timer).toBeHidden();
@@ -276,9 +276,8 @@ test("lote 1: navegação, cronômetro entre áreas, semanas e em uso", async ({
   const avatar = page.locator(".profile-avatar");
   await expect(avatar).toBeVisible();
   await expect(avatar).toHaveAttribute("alt", "Foto de Pessoa Teste Silva");
-  const avatarBox = await avatar.boundingBox();
-  const logoBox = await page.locator(".account-logo").boundingBox();
-  expect(logoBox!.x).toBeGreaterThan(avatarBox!.x + avatarBox!.width);
+  await expect(page.locator(".account-head img")).toHaveCount(1);
+  await expect(page.getByText("Histórico · em breve")).toHaveCount(0);
   await expect(page.locator(".theme-toggle")).toBeVisible();
   await expect(page.getByRole("button", { name: "Sair", exact: true })).toBeVisible();
   const beepsAfter = await page.evaluate(() =>
