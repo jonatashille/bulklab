@@ -158,7 +158,7 @@ test("bloco 4: histórico, gráfico, máxima/reset, volume e perfil", async ({ p
   await expect(history.getByRole("button", { name: "⚠️ Contração de Pico (2)" }))
     .toHaveAttribute("aria-pressed", "true");
   await expect(history.getByText("Máxima nesta combinação: 80 kg")).toBeVisible();
-  await expect(history.getByText(/22\/12\/2026 · Planilha A · Semana 1 · Sexta-feira/))
+  await expect(history.getByText(/22\/12\/2026 · Terça-feira · Planilha A · Semana 1 · dia da planilha: Sexta-feira/))
     .toBeVisible();
   await expect(history.getByText(/200 kg|300 kg/)).toHaveCount(0);
 
@@ -194,7 +194,7 @@ test("bloco 4: histórico, gráfico, máxima/reset, volume e perfil", async ({ p
   await expect(page.getByText(/Semana 1 · Planilha A/)).toBeVisible();
   await expect(page.getByText(/3 dia\(s\) treinado\(s\) · volume 3\.730 kg/)).toBeVisible();
   await expect(page.getByText(/Peitoral 3\.730 kg/)).toBeVisible();
-  const dayButton = page.getByRole("button", { name: /22\/12\/2026 · Sexta-feira/ });
+  const dayButton = page.getByRole("button", { name: /22\/12\/2026 · Terça-feira/ });
   await expect(dayButton).toContainText("volume 2.430 kg");
   await expect(dayButton).toContainText("Dia forte");
   await dayButton.click();

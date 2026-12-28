@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import {
-  DAY_LABELS, chartPoints, comboLabel, comboOptions, dayFocusLabel,
+  DAY_LABELS, chartPoints, weekdayLabel, comboLabel, comboOptions, dayFocusLabel,
   exerciseHistory, filterByCombo, historyDaySummaries, historyMaximum,
   historyWeekSummary, latestReset, recordMetric,
   type DayStatus, type HistoryRecord, type RecordReset,
@@ -131,7 +131,7 @@ export function mapHistoryRecords(data: HistoryData): Mapped[] {
       context: [
         planName ?? "Planilha",
         day ? `Semana ${day.week_number}` : null,
-        day ? DAY_LABELS[day.day_key] ?? day.day_key : null,
+        day ? `dia da planilha: ${DAY_LABELS[day.day_key] ?? day.day_key}` : null,
       ].filter(Boolean).join(" · "),
       core: {
         id: row.id, exerciseId: row.exercise_id, status: row.status,
@@ -166,7 +166,7 @@ function RecordDetail({ mapped }: { mapped: Mapped }) {
   return (
     <div className="history-record-detail">
       <p className="hint">
-        {fmtDate(mapped.core.recordedOn)} · {mapped.context}
+        {fmtDate(mapped.core.recordedOn)} · {weekdayLabel(mapped.core.recordedOn)} · {mapped.context}
         {mapped.core.techniques.length > 0
           ? ` · ${comboLabel(mapped.core.techniques)}` : " · Sem técnica"}
       </p>
@@ -381,7 +381,7 @@ export function ExerciseHistory({ exerciseId, exerciseName, data: given, onReset
           </strong>
           {maximum && (
             <p className="hint">
-              {fmtDate(maximum.record.recordedOn)} · {byId.get(maximum.record.id)?.context}
+              {fmtDate(maximum.record.recordedOn)} · {weekdayLabel(maximum.record.recordedOn)} · {byId.get(maximum.record.id)?.context}
             </p>
           )}
           {reset && (
@@ -425,7 +425,7 @@ export function ExerciseHistory({ exerciseId, exerciseName, data: given, onReset
               <button type="button" className="item" aria-expanded={open}
                 onClick={() => setSelectedId(open ? null : record.id)}>
                 <span className="item-name">
-                  {fmtDate(record.recordedOn)}{metric ? ` · ${metric.label}` : ""}
+                  {fmtDate(record.recordedOn)} · {weekdayLabel(record.recordedOn)}{metric ? ` · ${metric.label}` : ""}
                 </span>
                 <span className="hint">
                   {entry.context}
@@ -534,10 +534,10 @@ export default function HistoryArea() {
                   setOpenExerciseId(null);
                 }}>
                 <span className="item-name">
-                  {fmtDate(summary.records[0].recordedOn)} · {DAY_LABELS[day.day_key] ?? day.day_key}
+                  {fmtDate(summary.records[0].recordedOn)} · {weekdayLabel(summary.records[0].recordedOn)}
                 </span>
                 <span className="hint">
-                  {planName ?? "Planilha"} · Semana {day.weekNumber}
+                  {planName ?? "Planilha"} · Semana {day.weekNumber} · dia da planilha: {DAY_LABELS[day.day_key] ?? day.day_key}
                   {focus ? ` · ${focus}` : ""}
                 </span>
                 <span className="hint">

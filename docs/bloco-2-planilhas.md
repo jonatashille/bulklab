@@ -93,3 +93,30 @@ nome ("uma hora abre uma, outra hora abre outra"):
 - Clone copia também a configuração da tela do exercício
   (`record_display` da planilha e dos itens), que a função antiga
   perdia.
+
+## Reparo e exclusão (28/12/2026, noite)
+
+- **Planilha com registro nunca some**: depois da gestão repensada,
+  a planilha com semanas registradas não aparecia acessível (só a
+  zerada de nome parecido), embora o Histórico mostrasse os
+  registros. Reparo no banco (migração
+  `20251228000004_reparo_planilhas_com_registro.sql`): planilha com
+  execução ativa/pausada/concluída ou registro é própria, editável
+  e não arquivada; execução arquivada com registro volta a pausada
+  se for o único caminho; ativa zerada com irmã pausada com registro
+  (mesmo nome base) troca o "em uso" para a com registro; sem ativa,
+  a pausada com mais registros volta a ser a em uso. Na tela, a
+  seção da lista (`planListSection` no core) também nunca esconde
+  planilha com treino em Modelos/Arquivadas.
+- **Excluir planilha própria**: permitido mesmo com histórico, com
+  confirmação do que some (planilha, prescrição e execuções da
+  gestão) e do que fica (histórico de cargas, que é do exercício).
+  A exclusão é invisível (`deleted_at` + execuções arquivadas):
+  registros, dias e prescrição ficam preservados e ligados, e o
+  Histórico continua mostrando de qual planilha cada registro veio.
+  Modelo não exclui; planilha em uso exige pausar a execução antes.
+- **Histórico, data real**: o dia da semana exibido é o da data real
+  do registro (`weekdayLabel` no core, pelo calendário), e o dia da
+  planilha aparece como informação separada ("dia da planilha:
+  Segunda-feira") — treino de segunda feito no domingo exibe a data
+  de domingo.

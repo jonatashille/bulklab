@@ -4,6 +4,7 @@ import {
   RECORD_FIELD_LABELS, dayFocusLabel, defaultPlanRecordDisplay,
   exerciseRecordDisplayOverrides, filterExercises, muscleGroups,
   canStartPlan, chooseActiveExecution, isPlanNameTaken, orderPlansActiveFirst,
+  canDeletePlan, planListSection,
   planRecordDisplayOverrides, planWarnings, suggestUniquePlanName,
   prescriptionLabel, techniqueTagLabel,
   resolveRecordDisplay, validatePrescription, withTechniqueParamDefaults,
@@ -19,7 +20,7 @@ import { Collapsible, ContextMenu, WeekGrid } from "./ui";
 interface Plan {
   id: string; name: string; readonly: boolean; draft: boolean;
   availability: string; record_display: RecordDisplayOverrides | null;
-  kind?: PlanKind; archived_at?: string | null;
+  kind?: PlanKind; archived_at?: string | null; deleted_at?: string | null;
 }
 type ExecutionStatus = "active" | "paused" | "completed" | "archived";
 interface Execution {
@@ -121,6 +122,7 @@ export default function Plans({ ownerId, onGoTraining }: {
   const [nameModal, setNameModal] = useState<NameModal | null>(null);
   const [nameValue, setNameValue] = useState("");
   const [startTarget, setStartTarget] = useState<Plan | null>(null);
+  const [deleteTarget, setDeleteTarget] = useState<Plan | null>(null);
   const [startDate, setStartDate] = useState(todayIso());
   const [startPauseCurrent, setStartPauseCurrent] = useState(false);
   const [switchAction, setSwitchAction] = useState<SwitchAction | null>(null);
@@ -205,6 +207,17 @@ export default function Plans({ ownerId, onGoTraining }: {
       .filter((d) => d.execution_id === executionId).map((d) => d.id));
     return executionRecords.filter((r) => dayIds.has(r.execution_day_id)).length;
   };
+  // Planilha com treino (execução viva/concluída ou registro) nunca
+  // some de "Minhas planilhas", mesmo com dado antigo marcando
+  // modelo/arquivada — era o sumiço das semanas registradas.
+  const planHasTraining = (planId: string): boolean =>
+    executionsOf(planId).some((e) =>
+      e.status === "active" || e.status === "paused"
+      || e.status === "completed" || recordsOfExecution(e.id) > 0);
+  const sectionOf = (target: Plan) => planListSection(
+    { kind: planKind(target), archivedAt: target.archived_at ?? null,
+      deletedAt: target.deleted_at ?? null },
+    planHasTraining(target.id));
   const executionWeek = (execution: Execution): number | null => {
     const ownDays = executionDays.filter((d) => d.execution_id === execution.id);
     if (ownDays.length === 0) return null;
@@ -436,15 +449,25 @@ export default function Plans({ ownerId, onGoTraining }: {
     if (ok && archive && selectedPlanId === target.id) setSelectedPlanId(null);
   };
 
-  const deletePlan = async (target: Plan) => {
-    if (executionsOf(target.id).length > 0) {
-      setMessage("Planilha com execução não é apagada, para preservar o histórico. Arquive.");
+  const confirmDeletePlan = async () => {
+    const target = deleteTarget;
+    if (!target) return;
+    if (!canDeletePlan(
+      { kind: planHasTraining(target.id) ? "own" : planKind(target),
+        deletedAt: target.deleted_at ?? null },
+      activeExecution?.plan_id === target.id)) {
+      setMessage(activeExecution?.plan_id === target.id
+        ? "Pause a execução em uso antes de excluir a planilha."
+        : "Esta planilha não pode ser excluída.");
+      setDeleteTarget(null);
       return;
     }
-    if (!window.confirm(`Excluir ${target.name}? Ela ainda não tem execução.`)) return;
+    setBusy(true);
     const ok = await run(
-      () => supabase!.from("plans").delete().eq("id", target.id),
-      "Planilha excluída.");
+      () => supabase!.rpc("delete_plan", { p_plan_id: target.id }),
+      "Planilha excluída. O histórico de cargas continua no Histórico.");
+    setBusy(false);
+    setDeleteTarget(null);
     if (ok && selectedPlanId === target.id) setSelectedPlanId(null);
   };
 
@@ -617,7 +640,7 @@ export default function Plans({ ownerId, onGoTraining }: {
 
 
   const planActions = (target: Plan) => {
-    if (isModel(target)) {
+    if (isModel(target) && !planHasTraining(target.id)) {
       return target.availability === "unavailable" ? [] : [
         { label: "Criar minha planilha",
           onClick: () => openNameModal({ kind: "from-model", plan: target }) },
@@ -631,10 +654,8 @@ export default function Plans({ ownerId, onGoTraining }: {
       ...(isArchived(target)
         ? [{ label: "Desarquivar", onClick: () => void archivePlan(target, false) }]
         : [{ label: "Arquivar planilha", onClick: () => void archivePlan(target, true) }]),
-      ...(executionsOf(target.id).length === 0
-        ? [{ label: "Excluir planilha", danger: true,
-             onClick: () => void deletePlan(target) }]
-        : []),
+      { label: "Excluir planilha", danger: true,
+        onClick: () => setDeleteTarget(target) },
     ];
   };
 
@@ -657,12 +678,12 @@ export default function Plans({ ownerId, onGoTraining }: {
             {target.availability === "unavailable"
               ? "indisponível"
               : `${pw.length} semana(s) · ${pd.length} dia(s) · ${pi.length} exercício(s) prescrito(s)`}
-            {isModel(target)
+            {sectionOf(target) === "model"
               ? " · modelo"
-              : isArchived(target) ? " · arquivada"
+              : sectionOf(target) === "archived" ? " · arquivada"
               : target.draft ? " · rascunho" : " · pronta"}
           </span>
-          {!isModel(target) && (
+          {sectionOf(target) !== "model" && (
             <span className="hint">
               {latest
                 ? `Execução ${EXECUTION_STATUS_LABEL[latest.status]}`
@@ -672,18 +693,18 @@ export default function Plans({ ownerId, onGoTraining }: {
             </span>
           )}
         </button>
-        {isModel(target) && target.availability !== "unavailable" && (
+        {sectionOf(target) === "model" && target.availability !== "unavailable" && (
           <button type="button" className="ghost" disabled={busy}
             onClick={() => openNameModal({ kind: "from-model", plan: target })}>
             Criar minha planilha
           </button>
         )}
-        {!isModel(target) && !isArchived(target) && target.id === activePlanId && (
+        {sectionOf(target) === "own" && target.id === activePlanId && (
           <button type="button" className="ghost" onClick={onGoTraining}>
             Ir ao treino
           </button>
         )}
-        {!isModel(target) && !isArchived(target)
+        {sectionOf(target) === "own"
           && target.id !== activePlanId && paused && (
           <button type="button" className="ghost" disabled={busy}
             onClick={() => requestResume(paused, target)}>
@@ -779,6 +800,35 @@ export default function Plans({ ownerId, onGoTraining }: {
           </section>
         </div>
       )}
+      {deleteTarget && (
+        <div className="confirm-overlay" onClick={() => setDeleteTarget(null)}>
+          <section className="confirm-sheet" role="dialog" aria-modal="true"
+            aria-label="Excluir planilha"
+            onClick={(e) => e.stopPropagation()}>
+            <h3>Excluir {deleteTarget.name}?</h3>
+            <p>
+              Some da gestão: a planilha, a prescrição e as execuções
+              dela. Fica: o histórico de cargas, que é do exercício —
+              os registros continuam no Histórico mesmo após excluir.
+            </p>
+            {activeExecution?.plan_id === deleteTarget.id ? (
+              <p className="missing">
+                Esta planilha está em uso. Pause a execução antes de
+                excluir.
+              </p>
+            ) : null}
+            <div className="confirm-actions">
+              <button type="button" className="danger" disabled={busy
+                  || activeExecution?.plan_id === deleteTarget.id}
+                onClick={() => void confirmDeletePlan()}>
+                Excluir planilha
+              </button>
+              <button type="button" className="ghost"
+                onClick={() => setDeleteTarget(null)}>Cancelar</button>
+            </div>
+          </section>
+        </div>
+      )}
       {startTarget && (
         <div className="confirm-overlay" onClick={() => setStartTarget(null)}>
           <section className="confirm-sheet" role="dialog" aria-modal="true"
@@ -808,7 +858,7 @@ export default function Plans({ ownerId, onGoTraining }: {
 
   const renderExecutionPanel = () => {
     if (!plan) return null;
-    if (isModel(plan)) {
+    if (isModel(plan) && !planHasTraining(plan.id)) {
       return plan.availability === "unavailable" ? null : (
         <div className="card">
           <h3>Modelo</h3>
@@ -908,9 +958,9 @@ export default function Plans({ ownerId, onGoTraining }: {
 
   if (!plan) {
     const ownPlans = orderPlansActiveFirst(
-      plans.filter((p) => !isModel(p) && !isArchived(p)), activePlanId);
-    const modelPlans = plans.filter((p) => isModel(p));
-    const archivedPlans = plans.filter((p) => !isModel(p) && isArchived(p));
+      plans.filter((p) => sectionOf(p) === "own"), activePlanId);
+    const modelPlans = plans.filter((p) => sectionOf(p) === "model");
+    const archivedPlans = plans.filter((p) => sectionOf(p) === "archived");
     return (
       <section className="plans">
         <button className="primary-action" onClick={() => setShowCreate(!showCreate)}>

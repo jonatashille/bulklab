@@ -13,6 +13,7 @@ export interface PlanManagementLike {
     kind: PlanKind;
     availability: PlanAvailability | string;
     archivedAt?: string | null;
+    deletedAt?: string | null;
 }
 /**
  * Nome normalizado para comparar unicidade entre as planilhas da
@@ -165,3 +166,31 @@ export declare function weeksOpenPreferenceValue(open: boolean): string;
 export declare function orderPlansActiveFirst<T extends {
     id: string;
 }>(plans: T[], activePlanId: string | null): T[];
+/** Seção da lista de planilhas onde a planilha aparece. */
+export type PlanListSection = "own" | "model" | "archived" | "hidden";
+/**
+ * Onde a planilha aparece na lista. Planilha com treino (execução
+ * ativa/pausada/concluída ou registro) NUNCA some da lista principal:
+ * mesmo que um dado antigo a marque como modelo ou arquivada, ela é
+ * planilha da pessoa e fica em "Minhas planilhas", com a execução
+ * acessível. Sem treino, vale o tipo: modelo em "Modelos", própria
+ * arquivada em "Arquivadas", própria em "Minhas planilhas".
+ */
+export declare function planListSection(plan: Pick<PlanManagementLike, "kind" | "archivedAt" | "deletedAt">, hasTraining: boolean): PlanListSection;
+/**
+ * Dia da semana de uma data real (AAAA-MM-DD), pelo calendário — é o
+ * rótulo que acompanha a data exibida no Histórico. Não confundir
+ * com o dia da planilha (day_key da execução): treino de segunda
+ * feito no domingo exibe a data de domingo e "Domingo"; o dia da
+ * planilha é informação separada. A conta é em UTC sobre a data
+ * civil, sem deslocamento de fuso.
+ */
+export declare function weekdayLabel(isoDate: string): string;
+/**
+ * Pode excluir a planilha? Só a própria, ainda não excluída e sem
+ * execução em uso — em uso exige pausar antes, para nada sumir de
+ *baixo do treino. Modelo nunca exclui. Excluir some com a planilha
+ * e as execuções da gestão; o histórico de cargas é do exercício e
+ * fica, mesmo com a planilha excluída.
+ */
+export declare function canDeletePlan(plan: Pick<PlanManagementLike, "kind" | "deletedAt">, hasActiveExecution: boolean): boolean;

@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   canStartPlan, dayFocusLabel, groupSize, isModelPlan, isPlanNameTaken,
   normalizePlanName, orderPlansActiveFirst, parseWeeksOpenPreference,
+  canDeletePlan, planListSection, weekdayLabel,
   suggestUniquePlanName,
   planWarnings, prescriptionLabel, renumberWeeks, restLabel,
   techniqueAppliesToSet, techniqueParamDefaults, techniqueRecordFields,
@@ -394,5 +395,44 @@ describe("gestão de planilhas: modelo não inicia, própria sim", () => {
       kind: "model", availability: "unavailable",
       archivedAt: "2026-12-28T12:00:00Z",
     })).toBe(false);
+  });
+});
+
+describe("planListSection", () => {
+  it("planilha com treino nunca some de Minhas, mesmo modelo/arquivada", () => {
+    expect(planListSection({ kind: "model", archivedAt: null }, true)).toBe("own");
+    expect(planListSection({ kind: "own", archivedAt: "2026-12-28" }, true)).toBe("own");
+    expect(planListSection({ kind: "model", archivedAt: "2026-12-28" }, true)).toBe("own");
+  });
+  it("sem treino, vale o tipo", () => {
+    expect(planListSection({ kind: "model", archivedAt: null }, false)).toBe("model");
+    expect(planListSection({ kind: "own", archivedAt: "2026-12-28" }, false)).toBe("archived");
+    expect(planListSection({ kind: "own", archivedAt: null }, false)).toBe("own");
+  });
+});
+
+describe("weekdayLabel", () => {
+  it("dia da semana bate com a data real do registro", () => {
+    // 27/12/2026 é domingo e 28/12/2026 é segunda-feira
+    // (America/Sao_Paulo): o rótulo vem da data, não da planilha.
+    expect(weekdayLabel("2026-12-27")).toBe("Domingo");
+    expect(weekdayLabel("2026-12-28")).toBe("Segunda-feira");
+    expect(weekdayLabel("2027-01-01")).toBe("Sexta-feira");
+  });
+});
+
+describe("canDeletePlan", () => {
+  it("própria sem execução em uso pode excluir, mesmo com histórico", () => {
+    expect(canDeletePlan({ kind: "own", deletedAt: null }, false)).toBe(true);
+  });
+  it("modelo, já excluída e em uso não excluem", () => {
+    expect(canDeletePlan({ kind: "model", deletedAt: null }, false)).toBe(false);
+    expect(canDeletePlan({ kind: "own", deletedAt: "2026-12-28" }, false)).toBe(false);
+    expect(canDeletePlan({ kind: "own", deletedAt: null }, true)).toBe(false);
+  });
+  it("excluída some das listas mesmo com treino", () => {
+    expect(planListSection(
+      { kind: "own", archivedAt: null, deletedAt: "2026-12-28" }, true,
+    )).toBe("hidden");
   });
 });
