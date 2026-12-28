@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { dayFocusLabel, groupSize, orderPlansActiveFirst, parseWeeksOpenPreference, planWarnings, prescriptionLabel, renumberWeeks, restLabel, techniqueAppliesToSet, techniqueParamDefaults, techniqueRecordFields, techniqueTagLabel, weeksOpenPreferenceValue, withTechniqueParamDefaults, validateGroup, validatePrescription, validateTechniques, } from "./plans.js";
+import { canStartPlan, dayFocusLabel, groupSize, isModelPlan, isPlanNameTaken, normalizePlanName, orderPlansActiveFirst, parseWeeksOpenPreference, suggestUniquePlanName, planWarnings, prescriptionLabel, renumberWeeks, restLabel, techniqueAppliesToSet, techniqueParamDefaults, techniqueRecordFields, techniqueTagLabel, weeksOpenPreferenceValue, withTechniqueParamDefaults, validateGroup, validatePrescription, validateTechniques, } from "./plans.js";
 const tech = (id, kind, scope = "exercise", setIndex = null) => ({ techniqueId: id, name: `T${id}`, kind, scope, setIndex, params: {} });
 describe("validateTechniques", () => {
     it("aceita até 3 técnicas com 1 estrutural", () => {
@@ -275,5 +275,60 @@ describe("planilha em uso primeiro na lista", () => {
         expect(orderPlansActiveFirst(plans, "z").map((p) => p.id)).toEqual(["a", "b", "c"]);
         orderPlansActiveFirst(plans, "c");
         expect(plans.map((p) => p.id)).toEqual(["a", "b", "c"]);
+    });
+});
+describe("gestão de planilhas: nome único", () => {
+    it("normaliza pontas, espaços, caixa e acentos", () => {
+        expect(normalizePlanName("  Protocol   Black ")).toBe("protocol black");
+        expect(normalizePlanName("Prótocol Black")).toBe("protocol black");
+        expect(normalizePlanName("TENSÃO\tProgressiva")).toBe("tensao progressiva");
+        expect(normalizePlanName("   ")).toBe("");
+    });
+    it("nome tomado compara normalizado contra as outras planilhas", () => {
+        const existing = ["Protocol Black", "Treino de Pernas"];
+        expect(isPlanNameTaken("protocol  black", existing)).toBe(true);
+        expect(isPlanNameTaken(" Prótocol Black ", existing)).toBe(true);
+        expect(isPlanNameTaken("Protocol Black 2", existing)).toBe(false);
+        expect(isPlanNameTaken("Nova", [])).toBe(false);
+        expect(isPlanNameTaken("", [""])).toBe(true);
+        expect(isPlanNameTaken("", existing)).toBe(false);
+    });
+    it("sugestão livre é o desejado limpo; tomado ganha sufixo 2, 3…", () => {
+        expect(suggestUniquePlanName("  Minha   Planilha ", ["Outra"]))
+            .toBe("Minha Planilha");
+        expect(suggestUniquePlanName("Protocol Black", ["protocol black"]))
+            .toBe("Protocol Black 2");
+        expect(suggestUniquePlanName("Protocol Black", ["Protocol Black", "Protocol Black 2", "prótocol black 3"]))
+            .toBe("Protocol Black 4");
+        // Sufixo pula só o que está tomado, sem renumerar o desejado.
+        expect(suggestUniquePlanName("Protocol Black 2", ["Protocol Black", "Protocol Black 2"]))
+            .toBe("Protocol Black 2 2");
+    });
+    it("desejado vazio sugere nome utilizável, com sufixo se preciso", () => {
+        expect(suggestUniquePlanName("", [])).toBe("Planilha");
+        expect(suggestUniquePlanName("   ", ["planilha"])).toBe("Planilha 2");
+    });
+});
+describe("gestão de planilhas: modelo não inicia, própria sim", () => {
+    it("isModelPlan separa modelo de própria", () => {
+        expect(isModelPlan({ kind: "model" })).toBe(true);
+        expect(isModelPlan({ kind: "own" })).toBe(false);
+    });
+    it("só própria, disponível e não arquivada pode iniciar", () => {
+        expect(canStartPlan({ kind: "own", availability: "available", archivedAt: null }))
+            .toBe(true);
+        expect(canStartPlan({ kind: "own", availability: "available" })).toBe(true);
+        expect(canStartPlan({ kind: "model", availability: "available", archivedAt: null }))
+            .toBe(false);
+        expect(canStartPlan({ kind: "own", availability: "unavailable", archivedAt: null }))
+            .toBe(false);
+        expect(canStartPlan({
+            kind: "own", availability: "available",
+            archivedAt: "2026-12-28T12:00:00Z",
+        })).toBe(false);
+        expect(canStartPlan({
+            kind: "model", availability: "unavailable",
+            archivedAt: "2026-12-28T12:00:00Z",
+        })).toBe(false);
     });
 });

@@ -9,23 +9,21 @@ import Catalog from "./Catalog";
 import HistoryArea from "./History";
 import Plans from "./Plans";
 import Training, { RestTimer, type ExerciseTimerContext } from "./Training";
-import { loadCache } from "./sync";
+import { setSyncOwner } from "./sync";
 import {
   applyTheme, loadThemePreference, saveThemePreference, watchSystemTheme,
 } from "./theme";
 
 // Abrir o app com execução ativa cai direto no Treino (dia de hoje).
-function initialArea(): "catalog" | "plans" | "training" {
-  const cache = loadCache<{ executions?: { status: string }[] }>();
-  return cache?.executions?.some((e) => e.status === "active") ? "training" : "plans";
-}
+// Quem confirma é o servidor, depois do login: o cache do aparelho
+// já apontou para a planilha errada e não decide mais a abertura.
 
 type State =
   | { kind: "loading" }
   | { kind: "signed-out"; message: string }
   | { kind: "denied"; message: string }
   | {
-      kind: "signed-in"; email: string;
+      kind: "signed-in"; email: string; ownerId: string;
       profileName: string | null; profileAvatarUrl: string | null;
     };
 
@@ -36,7 +34,7 @@ type InstallPrompt = Event & {
 
 export default function App() {
   const [state, setState] = useState<State>({ kind: "loading" });
-  const [area, setArea] = useState<"catalog" | "plans" | "training" | "history" | "account">(initialArea);
+  const [area, setArea] = useState<"catalog" | "plans" | "training" | "history" | "account">("plans");
   const navigatedRef = useRef(false);
   const [sheetOpen, setSheetOpen] = useState(false);
   // Exercício aberto na folha de registro (relógio de descanso):
@@ -115,6 +113,7 @@ export default function App() {
       const { data } = await client.auth.getSession();
       const email = data.session?.user.email ?? null;
       if (!email) {
+        setSyncOwner(null);
         setState({ kind: "signed-out", message: ACCESS_MESSAGES["no-session"] });
         return;
       }
@@ -128,8 +127,9 @@ export default function App() {
         // Foto e nome da conta Google para a tela de Perfil; sem
         // eles, a tela mantém ícone/nome BulkLab como reserva.
         const identity = profileIdentity(data.session?.user);
+        setSyncOwner(data.session!.user.id);
         setState({
-          kind: "signed-in", email,
+          kind: "signed-in", email, ownerId: data.session!.user.id,
           profileName: identity.name,
           profileAvatarUrl: identity.avatarUrl,
         });
@@ -141,7 +141,10 @@ export default function App() {
           }
         }
       }
-      else setState({ kind: "denied", message: ACCESS_MESSAGES[decision.reason] });
+      else {
+        setSyncOwner(null);
+        setState({ kind: "denied", message: ACCESS_MESSAGES[decision.reason] });
+      }
     };
     void check();
     // Não chamar o Supabase dentro do callback de auth: pode travar o
@@ -159,6 +162,7 @@ export default function App() {
     });
   };
   const signOut = async () => {
+    setSyncOwner(null);
     await supabase?.auth.signOut();
   };
 
@@ -181,8 +185,8 @@ export default function App() {
         </header>
         <div className="app-content">
           {area === "plans"
-            ? <Plans onGoTraining={() => go("training")} />
-            : area === "training" ? <Training />
+            ? <Plans ownerId={state.ownerId} onGoTraining={() => go("training")} />
+            : area === "training" ? <Training ownerId={state.ownerId} onGoPlans={() => go("plans")} />
             : area === "history" ? <HistoryArea />
             : area === "account" ? (
               <section className="card account-screen" aria-label="Perfil">

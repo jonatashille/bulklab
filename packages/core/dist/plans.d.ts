@@ -1,5 +1,48 @@
 export type TechniqueScope = "exercise" | "set" | "last_set";
 export type GroupKind = "bi-set" | "tri-set";
+/**
+ * Natureza da planilha (gestão de planilhas, 28/12/2026): "model" é a
+ * estrutural/migrada, só para ver e servir de base — nunca inicia
+ * direto; "own" é a planilha própria da pessoa, criada a partir de um
+ * modelo (ou do zero), editável e a única que pode iniciar execução.
+ */
+export type PlanKind = "model" | "own";
+export type PlanAvailability = "available" | "unavailable";
+/** O mínimo da planilha para as regras de gestão (nome, início). */
+export interface PlanManagementLike {
+    kind: PlanKind;
+    availability: PlanAvailability | string;
+    archivedAt?: string | null;
+}
+/**
+ * Nome normalizado para comparar unicidade entre as planilhas da
+ * pessoa: apara as pontas, colapsa espaços internos, ignora caixa e
+ * acentos ("  Protocol   Black " = "protocol black" = "Prótocol
+ * Black"). É a mesma comparação que o banco faz na migração de
+ * gestão, lá sem a parte de acento (o cliente é a trava fina).
+ */
+export declare function normalizePlanName(name: string): string;
+/**
+ * O nome já está em uso entre as planilhas da pessoa (comparação
+ * normalizada)? Quem renomeia deve passar os nomes das OUTRAS
+ * planilhas — o nome atual da própria não conta como tomado.
+ */
+export declare function isPlanNameTaken(name: string, existingNames: string[]): boolean;
+/**
+ * Nome livre a partir do desejado: o próprio desejado (limpo) se
+ * estiver livre; senão o desejado com sufixo " 2", " 3"… até achar
+ * um livre. Desejado vazio vira "Planilha" (com sufixo se preciso),
+ * para a sugestão nunca nascer vazia.
+ */
+export declare function suggestUniquePlanName(desired: string, existingNames: string[]): string;
+/** Planilha modelo: só para ver e clonar, nunca inicia direto. */
+export declare function isModelPlan(plan: Pick<PlanManagementLike, "kind">): boolean;
+/**
+ * Pode iniciar execução nesta planilha? Só planilha própria,
+ * disponível e não arquivada. Modelo, indisponível e arquivada
+ * nunca iniciam — o banco repete a trava (RLS, trigger e RPC).
+ */
+export declare function canStartPlan(plan: PlanManagementLike): boolean;
 export interface PrescribedTechnique {
     techniqueId: number;
     name: string;

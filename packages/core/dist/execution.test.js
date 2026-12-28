@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { addDays, cleanSets, clusterReading, copyPreviousSeries, countedSets, dayAutoCompletes, dequeueOp, enqueueOp, ensureOtherSidePerSet, initialSets, initialTrainingDay, isExecutionFinished, isRecordComplete, isRecordConcluded, isWeekClosed, isWeekUnlocked, ladderMetric, ladderShownSteps, ladderTotal, lastRecordFor, maxLoad, nextOp, openWeek, personalRecord, plannedDate, pushWeek, recordSaveStatus, seriesNumberForRow, setDividerAfter, setsVolume, skipWeek, swapDays, techniqueAppliesToRow, techniqueComboKey, weekSummary, } from "./execution.js";
+import { addDays, chooseActiveExecution, cleanSets, clusterReading, copyPreviousSeries, countedSets, dayAutoCompletes, dequeueOp, enqueueOp, ensureOtherSidePerSet, initialSets, initialTrainingDay, orderSyncOps, resolveTrainingExecution, isExecutionFinished, isRecordComplete, isRecordConcluded, isWeekClosed, isWeekUnlocked, ladderMetric, ladderShownSteps, ladderTotal, lastRecordFor, maxLoad, nextOp, openWeek, personalRecord, plannedDate, pushWeek, recordSaveStatus, seriesNumberForRow, setDividerAfter, setsVolume, skipWeek, swapDays, techniqueAppliesToRow, techniqueComboKey, weekSummary, } from "./execution.js";
 const day = (id, weekNumber, status, planned = "2026-12-28") => ({ id, weekNumber, dayKey: "seg", plannedDate: planned, status });
 const set = (partial) => ({ kind: "normal", reps: null, loadKg: null, drops: [], ...partial });
 describe("datas planejadas", () => {
@@ -508,5 +508,140 @@ describe("técnica na série extra", () => {
         expect(techniqueAppliesToRow(last, "other_side", 2, 2)).toBe(true);
         expect(techniqueAppliesToRow({ scope: "exercise", setIndex: null }, "warmup", null, 2)).toBe(false);
         expect(techniqueAppliesToRow({ scope: "exercise", setIndex: null }, "other_side", null, 2)).toBe(false);
+    });
+});
+describe("execução ativa determinística", () => {
+    it("só ativa abre; pausada, concluída e arquivada nunca", () => {
+        const executions = [
+            { id: "p", status: "paused" },
+            { id: "c", status: "completed" },
+            { id: "x", status: "archived" },
+        ];
+        expect(chooseActiveExecution(executions)).toBeNull();
+        expect(resolveTrainingExecution(executions)).toBeNull();
+        expect(chooseActiveExecution([])).toBeNull();
+        const withActive = [...executions, { id: "a", status: "active" }];
+        expect(chooseActiveExecution(withActive)?.id).toBe("a");
+        expect(resolveTrainingExecution(withActive)?.id).toBe("a");
+    });
+    it("cache com mais de uma ativa: a mais recente por updatedAt vence", () => {
+        const executions = [
+            { id: "velha", status: "active", updatedAt: "2026-12-20T10:00:00Z" },
+            { id: "nova", status: "active", updatedAt: "2026-12-28T10:00:00Z" },
+            { id: "meio", status: "active", updatedAt: "2026-12-25T10:00:00Z" },
+        ];
+        expect(chooseActiveExecution(executions)?.id).toBe("nova");
+        // Mesma escolha em qualquer ordem de entrada.
+        expect(chooseActiveExecution([...executions].reverse())?.id).toBe("nova");
+    });
+    it("sem updatedAt cai para createdAt; aceita snake_case do banco", () => {
+        expect(chooseActiveExecution([
+            { id: "a", status: "active", created_at: "2026-12-01T10:00:00Z" },
+            { id: "b", status: "active", created_at: "2026-12-10T10:00:00Z" },
+        ])?.id).toBe("b");
+        expect(chooseActiveExecution([
+            { id: "a", status: "active", createdAt: "2026-12-10T10:00:00Z" },
+            { id: "b", status: "active", updated_at: "2026-12-05T10:00:00Z" },
+        ])?.id).toBe("a");
+        // Sem data nenhuma perde para quem tem data.
+        expect(chooseActiveExecution([
+            { id: "sem-data", status: "active" },
+            { id: "com-data", status: "active", updatedAt: "2026-12-01T10:00:00Z" },
+        ])?.id).toBe("com-data");
+    });
+    it("empate de updatedAt desempata por createdAt e depois menor id", () => {
+        const sameUpdate = "2026-12-28T10:00:00Z";
+        expect(chooseActiveExecution([
+            { id: "a", status: "active", updatedAt: sameUpdate, createdAt: "2026-12-01T10:00:00Z" },
+            { id: "b", status: "active", updatedAt: sameUpdate, createdAt: "2026-12-05T10:00:00Z" },
+        ])?.id).toBe("b");
+        expect(chooseActiveExecution([
+            { id: "b", status: "active", updatedAt: sameUpdate },
+            { id: "a", status: "active", updatedAt: sameUpdate },
+        ])?.id).toBe("a");
+        expect(chooseActiveExecution([
+            { id: "b", status: "active" },
+            { id: "a", status: "active" },
+        ])?.id).toBe("a");
+    });
+});
+describe("fila offline: pausar antes de ativar outra", () => {
+    const execOp = (id, rowId, status) => ({
+        id, table: "executions", kind: "upsert",
+        row: { id: rowId, status }, queuedAt: 1,
+    });
+    const otherOp = (id, table = "execution_days") => ({
+        id, table, kind: "upsert", row: { id: `row-${id}` }, queuedAt: 1,
+    });
+    it("retomar B enfileirado antes de pausar A envia a pausa primeiro", () => {
+        const queue = [execOp("b-ativa", "B", "active"), execOp("a-pausada", "A", "paused")];
+        expect(orderSyncOps(queue).map((q) => q.id)).toEqual(["a-pausada", "b-ativa"]);
+        // Fila antiga persistida também drena na ordem segura.
+        expect(nextOp(queue)?.id).toBe("a-pausada");
+        expect(nextOp(dequeueOp(queue, "a-pausada"))?.id).toBe("b-ativa");
+    });
+    it("enqueueOp já devolve a fila ordenada, sem quebrar substituição", () => {
+        let queue = enqueueOp([], execOp("b-ativa", "B", "active"));
+        queue = enqueueOp(queue, execOp("a-pausada", "A", "paused"));
+        expect(queue.map((q) => q.id)).toEqual(["a-pausada", "b-ativa"]);
+        // Trocar de ideia: B volta a pausada e substitui a ativação dela.
+        queue = enqueueOp(queue, execOp("b-pausada", "B", "paused"));
+        expect(queue.map((q) => q.id)).toEqual(["a-pausada", "b-pausada"]);
+    });
+    it("concluir/arquivar A também libera antes de ativar B", () => {
+        for (const status of ["completed", "archived"]) {
+            const queue = [execOp("b", "B", "active"), execOp("a", "A", status)];
+            expect(orderSyncOps(queue).map((q) => q.id)).toEqual(["a", "b"]);
+        }
+    });
+    it("delete de outra execução libera o lugar; delete da mesma, não", () => {
+        const del = (id, rowId) => ({
+            id, table: "executions", kind: "delete", row: { id: rowId }, queuedAt: 1,
+        });
+        expect(orderSyncOps([execOp("b", "B", "active"), del("del-a", "A")])
+            .map((q) => q.id)).toEqual(["del-a", "b"]);
+        // Apagar a própria B depois de ativá-la continua depois (estado final).
+        expect(orderSyncOps([execOp("b", "B", "active"), del("del-b", "B")])
+            .map((q) => q.id)).toEqual(["b", "del-b"]);
+        // Delete via enqueue remove o upsert pendente da mesma execução.
+        const queue = enqueueOp([execOp("a", "A", "active"), execOp("b", "B", "active")], del("del-a", "A"));
+        expect(queue.map((q) => q.id)).toEqual(["del-a", "b"]);
+    });
+    it("movimento mínimo: resto mantém a ordem, dias da nova depois dela", () => {
+        const queue = [
+            otherOp("plano", "plans"),
+            execOp("b-ativa", "B", "active"),
+            otherOp("dia-b"),
+            otherOp("registro-b", "execution_records"),
+            execOp("a-pausada", "A", "paused"),
+            otherOp("depois"),
+        ];
+        expect(orderSyncOps(queue).map((q) => q.id)).toEqual([
+            "plano", "a-pausada", "b-ativa", "dia-b", "registro-b", "depois",
+        ]);
+    });
+    it("várias que liberam mantêm a ordem entre si antes da ativação", () => {
+        const queue = [
+            execOp("c-ativa", "C", "active"),
+            execOp("a-pausada", "A", "paused"),
+            execOp("b-arquivada", "B", "archived"),
+        ];
+        expect(orderSyncOps(queue).map((q) => q.id))
+            .toEqual(["a-pausada", "b-arquivada", "c-ativa"]);
+    });
+    it("sem ativação na frente, nada muda; mesma execução não se ultrapassa", () => {
+        const queue = [execOp("a-pausada", "A", "paused"), execOp("b-ativa", "B", "active")];
+        expect(orderSyncOps(queue).map((q) => q.id)).toEqual(["a-pausada", "b-ativa"]);
+        // Fila crua com ativar e depois pausar a MESMA execução: ordem original.
+        const same = [execOp("b-ativa", "B", "active"), execOp("b-pausada", "B", "paused")];
+        expect(orderSyncOps(same).map((q) => q.id)).toEqual(["b-ativa", "b-pausada"]);
+        // Upsert de execução sem status conhecido não libera lugar nenhum.
+        const unknown = {
+            id: "sem-status", table: "executions", kind: "upsert",
+            row: { id: "A" }, queuedAt: 1,
+        };
+        expect(orderSyncOps([execOp("b", "B", "active"), unknown]).map((q) => q.id))
+            .toEqual(["b", "sem-status"]);
+        expect(orderSyncOps([])).toEqual([]);
     });
 });

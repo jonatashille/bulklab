@@ -717,3 +717,10 @@ li.card { padding: 8px 8px 8px 16px; }
   display: flex; flex-direction: column; gap: 10px;
   padding: 0 14px 14px; min-width: 0;
 }
+
+/* Gestão de planilhas (28/12/2026): modelos separados das minhas,
+   execução gerida só em Planilhas, nome único. */
+.plans > h2 { margin-top: 8px; }
+.execution-row { padding: 10px 0; border-top: 1px solid var(--border); }
+.execution-row:first-of-type { border-top: 0; }
+.execution-row .item-name { margin: 0; }

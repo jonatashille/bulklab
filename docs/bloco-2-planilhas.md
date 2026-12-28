@@ -68,3 +68,28 @@ Execução, registro de séries, cronômetro, trocar dias da execução
 ## Validação
 
 A preencher após o aval na homologação.
+
+## Gestão repensada (28/12/2026)
+
+Decisão de Jonatas depois da confusão com duas planilhas de mesmo
+nome ("uma hora abre uma, outra hora abre outra"):
+
+- **Modelo × minha planilha** (`plans.kind`): planilha estrutural/
+  migrada é **modelo** — abre para ver semanas, dias e exercícios,
+  mas **não inicia execução direto**. Para treinar, a pessoa cria a
+  própria a partir do modelo ("Criar minha planilha"), com nome
+  próprio, e é essa que inicia e pode ser adaptada. Planilha do
+  montador e cópia de planilha própria também nascem "minha".
+- **Nome único**: nenhuma planilha da pessoa nasce com nome repetido
+  de outra dela (comparação sem caixa/espaço sobrando; no cliente,
+  também sem acento). O app sugere nome distinto — "Nome (minha)" a
+  partir de modelo, "Nome (cópia)" ao duplicar, sufixo " 2", " 3"
+  quando preciso — e barra nome igual ao criar, duplicar e renomear.
+  O banco garante com índice único entre as planilhas próprias.
+- **Lista separada**: "Minhas planilhas" (a em uso primeiro),
+  "Modelos" e "Arquivadas" recolhidas. Arquivar planilha não apaga
+  nada e exige pausar a execução em uso antes; planilha com execução
+  não é excluída, só arquivada, para preservar o histórico.
+- Clone copia também a configuração da tela do exercício
+  (`record_display` da planilha e dos itens), que a função antiga
+  perdia.

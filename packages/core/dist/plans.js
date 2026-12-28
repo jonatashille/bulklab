@@ -1,3 +1,55 @@
+/**
+ * Nome normalizado para comparar unicidade entre as planilhas da
+ * pessoa: apara as pontas, colapsa espaços internos, ignora caixa e
+ * acentos ("  Protocol   Black " = "protocol black" = "Prótocol
+ * Black"). É a mesma comparação que o banco faz na migração de
+ * gestão, lá sem a parte de acento (o cliente é a trava fina).
+ */
+export function normalizePlanName(name) {
+    return name.normalize("NFD").replace(/[\u0300-\u036f]/g, "")
+        .trim().replace(/\s+/g, " ").toLowerCase();
+}
+/** Nome de exibição limpo: pontas aparadas e espaços colapsados. */
+function cleanPlanName(name) {
+    return name.trim().replace(/\s+/g, " ");
+}
+/**
+ * O nome já está em uso entre as planilhas da pessoa (comparação
+ * normalizada)? Quem renomeia deve passar os nomes das OUTRAS
+ * planilhas — o nome atual da própria não conta como tomado.
+ */
+export function isPlanNameTaken(name, existingNames) {
+    const normalized = normalizePlanName(name);
+    return existingNames.some((existing) => normalizePlanName(existing) === normalized);
+}
+/**
+ * Nome livre a partir do desejado: o próprio desejado (limpo) se
+ * estiver livre; senão o desejado com sufixo " 2", " 3"… até achar
+ * um livre. Desejado vazio vira "Planilha" (com sufixo se preciso),
+ * para a sugestão nunca nascer vazia.
+ */
+export function suggestUniquePlanName(desired, existingNames) {
+    const base = cleanPlanName(desired) || "Planilha";
+    let candidate = base;
+    for (let n = 2; isPlanNameTaken(candidate, existingNames); n += 1) {
+        candidate = `${base} ${n}`;
+    }
+    return candidate;
+}
+/** Planilha modelo: só para ver e clonar, nunca inicia direto. */
+export function isModelPlan(plan) {
+    return plan.kind === "model";
+}
+/**
+ * Pode iniciar execução nesta planilha? Só planilha própria,
+ * disponível e não arquivada. Modelo, indisponível e arquivada
+ * nunca iniciam — o banco repete a trava (RLS, trigger e RPC).
+ */
+export function canStartPlan(plan) {
+    return plan.kind === "own"
+        && plan.availability === "available"
+        && !plan.archivedAt;
+}
 export const DAY_LABELS = {
     dom: "Domingo", seg: "Segunda-feira", ter: "Terça-feira",
     qua: "Quarta-feira", qui: "Quinta-feira", sex: "Sexta-feira", sab: "Sábado",

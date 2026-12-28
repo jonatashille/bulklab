@@ -576,3 +576,48 @@ anterior):
    voltando ao exercício e encerrando o alerta; ✕ encerrando o
    piscando; escondida ao zerar sem ressuscitar, com apitos
    agendados intactos; e zerar dentro da tela sem bolha ao fechar.
+
+## Gestão só em Planilhas e causa da troca de planilha (28/12/2026)
+
+Jonatas relatou que, mesmo depois de renomear a duplicada zerada,
+continuava "bem doido": uma hora abria uma planilha, outra hora
+outra. Diagnóstico no código — não era uma causa só:
+
+1. **Cache decidia a abertura**: o Treino renderizava o snapshot do
+   aparelho (inclusive qual execução estava ativa) antes de o
+   servidor confirmar, e a área inicial do app também vinha do
+   cache. Mudança feita em Planilhas não atualizava esse cache.
+2. **Fila offline podia travar**: retomar a execução B enfileirava
+   "B ativa" antes de "A pausada" conforme a ordem das execuções;
+   o índice único do banco recusava, a fila parava no primeiro erro
+   e o servidor ficava com A ativa enquanto o cache mostrava B.
+3. **Gestão espalhada**: iniciar/pausar/retomar/abrir outra morava
+   nos ⋯ do Treino, dava para iniciar modelo direto e clonar sempre
+   com o mesmo nome "(cópia)" — origem das duplicadas.
+4. **Cache/fila sem dono**: trocar de conta no aparelho podia abrir
+   dados da conta anterior.
+
+Correções:
+
+- **Gestão só na área Planilhas**: iniciar (com data), pausar,
+  retomar, reativar, trocar (modal "pausar a atual primeiro" lá),
+  renomear, arquivar/desarquivar planilha e arquivar/excluir
+  execução vazia. O Treino só mostra o treino da planilha em uso,
+  com o nome no cabeçalho e sem ⋯ de gestão; sem ativa, manda para
+  Planilhas. Execução que conclui na sessão continua na tela até
+  sair dela.
+- **Servidor é a fonte da verdade**: com rede, o Treino não renderiza
+  execução do cache antes de confirmar; cache é só partida offline
+  e só do dono. Planilhas atualiza o cache ao mudar a execução.
+  Fila e cache são por dono; fila legada só migra para a mesma conta.
+- **Fila ordenada**: pausa/conclusão/arquivo de execução sempre
+  antes de ativar outra, no core (`orderSyncOps`); ao sincronizar
+  uma ativação, pausa antes qualquer outra ativa no servidor.
+  Escolha da ativa é determinística (`chooseActiveExecution`) mesmo
+  se o cache tiver mais de uma.
+- **Banco transacional**: `start_execution` e `set_execution_status`
+  validam modelo/arquivada/dono e pausam a atual na mesma transação
+  que ativa a nova; execução só nasce em planilha própria. Delete
+  de planilha/execução com registros é bloqueado — arquiva, porque
+  o histórico de cargas é do exercício, para sempre, entre
+  planilhas; o registro guarda a planilha de origem como etiqueta.

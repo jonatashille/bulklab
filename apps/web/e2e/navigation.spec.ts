@@ -38,8 +38,8 @@ test("lote 1: navegação, cronômetro entre áreas, semanas e em uso", async ({
 
   const tables: Record<string, Record<string, unknown>[]> = {
     plans: [
-      { id: "plan-1", name: "Planilha A", readonly: true, draft: false, availability: "available", record_display: {} },
-      { id: "plan-2", name: "Planilha B", readonly: true, draft: false, availability: "available", record_display: {} },
+      { id: "plan-1", name: "Planilha A", readonly: false, draft: false, availability: "available", record_display: {}, kind: "own", archived_at: null },
+      { id: "plan-2", name: "Planilha B", readonly: false, kind: "own", archived_at: null, draft: false, availability: "available", record_display: {} },
     ],
     plan_weeks: [
       { id: "week-1", plan_id: "plan-1", week_number: 1 },

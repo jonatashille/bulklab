@@ -3,19 +3,33 @@ import {
   DAY_LABELS, EXERCISE_RECORD_FIELDS, PLAN_RECORD_FIELDS,
   RECORD_FIELD_LABELS, dayFocusLabel, defaultPlanRecordDisplay,
   exerciseRecordDisplayOverrides, filterExercises, muscleGroups,
-  orderPlansActiveFirst, planRecordDisplayOverrides, planWarnings,
+  canStartPlan, chooseActiveExecution, isPlanNameTaken, orderPlansActiveFirst,
+  planRecordDisplayOverrides, planWarnings, suggestUniquePlanName,
   prescriptionLabel, techniqueTagLabel,
   resolveRecordDisplay, validatePrescription, withTechniqueParamDefaults,
   youtubeEmbedUrl,
   type CatalogExercise, type GroupKind, type PlanRecordField,
-  type PrescribedTechnique, type RecordDisplayConfig,
+  type PlanKind, type PrescribedTechnique, type RecordDisplayConfig,
   type RecordDisplayOverrides, type TechniqueScope,
 } from "@bulklab/core";
 import { supabase } from "./supabase";
-import { loadCache } from "./sync";
+import { patchCache } from "./sync";
 import { Collapsible, ContextMenu, WeekGrid } from "./ui";
 
-interface Plan { id: string; name: string; readonly: boolean; draft: boolean; availability: string; record_display: RecordDisplayOverrides | null; }
+interface Plan {
+  id: string; name: string; readonly: boolean; draft: boolean;
+  availability: string; record_display: RecordDisplayOverrides | null;
+  kind?: PlanKind; archived_at?: string | null;
+}
+type ExecutionStatus = "active" | "paused" | "completed" | "archived";
+interface Execution {
+  id: string; owner_id: string; plan_id: string; status: ExecutionStatus;
+  started_on: string; created_at?: string; updated_at: string;
+}
+interface ExecutionDay {
+  id: string; execution_id: string; week_number: number; status: string;
+}
+interface ExecutionRecordRef { id: string; execution_day_id: string; status: string; }
 interface Week { id: string; plan_id: string; week_number: number; }
 interface Day { id: string; plan_id: string; week_id: string; day_key: string; focus: string; position: number; }
 interface Item {
@@ -34,6 +48,31 @@ interface Technique { id: number; name: string; kind: string; params: Record<str
 
 const DAY_KEYS = ["dom", "seg", "ter", "qua", "qui", "sex", "sab"];
 
+const planKind = (plan: Plan): PlanKind =>
+  plan.kind ?? (plan.readonly ? "model" : "own");
+const isModel = (plan: Plan): boolean => planKind(plan) === "model";
+const isArchived = (plan: Plan): boolean => Boolean(plan.archived_at);
+const EXECUTION_STATUS_LABEL: Record<ExecutionStatus, string> = {
+  active: "em uso", paused: "pausada", completed: "concluída",
+  archived: "arquivada",
+};
+const todayIso = (): string => {
+  const now = new Date();
+  return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
+};
+const fmtDate = (iso: string): string => {
+  const [y, m, d] = iso.split("-");
+  return d ? `${d}/${m}/${y}` : iso;
+};
+
+type NameModal =
+  | { kind: "from-model"; plan: Plan }
+  | { kind: "clone"; plan: Plan }
+  | { kind: "rename"; plan: Plan };
+type SwitchAction =
+  | { kind: "start"; plan: Plan }
+  | { kind: "resume"; execution: Execution; plan: Plan };
+
 // Nome da técnica sem acento/caixa, para decidir quais parâmetros a
 // prescrição mostra (quedas/pausa, blocos do cluster, escada).
 const normalizeTechniqueName = (name: string): string =>
@@ -51,7 +90,21 @@ async function fetchAll<T>(table: string): Promise<T[]> {
   return rows;
 }
 
-export default function Plans({ onGoTraining }: { onGoTraining?: () => void }) {
+async function fetchColumns<T>(table: string, columns: string): Promise<T[]> {
+  const rows: T[] = [];
+  for (let from = 0; ; from += 1000) {
+    const { data, error } = await supabase!.from(table)
+      .select(columns).range(from, from + 999);
+    if (error) throw new Error(`${table}: ${error.message}`);
+    rows.push(...((data ?? []) as T[]));
+    if (!data || data.length < 1000) break;
+  }
+  return rows;
+}
+
+export default function Plans({ ownerId, onGoTraining }: {
+  ownerId: string; onGoTraining?: () => void;
+}) {
   const [plans, setPlans] = useState<Plan[]>([]);
   const [weeks, setWeeks] = useState<Week[]>([]);
   const [days, setDays] = useState<Day[]>([]);
@@ -60,6 +113,18 @@ export default function Plans({ onGoTraining }: { onGoTraining?: () => void }) {
   const [ownItems, setOwnItems] = useState<OwnItem[]>([]);
   const [exercises, setExercises] = useState<CatalogExercise[]>([]);
   const [techniques, setTechniques] = useState<Technique[]>([]);
+  const [executions, setExecutions] = useState<Execution[]>([]);
+  const [executionDays, setExecutionDays] = useState<ExecutionDay[]>([]);
+  const [executionRecords, setExecutionRecords] =
+    useState<ExecutionRecordRef[]>([]);
+  const [busy, setBusy] = useState(false);
+  const [nameModal, setNameModal] = useState<NameModal | null>(null);
+  const [nameValue, setNameValue] = useState("");
+  const [startTarget, setStartTarget] = useState<Plan | null>(null);
+  const [startDate, setStartDate] = useState(todayIso());
+  const [startPauseCurrent, setStartPauseCurrent] = useState(false);
+  const [switchAction, setSwitchAction] = useState<SwitchAction | null>(null);
+  const [showArchived, setShowArchived] = useState(false);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [message, setMessage] = useState<string | null>(null);
@@ -78,23 +143,6 @@ export default function Plans({ onGoTraining }: { onGoTraining?: () => void }) {
   const [ownKind, setOwnKind] = useState("aerobico");
   const [ownMinutes, setOwnMinutes] = useState("");
   const [dupTargetWeek, setDupTargetWeek] = useState<number>(1);
-  // Planilha da execução ativa ("em uso"), para subir na lista.
-  // Começa pelo cache do aparelho e confirma no servidor sem travar
-  // a lista: se a consulta falhar, a lista abre sem a marcação.
-  const [activePlanId, setActivePlanId] = useState<string | null>(() => {
-    const cache = loadCache<{ executions?: { plan_id: string; status: string }[] }>();
-    return cache?.executions?.find((e) => e.status === "active")?.plan_id ?? null;
-  });
-
-  const loadActivePlan = useCallback(async () => {
-    if (!supabase) return;
-    try {
-      const { data, error: err } = await supabase
-        .from("executions").select("plan_id").eq("status", "active").limit(1);
-      if (!err) setActivePlanId(data?.[0]?.plan_id ?? null);
-    } catch { /* sem rede: fica a marcação do cache, se houver */ }
-  }, []);
-
   const reload = useCallback(async () => {
     if (!supabase) return;
     try {
@@ -102,13 +150,19 @@ export default function Plans({ onGoTraining }: { onGoTraining?: () => void }) {
         supabase.rpc("import_seed_plans"),
         new Promise((resolve) => setTimeout(resolve, 8000)),
       ]);
-      const [p, w, d, i, it, o, ex, tech, aliases] = await Promise.all([
+      const [p, w, d, i, it, o, ex, tech, aliases, execs, execDays, execRecords] =
+        await Promise.all([
         fetchAll<Plan>("plans"), fetchAll<Week>("plan_weeks"), fetchAll<Day>("plan_days"),
         fetchAll<Item>("plan_items"), fetchAll<ItemTech>("plan_item_techniques"),
         fetchAll<OwnItem>("plan_day_own_items"),
         fetchAll<Record<string, unknown>>("exercises"), fetchAll<Technique>("techniques"),
         fetchAll<{ exercise_id: number; alias: string }>("exercise_aliases"),
-      ]);
+        fetchAll<Execution>("executions"),
+        fetchColumns<ExecutionDay>(
+          "execution_days", "id,execution_id,week_number,status"),
+        fetchColumns<ExecutionRecordRef>(
+          "execution_records", "id,execution_day_id,status"),
+        ]);
       setPlans(p.sort((a, b) => a.name.localeCompare(b.name, "pt-BR")));
       setWeeks(w); setDays(d); setItems(i); setItemTechs(it); setOwnItems(o);
       const aliasMap = new Map<number, string[]>();
@@ -121,17 +175,48 @@ export default function Plans({ onGoTraining }: { onGoTraining?: () => void }) {
         videoNote: (r.video_note as string) ?? null, archived: Boolean(r.archived),
       })));
       setTechniques(tech.sort((a, b) => a.name.localeCompare(b.name, "pt-BR")));
+      setExecutions(execs); setExecutionDays(execDays);
+      setExecutionRecords(execRecords);
+      // O Treino não pode reabrir com a execução antiga do cache.
+      patchCache(ownerId, { plans: p, executions: execs });
       setError(null);
     } catch {
       setError("Não consegui carregar as planilhas. Tente recarregar a página.");
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [ownerId]);
 
-  useEffect(() => { void reload(); void loadActivePlan(); }, [reload, loadActivePlan]);
+  useEffect(() => { void reload(); }, [reload]);
 
   const plan = plans.find((p) => p.id === selectedPlanId) ?? null;
+  // Fonte da verdade da execução em uso: o servidor, nesta tela.
+  // Nada de cache decidindo "em uso" (era uma das causas da troca).
+  const activeExecution = useMemo(
+    () => chooseActiveExecution(executions), [executions]);
+  const activePlanId = activeExecution?.plan_id ?? null;
+  const planById = useMemo(
+    () => new Map(plans.map((p) => [p.id, p])), [plans]);
+  const executionsOf = (planId: string): Execution[] => executions
+    .filter((e) => e.plan_id === planId)
+    .sort((a, b) => b.updated_at.localeCompare(a.updated_at));
+  const recordsOfExecution = (executionId: string): number => {
+    const dayIds = new Set(executionDays
+      .filter((d) => d.execution_id === executionId).map((d) => d.id));
+    return executionRecords.filter((r) => dayIds.has(r.execution_day_id)).length;
+  };
+  const executionWeek = (execution: Execution): number | null => {
+    const ownDays = executionDays.filter((d) => d.execution_id === execution.id);
+    if (ownDays.length === 0) return null;
+    const pending = ownDays.filter((d) => d.status === "pending")
+      .map((d) => d.week_number);
+    return pending.length > 0
+      ? Math.min(...pending)
+      : Math.max(...ownDays.map((d) => d.week_number));
+  };
+  const nameTaken = (name: string, exceptPlanId?: string): boolean =>
+    isPlanNameTaken(name, plans
+      .filter((p) => p.id !== exceptPlanId).map((p) => p.name));
   const planWeeks = useMemo(
     () => weeks.filter((w) => w.plan_id === selectedPlanId).sort((a, b) => a.week_number - b.week_number),
     [weeks, selectedPlanId],
@@ -175,7 +260,13 @@ export default function Plans({ onGoTraining }: { onGoTraining?: () => void }) {
 
   const run = async (fn: () => PromiseLike<{ error: unknown }>, ok?: string) => {
     const { error: err } = await fn();
-    if (err) { setMessage("Não consegui salvar. Tente de novo."); return false; }
+    if (err) {
+      const detail = (err as { message?: string }).message ?? "";
+      setMessage(detail.includes("nome") || detail.includes("duplicate")
+        ? "Já existe uma planilha sua com esse nome. Escolha outro."
+        : "Não consegui salvar. Tente de novo.");
+      return false;
+    }
     if (ok) setMessage(ok);
     await reload();
     return true;
@@ -186,23 +277,202 @@ export default function Plans({ onGoTraining }: { onGoTraining?: () => void }) {
     setEditingItemId(null); setVideoItemId(null); setMessage(null);
   };
 
-  const clone = async (p: Plan) => {
-    const { data, error: err } = await supabase!.rpc("clone_plan", {
-      p_plan_id: p.id, p_name: `${p.name} (cópia)`,
-    });
-    if (err) { setMessage("Não consegui clonar a planilha."); return; }
-    await reload();
-    if (typeof data === "string") { setSelectedPlanId(data); setWeekNumber(1); setDayId(null); }
-    setMessage("Clone editável criado.");
+  const openNameModal = (modal: NameModal) => {
+    const desired = modal.kind === "rename"
+      ? modal.plan.name
+      : modal.kind === "from-model"
+        ? `${modal.plan.name} (minha)`
+        : `${modal.plan.name} (cópia)`;
+    setNameValue(modal.kind === "rename"
+      ? desired
+      : suggestUniquePlanName(desired, plans.map((p) => p.name)));
+    setNameModal(modal);
+    setMessage(null);
+  };
+
+  const submitNameModal = async () => {
+    if (!nameModal || busy) return;
+    const name = nameValue.trim();
+    if (!name) { setMessage("Dê um nome para a planilha."); return; }
+    if (nameTaken(name, nameModal.kind === "rename" ? nameModal.plan.id : undefined)) {
+      setMessage("Já existe uma planilha sua com esse nome. Escolha outro.");
+      return;
+    }
+    setBusy(true);
+    try {
+      if (nameModal.kind === "rename") {
+        const ok = await run(() => supabase!.from("plans")
+          .update({ name }).eq("id", nameModal.plan.id), "Nome salvo.");
+        if (ok) setNameModal(null);
+        return;
+      }
+      const { data, error: err } = await supabase!.rpc("clone_plan", {
+        p_plan_id: nameModal.plan.id, p_name: name,
+      });
+      if (err) {
+        setMessage("Não consegui criar a planilha. Confira o nome e tente de novo.");
+        return;
+      }
+      setNameModal(null);
+      await reload();
+      if (typeof data === "string") {
+        setSelectedPlanId(data); setWeekNumber(1); setDayId(null);
+      }
+      setMessage(nameModal.kind === "from-model"
+        ? "Sua planilha foi criada a partir do modelo."
+        : "Cópia criada com nome próprio.");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const requestStart = (target: Plan) => {
+    if (!canStartPlan({
+      kind: planKind(target), availability: target.availability,
+      archivedAt: target.archived_at ?? null,
+    })) {
+      setMessage(isModel(target)
+        ? "Modelo não inicia direto: crie sua planilha a partir dele."
+        : "Esta planilha não pode ser iniciada agora.");
+      return;
+    }
+    if (activeExecution?.plan_id === target.id) {
+      onGoTraining?.();
+      return;
+    }
+    setStartDate(todayIso());
+    if (activeExecution) {
+      setSwitchAction({ kind: "start", plan: target });
+    } else {
+      setStartPauseCurrent(false);
+      setStartTarget(target);
+    }
+  };
+
+  const confirmStart = async () => {
+    if (!startTarget || busy) return;
+    setBusy(true);
+    try {
+      const { error: err } = await supabase!.rpc("start_execution", {
+        p_plan_id: startTarget.id,
+        p_started_on: startDate,
+        p_pause_current: startPauseCurrent,
+      });
+      if (err) {
+        setMessage("Não consegui iniciar. Confira a planilha em uso e tente de novo.");
+        await reload();
+        return;
+      }
+      setStartTarget(null);
+      await reload();
+      setMessage(`Execução de ${startTarget.name} iniciada. Bom treino!`);
+      onGoTraining?.();
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const setExecutionStatus = async (
+    execution: Execution, status: ExecutionStatus, goTraining = false,
+  ) => {
+    if (busy) return;
+    setBusy(true);
+    try {
+      const { error: err } = await supabase!.rpc("set_execution_status", {
+        p_execution_id: execution.id, p_status: status,
+      });
+      if (err) {
+        setMessage("Não consegui mudar a execução. Tente de novo.");
+        await reload();
+        return;
+      }
+      await reload();
+      setMessage(status === "active"
+        ? "Execução retomada. Bom treino!"
+        : status === "paused" ? "Execução pausada. Nada foi apagado."
+        : status === "archived" ? "Execução arquivada. O histórico continua guardado."
+        : "Execução concluída.");
+      if (goTraining) onGoTraining?.();
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const requestResume = (execution: Execution, target: Plan) => {
+    if (activeExecution?.id === execution.id) {
+      onGoTraining?.();
+      return;
+    }
+    if (activeExecution) {
+      setSwitchAction({ kind: "resume", execution, plan: target });
+    } else {
+      void setExecutionStatus(execution, "active", true);
+    }
+  };
+
+  const confirmSwitch = () => {
+    if (!switchAction) return;
+    const action = switchAction;
+    setSwitchAction(null);
+    if (action.kind === "start") {
+      setStartPauseCurrent(true);
+      setStartTarget(action.plan);
+    } else {
+      void setExecutionStatus(action.execution, "active", true);
+    }
+  };
+
+  const archivePlan = async (target: Plan, archive: boolean) => {
+    if (archive && activeExecution?.plan_id === target.id) {
+      setMessage("Pause a execução em uso antes de arquivar a planilha.");
+      return;
+    }
+    const ok = await run(() => supabase!.from("plans")
+      .update({ archived_at: archive ? new Date().toISOString() : null })
+      .eq("id", target.id),
+    archive
+      ? "Planilha arquivada. O histórico continua guardado."
+      : "Planilha desarquivada.");
+    if (ok && archive && selectedPlanId === target.id) setSelectedPlanId(null);
+  };
+
+  const deletePlan = async (target: Plan) => {
+    if (executionsOf(target.id).length > 0) {
+      setMessage("Planilha com execução não é apagada, para preservar o histórico. Arquive.");
+      return;
+    }
+    if (!window.confirm(`Excluir ${target.name}? Ela ainda não tem execução.`)) return;
+    const ok = await run(
+      () => supabase!.from("plans").delete().eq("id", target.id),
+      "Planilha excluída.");
+    if (ok && selectedPlanId === target.id) setSelectedPlanId(null);
+  };
+
+  const deleteExecution = async (execution: Execution) => {
+    if (execution.status === "active") {
+      setMessage("Pause ou arquive a execução em uso antes de excluir.");
+      return;
+    }
+    if (recordsOfExecution(execution.id) > 0) {
+      setMessage("Execução com registros não é apagada, para preservar o histórico. Arquive.");
+      return;
+    }
+    if (!window.confirm("Excluir esta execução vazia?")) return;
+    await run(
+      () => supabase!.from("executions").delete().eq("id", execution.id),
+      "Execução vazia excluída.");
   };
 
   const createPlan = async () => {
     if (!newName.trim() || newDays.length === 0) { setMessage("Dê um nome e escolha ao menos um dia."); return; }
-    const { data: sessionData } = await supabase!.auth.getSession();
-    const owner = sessionData.session?.user.id;
-    if (!owner) return;
+    if (nameTaken(newName)) {
+      setMessage("Já existe uma planilha sua com esse nome. Escolha outro.");
+      return;
+    }
     const { data, error: err } = await supabase!.from("plans")
-      .insert({ owner_id: owner, name: newName.trim(), draft: true }).select("id").single();
+      .insert({
+        owner_id: ownerId, name: newName.trim(), draft: true, kind: "own",
+      }).select("id").single();
     if (err || !data) { setMessage("Não consegui criar a planilha."); return; }
     for (let n = 1; n <= Math.max(1, newWeeks); n++) {
       const { data: wk } = await supabase!.from("plan_weeks")
@@ -345,21 +615,318 @@ export default function Plans({ onGoTraining }: { onGoTraining?: () => void }) {
     await reload();
   };
 
+
+  const planActions = (target: Plan) => {
+    if (isModel(target)) {
+      return target.availability === "unavailable" ? [] : [
+        { label: "Criar minha planilha",
+          onClick: () => openNameModal({ kind: "from-model", plan: target }) },
+      ];
+    }
+    return [
+      { label: "Renomear",
+        onClick: () => openNameModal({ kind: "rename", plan: target }) },
+      { label: "Duplicar com outro nome",
+        onClick: () => openNameModal({ kind: "clone", plan: target }) },
+      ...(isArchived(target)
+        ? [{ label: "Desarquivar", onClick: () => void archivePlan(target, false) }]
+        : [{ label: "Arquivar planilha", onClick: () => void archivePlan(target, true) }]),
+      ...(executionsOf(target.id).length === 0
+        ? [{ label: "Excluir planilha", danger: true,
+             onClick: () => void deletePlan(target) }]
+        : []),
+    ];
+  };
+
+  const renderPlanCard = (target: Plan) => {
+    const pw = weeks.filter((w) => w.plan_id === target.id);
+    const pd = days.filter((d) => d.plan_id === target.id);
+    const pi = items.filter((i) => i.plan_id === target.id);
+    const ownExecutions = executionsOf(target.id);
+    const latest = ownExecutions[0] ?? null;
+    const paused = ownExecutions.find((e) => e.status === "paused") ?? null;
+    const week = latest ? executionWeek(latest) : null;
+    return (
+      <li key={target.id} className="card">
+        <button className="item" onClick={() => openPlan(target)}>
+          <span className="item-name">
+            {target.name}
+            {target.id === activePlanId && <span className="in-use-badge">em uso</span>}
+          </span>
+          <span className="hint">
+            {target.availability === "unavailable"
+              ? "indisponível"
+              : `${pw.length} semana(s) · ${pd.length} dia(s) · ${pi.length} exercício(s) prescrito(s)`}
+            {isModel(target)
+              ? " · modelo"
+              : isArchived(target) ? " · arquivada"
+              : target.draft ? " · rascunho" : " · pronta"}
+          </span>
+          {!isModel(target) && (
+            <span className="hint">
+              {latest
+                ? `Execução ${EXECUTION_STATUS_LABEL[latest.status]}`
+                  + (week ? ` · semana ${week}` : "")
+                  + ` · início em ${fmtDate(latest.started_on)}`
+                : "Sem execução ainda"}
+            </span>
+          )}
+        </button>
+        {isModel(target) && target.availability !== "unavailable" && (
+          <button type="button" className="ghost" disabled={busy}
+            onClick={() => openNameModal({ kind: "from-model", plan: target })}>
+            Criar minha planilha
+          </button>
+        )}
+        {!isModel(target) && !isArchived(target) && target.id === activePlanId && (
+          <button type="button" className="ghost" onClick={onGoTraining}>
+            Ir ao treino
+          </button>
+        )}
+        {!isModel(target) && !isArchived(target)
+          && target.id !== activePlanId && paused && (
+          <button type="button" className="ghost" disabled={busy}
+            onClick={() => requestResume(paused, target)}>
+            Retomar
+          </button>
+        )}
+        {!isModel(target) && !isArchived(target)
+          && target.id !== activePlanId && !paused
+          && target.availability !== "unavailable" && (
+          <button type="button" className="ghost" disabled={busy}
+            onClick={() => requestStart(target)}>
+            Iniciar
+          </button>
+        )}
+        {!isModel(target) && isArchived(target) && (
+          <button type="button" className="ghost" disabled={busy}
+            onClick={() => void archivePlan(target, false)}>
+            Desarquivar
+          </button>
+        )}
+        <ContextMenu label={`Ações de ${target.name}`}
+          actions={planActions(target)} />
+      </li>
+    );
+  };
+
+  const renderManagementModals = () => (
+    <>
+      {nameModal && (
+        <div className="confirm-overlay" onClick={() => setNameModal(null)}>
+          <section className="confirm-sheet" role="dialog" aria-modal="true"
+            aria-label={nameModal.kind === "rename"
+              ? "Renomear planilha"
+              : nameModal.kind === "from-model"
+                ? "Criar minha planilha" : "Duplicar planilha"}
+            onClick={(e) => e.stopPropagation()}>
+            <h3>{nameModal.kind === "rename"
+              ? "Renomear planilha"
+              : nameModal.kind === "from-model"
+                ? "Criar minha planilha" : "Duplicar planilha"}</h3>
+            <p>{nameModal.kind === "from-model"
+              ? `A partir do modelo ${nameModal.plan.name}. Dê um nome só seu: é esta planilha que você vai iniciar e adaptar.`
+              : nameModal.kind === "clone"
+                ? "A cópia nasce com nome próprio, sem confundir com a original."
+                : "O histórico continua o mesmo; só o nome muda."}</p>
+            <div className="form">
+              <label>Nome da planilha
+                <input value={nameValue} autoFocus
+                  onChange={(e) => setNameValue(e.target.value)} />
+              </label>
+              {nameValue.trim() !== ""
+                && nameTaken(nameValue,
+                  nameModal.kind === "rename" ? nameModal.plan.id : undefined) && (
+                <p className="missing">
+                  Já existe uma planilha sua com esse nome. Escolha outro.
+                </p>
+              )}
+            </div>
+            <div className="confirm-actions">
+              <button type="button" disabled={busy || !nameValue.trim()
+                || nameTaken(nameValue,
+                  nameModal.kind === "rename" ? nameModal.plan.id : undefined)}
+                onClick={() => void submitNameModal()}>
+                {nameModal.kind === "rename" ? "Salvar nome" : "Criar planilha"}
+              </button>
+              <button type="button" className="ghost"
+                onClick={() => setNameModal(null)}>Cancelar</button>
+            </div>
+          </section>
+        </div>
+      )}
+      {switchAction && activeExecution && (
+        <div className="confirm-overlay" onClick={() => setSwitchAction(null)}>
+          <section className="confirm-sheet" role="dialog" aria-modal="true"
+            aria-label="Pausar a planilha atual primeiro"
+            onClick={(e) => e.stopPropagation()}>
+            <h3>Pausar a planilha atual primeiro</h3>
+            <p>
+              Só uma planilha fica em uso por vez.{" "}
+              <strong>{planById.get(activeExecution.plan_id)?.name ?? "A planilha atual"}</strong>{" "}
+              está em uso e será pausada para{" "}
+              {switchAction.kind === "start" ? "iniciar" : "retomar"}{" "}
+              <strong>{switchAction.plan.name}</strong>.
+              Pausar não apaga nada — dá para retomar depois de onde parou.
+            </p>
+            <div className="confirm-actions">
+              <button type="button" disabled={busy} onClick={confirmSwitch}>
+                Pausar atual e {switchAction.kind === "start" ? "iniciar" : "retomar"} outra
+              </button>
+              <button type="button" className="ghost"
+                onClick={() => setSwitchAction(null)}>Cancelar</button>
+            </div>
+          </section>
+        </div>
+      )}
+      {startTarget && (
+        <div className="confirm-overlay" onClick={() => setStartTarget(null)}>
+          <section className="confirm-sheet" role="dialog" aria-modal="true"
+            aria-label="Iniciar execução"
+            onClick={(e) => e.stopPropagation()}>
+            <h3>Iniciar {startTarget.name}</h3>
+            <div className="form">
+              <label>Data de início
+                <input type="date" value={startDate}
+                  onChange={(e) => setStartDate(e.target.value)} />
+              </label>
+            </div>
+            <div className="confirm-actions">
+              <button type="button" disabled={busy || !startDate}
+                onClick={() => void confirmStart()}>
+                Iniciar execução
+              </button>
+              <button type="button" className="ghost"
+                onClick={() => setStartTarget(null)}>Cancelar</button>
+            </div>
+          </section>
+        </div>
+      )}
+    </>
+  );
+
+
+  const renderExecutionPanel = () => {
+    if (!plan) return null;
+    if (isModel(plan)) {
+      return plan.availability === "unavailable" ? null : (
+        <div className="card">
+          <h3>Modelo</h3>
+          <p className="hint">
+            Este modelo não inicia direto. Crie sua planilha a partir
+            dele, com nome próprio, e inicie a sua.
+          </p>
+          <button type="button" disabled={busy}
+            onClick={() => openNameModal({ kind: "from-model", plan })}>
+            Criar minha planilha
+          </button>
+        </div>
+      );
+    }
+    const ownExecutions = executionsOf(plan.id);
+    const paused = ownExecutions.find((e) => e.status === "paused") ?? null;
+    const isActivePlan = activePlanId === plan.id;
+    return (
+      <div className="card">
+        <div className="row-between">
+          <h3>Execução</h3>
+          {isActivePlan && <span className="in-use-badge">em uso</span>}
+        </div>
+        {ownExecutions.length === 0 && (
+          <p className="hint">Nenhuma execução ainda.</p>
+        )}
+        {ownExecutions.map((execution) => {
+          const week = executionWeek(execution);
+          const recordCount = recordsOfExecution(execution.id);
+          return (
+            <div key={execution.id} className="row-between execution-row">
+              <div>
+                <p className="item-name">
+                  {EXECUTION_STATUS_LABEL[execution.status]}
+                  {week ? ` · semana ${week}` : ""}
+                </p>
+                <p className="hint">
+                  Início em {fmtDate(execution.started_on)} · {recordCount} registro(s)
+                </p>
+              </div>
+              <ContextMenu label={`Ações da execução ${EXECUTION_STATUS_LABEL[execution.status]}`}
+                actions={[
+                  ...(execution.status === "active" ? [
+                    { label: "Ir ao treino", onClick: () => onGoTraining?.() },
+                    { label: "Pausar execução",
+                      onClick: () => void setExecutionStatus(execution, "paused") },
+                  ] : []),
+                  ...(execution.status === "paused" && !isArchived(plan) ? [
+                    { label: "Retomar execução",
+                      onClick: () => requestResume(execution, plan) },
+                  ] : []),
+                  ...(execution.status === "completed" && !isArchived(plan) ? [
+                    { label: "Reativar execução",
+                      onClick: () => requestResume(execution, plan) },
+                  ] : []),
+                  ...(execution.status !== "archived" ? [
+                    { label: "Arquivar execução",
+                      onClick: () => void setExecutionStatus(execution, "archived") },
+                  ] : []),
+                  ...(execution.status !== "active" && recordCount === 0 ? [
+                    { label: "Excluir execução vazia", danger: true,
+                      onClick: () => void deleteExecution(execution) },
+                  ] : []),
+                ]} />
+            </div>
+          );
+        })}
+        {!isArchived(plan) && plan.availability !== "unavailable" && (
+          <div className="row">
+            {isActivePlan ? (
+              <button type="button" onClick={onGoTraining}>Ir ao treino</button>
+            ) : paused ? (
+              <>
+                <button type="button" disabled={busy}
+                  onClick={() => requestResume(paused, plan)}>
+                  Retomar execução
+                </button>
+                <button type="button" className="ghost" disabled={busy}
+                  onClick={() => requestStart(plan)}>
+                  Iniciar nova execução
+                </button>
+              </>
+            ) : (
+              <button type="button" disabled={busy}
+                onClick={() => requestStart(plan)}>
+                {ownExecutions.length > 0 ? "Iniciar nova execução" : "Iniciar execução"}
+              </button>
+            )}
+          </div>
+        )}
+      </div>
+    );
+  };
+
   if (loading) return <p>Carregando as planilhas…</p>;
   if (error) return <p className="missing">{error}</p>;
 
   if (!plan) {
+    const ownPlans = orderPlansActiveFirst(
+      plans.filter((p) => !isModel(p) && !isArchived(p)), activePlanId);
+    const modelPlans = plans.filter((p) => isModel(p));
+    const archivedPlans = plans.filter((p) => !isModel(p) && isArchived(p));
     return (
       <section className="plans">
         <button className="primary-action" onClick={() => setShowCreate(!showCreate)}>
           {showCreate ? "Fechar" : "+ Nova planilha"}
         </button>
-        {message && <p className="hint">{message}</p>}
+        {message && <p className="hint" role="status">{message}</p>}
         {showCreate && (
           <div className="card form">
             <label>Nome da planilha
               <input value={newName} onChange={(e) => setNewName(e.target.value)} placeholder="Minha planilha" />
             </label>
+            {newName.trim() !== "" && nameTaken(newName) && (
+              <p className="missing">
+                Já existe uma planilha sua com esse nome. Escolha outro.
+              </p>
+            )}
             <label>Semanas
               <input type="number" min={1} max={52} value={newWeeks}
                 onChange={(e) => setNewWeeks(Number(e.target.value))} />
@@ -372,47 +939,46 @@ export default function Plans({ onGoTraining }: { onGoTraining?: () => void }) {
                 </button>
               ))}
             </div>
-            <button onClick={() => void createPlan()}>Criar rascunho</button>
+            <button disabled={!newName.trim() || nameTaken(newName)}
+              onClick={() => void createPlan()}>Criar rascunho</button>
           </div>
         )}
-        {plans.length === 0 && <p>Nenhuma planilha ainda. Monte a primeira do zero.</p>}
-        <ul className="items">
-          {orderPlansActiveFirst(plans, activePlanId).map((p) => {
-            const pw = weeks.filter((w) => w.plan_id === p.id);
-            const pd = days.filter((d) => d.plan_id === p.id);
-            const pi = items.filter((i) => i.plan_id === p.id);
-            return (
-              <li key={p.id} className="card">
-                <button className="item" onClick={() => openPlan(p)}>
-                  <span className="item-name">
-                    {p.name}
-                    {p.id === activePlanId && <span className="in-use-badge">em uso</span>}
-                  </span>
-                  <span className="hint">
-                    {p.availability === "unavailable"
-                      ? "indisponível"
-                      : `${pw.length} semana(s) · ${pd.length} dia(s) · ${pi.length} exercício(s) prescrito(s)`}
-                    {p.readonly ? " · somente leitura" : p.draft ? " · rascunho" : " · pronta"}
-                  </span>
-                </button>
-                {p.id === activePlanId && onGoTraining && (
-                  <button type="button" className="ghost" onClick={onGoTraining}>
-                    Ir ao treino
-                  </button>
-                )}
-                {p.availability !== "unavailable" && (
-                  <ContextMenu label={`Ações de ${p.name}`}
-                    actions={[{ label: "Clonar", onClick: () => void clone(p) }]} />
-                )}
-              </li>
-            );
-          })}
-        </ul>
+
+        <h2>Minhas planilhas</h2>
+        {ownPlans.length === 0 && (
+          <p className="hint">
+            Nenhuma planilha sua ainda. Crie uma a partir de um modelo
+            abaixo ou monte uma do zero.
+          </p>
+        )}
+        <ul className="items">{ownPlans.map(renderPlanCard)}</ul>
+
+        <h2>Modelos</h2>
+        <p className="hint">
+          Modelo é só para ver a prescrição. Para treinar, crie sua
+          planilha a partir dele, com nome próprio.
+        </p>
+        {modelPlans.length === 0 && <p className="hint">Nenhum modelo disponível.</p>}
+        <ul className="items">{modelPlans.map(renderPlanCard)}</ul>
+
+        {archivedPlans.length > 0 && (
+          <>
+            <button type="button" className="ghost"
+              aria-expanded={showArchived}
+              onClick={() => setShowArchived(!showArchived)}>
+              {showArchived ? "Ocultar arquivadas" : `Arquivadas (${archivedPlans.length})`}
+            </button>
+            {showArchived && (
+              <ul className="items">{archivedPlans.map(renderPlanCard)}</ul>
+            )}
+          </>
+        )}
+        {renderManagementModals()}
       </section>
     );
   }
 
-  const editable = !plan.readonly;
+  const editable = !isModel(plan) && !isArchived(plan);
   const addCandidates = filterExercises(exercises, addQuery, addGroup).slice(0, 30);
 
   return (
@@ -421,33 +987,39 @@ export default function Plans({ onGoTraining }: { onGoTraining?: () => void }) {
       <div className="row-between">
         <h2>{plan.name}</h2>
         <ContextMenu label="Ações da planilha" actions={[
-          ...(plan.availability !== "unavailable"
-            ? [{ label: "Clonar", onClick: () => void clone(plan) }] : []),
+          ...planActions(plan),
           ...(editable ? [
             { label: plan.draft ? "Marcar como pronta" : "Voltar para rascunho",
               onClick: () => void run(() => supabase!.from("plans").update({ draft: !plan.draft }).eq("id", plan.id)) },
-            { label: "Excluir planilha", danger: true, onClick: () => {
-              if (window.confirm("Excluir esta planilha?")) {
-                void run(() => supabase!.from("plans").delete().eq("id", plan.id)).then(() => setSelectedPlanId(null));
-              }
-            } },
           ] : []),
         ]} />
       </div>
       <p className="hint">
         {plan.availability === "unavailable"
           ? "Programa indisponível: sem prescrição para mostrar."
-          : plan.readonly
-            ? "Somente leitura. Clone para adaptar."
-            : plan.draft ? "Rascunho — salva a cada alteração." : "Pronta."}
+          : isModel(plan)
+            ? "Modelo somente leitura: veja a prescrição e crie sua planilha a partir dele para treinar."
+            : isArchived(plan)
+              ? "Planilha arquivada. Desarquive para editar ou iniciar; o histórico continua guardado."
+              : plan.draft ? "Rascunho — salva a cada alteração." : "Pronta."}
       </p>
-      {message && <p className="hint">{message}</p>}
+      {message && <p className="hint" role="status">{message}</p>}
+      {renderExecutionPanel()}
       {editable && (
         <Collapsible title="Configurações da planilha">
           <div className="form">
             <label>Nome
               <input defaultValue={plan.name} key={plan.id}
-                onBlur={(e) => { if (e.target.value.trim() && e.target.value !== plan.name) void run(() => supabase!.from("plans").update({ name: e.target.value.trim() }).eq("id", plan.id), "Nome salvo."); }} />
+                onBlur={(e) => {
+                  const nextName = e.target.value.trim();
+                  if (!nextName || nextName === plan.name) return;
+                  if (nameTaken(nextName, plan.id)) {
+                    setMessage("Já existe uma planilha sua com esse nome. Escolha outro.");
+                    e.target.value = plan.name;
+                    return;
+                  }
+                  void run(() => supabase!.from("plans").update({ name: nextName }).eq("id", plan.id), "Nome salvo.");
+                }} />
             </label>
             <div>
               <p className="hint">
@@ -676,9 +1248,9 @@ export default function Plans({ onGoTraining }: { onGoTraining?: () => void }) {
               )}
             </div>
           )}
-          <p className="hint">Iniciar a execução chega no próximo bloco.</p>
         </>
       )}
+      {renderManagementModals()}
     </section>
   );
 }

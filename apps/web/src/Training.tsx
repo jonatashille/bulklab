@@ -6,7 +6,7 @@ import { createPortal } from "react-dom";
 import {
   DAY_LABELS, INITIAL_REST_BUBBLE_FLAGS, REST_BEEP_PARTIALS,
   REST_TIMER_PRESETS, REST_TIMER_STEP_SEC,
-  adjustRemainingSeconds, clampRestBubblePosition, cleanSets, clusterReading,
+  adjustRemainingSeconds, clampRestBubblePosition, chooseActiveExecution, cleanSets, clusterReading,
   copyPreviousSeries,
   countedSets, dayAutoCompletes, dayFocusLabel, ensureOtherSidePerSet,
   exerciseHistory, filterByCombo, formatRestClock, historyMaximum,
@@ -16,7 +16,7 @@ import {
   latestReset, maxLoad, nextRestBubbleFlags, openWeek,
   parseRestBubblePosition,
   parseWeeksOpenPreference,
-  plannedDate, prescriptionLabel, pushWeek,
+  prescriptionLabel, pushWeek,
   recordSaveStatus, resolveRecordDisplay, restBeepPlan,
   restBubbleMode, restBubblePositionValue, restTimerProgress,
   seriesNumberForRow, setDividerAfter, skipWeek,
@@ -31,13 +31,17 @@ import {
 } from "@bulklab/core";
 import { supabase } from "./supabase";
 import { Collapsible, ContextMenu, WeekGrid } from "./ui";
-import { flushQueue, loadCache, onQueueChange, queueMutation, saveCache } from "./sync";
+import { flushQueue, loadCacheForOwner, onQueueChange, queueMutation, saveCache } from "./sync";
 import {
   ExerciseHistory, mapHistoryRecords,
   type HistoryData, type ResetRow,
 } from "./History";
 
-interface Plan { id: string; name: string; readonly: boolean; draft: boolean; availability: string; record_display: RecordDisplayOverrides | null; }
+interface Plan {
+  id: string; name: string; readonly: boolean; draft: boolean;
+  availability: string; record_display: RecordDisplayOverrides | null;
+  kind?: "model" | "own"; archived_at?: string | null;
+}
 interface Week { id: string; plan_id: string; week_number: number; }
 interface PlanDay { id: string; plan_id: string; week_id: string; day_key: string; focus: string; position: number; }
 interface Item {
@@ -62,7 +66,7 @@ interface Technique {
 }
 interface Execution {
   id: string; owner_id: string; plan_id: string; status: ExecutionStatus;
-  started_on: string; updated_at: string;
+  started_on: string; created_at?: string; updated_at: string;
 }
 interface ExecDay {
   id: string; owner_id: string; execution_id: string; plan_day_id: string;
@@ -729,25 +733,29 @@ export function RestTimer({ suggestedSeconds, contextKey, visible, onBubbleTap }
 // voltar não arranca o usuário do dia que ele estava vendo.
 let initialDayChosen = false;
 
-export default function Training() {
+export default function Training({ ownerId, onGoPlans }: {
+  ownerId: string; onGoPlans?: () => void;
+}) {
   const [data, setData] = useState<Snapshot>(() => {
-    const cached = loadCache<Partial<Snapshot>>();
+    // Cache só do dono e só como ponto de partida offline. Com rede,
+    // quem decide a planilha em uso é o servidor: mostrar o cache
+    // antes da confirmação fazia abrir uma hora uma, outra hora outra.
+    if (navigator.onLine) return EMPTY;
+    const cached = loadCacheForOwner<Partial<Snapshot> & { ownerId: string }>(ownerId);
     return cached ? { ...EMPTY, ...cached, resets: cached.resets ?? [] } : EMPTY;
   });
   const [loading, setLoading] = useState(true);
   const [offline, setOffline] = useState(false);
   const [pending, setPending] = useState(0);
   const [message, setMessage] = useState<string | null>(null);
-  const [execId, setExecId] = useState<string | null>(null);
+  // Execução que concluiu nesta sessão continua na tela até sair
+  // dela; ao voltar, sem ativa, a gestão é em Planilhas.
+  const [finishedExecId, setFinishedExecId] = useState<string | null>(null);
   const [weekNumber, setWeekNumber] = useState<number | null>(null);
   const [execDayId, setExecDayId] = useState<string | null>(null);
   const [editing, setEditing] = useState<string[] | null>(null); // plan_item ids (grupo)
   const [historyExercise, setHistoryExercise] =
     useState<{ id: number; name: string } | null>(null);
-  const [startPlanId, setStartPlanId] = useState<string | null>(null);
-  const [choosingPlan, setChoosingPlan] = useState(false);
-  const [warnStartOther, setWarnStartOther] = useState(false);
-  const [startDate, setStartDate] = useState(todayIso());
   const [swapWith, setSwapWith] = useState<string | null>(null);
   const [closeMode, setCloseMode] = useState<DayStatus | null>(null);
   // Grade de semanas recolhível com preferência salva no aparelho
@@ -766,6 +774,8 @@ export default function Training() {
     } catch { /* aparelho sem armazenamento: vale só nesta sessão */ }
   };
   const [closeComment, setCloseComment] = useState("");
+  const dataRef = useRef(data);
+  dataRef.current = data;
   const scrollBeforeModal = useRef<number | null>(null);
   const editorRequestClose = useRef<(() => void) | null>(null);
 
@@ -799,18 +809,22 @@ export default function Training() {
       saveCache(snap);
       setOffline(false);
     } catch {
+      const cached = loadCacheForOwner<Partial<Snapshot> & { ownerId: string }>(ownerId);
+      if (cached) {
+        setData({ ...EMPTY, ...cached, resets: cached.resets ?? [] });
+      }
       setOffline(true);
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [ownerId]);
 
   useEffect(() => { void reload(); }, [reload]);
 
   // Abrir o app cai direto no treino de hoje (ou próximo pendente).
   useEffect(() => {
     if (initialDayChosen || loading) return;
-    const activeExec = data.executions.find((e) => e.status === "active");
+    const activeExec = chooseActiveExecution(data.executions);
     if (!activeExec) { initialDayChosen = true; return; }
     const days = data.execDays.filter((d) => d.execution_id === activeExec.id);
     if (days.length === 0) return; // ainda carregando do servidor
@@ -820,7 +834,6 @@ export default function Training() {
       plannedDate: d.planned_date, status: d.status,
     })), todayIso());
     if (target) {
-      setExecId(activeExec.id);
       setWeekNumber(target.weekNumber);
       setExecDayId(target.id);
     }
@@ -850,7 +863,10 @@ export default function Training() {
   useEffect(() => {
     const reopen = (target: ExerciseTimerContext | null) => {
       if (!target || target.itemIds.length === 0) return;
-      if (target.execId) setExecId(target.execId);
+      // Bolha de uma execução que não está mais em uso não reabre
+      // exercício de outra planilha por cima do treino atual.
+      const current = chooseActiveExecution(dataRef.current.executions);
+      if (target.execId && current && target.execId !== current.id) return;
       if (target.weekNumber) setWeekNumber(target.weekNumber);
       if (target.execDayId) setExecDayId(target.execDayId);
       scrollBeforeModal.current = window.scrollY;
@@ -873,12 +889,12 @@ export default function Training() {
   // inferior sumir no celular e o cronômetro descer para a base.
   useEffect(() => {
     window.dispatchEvent(new CustomEvent("bulklab:sheet", {
-      detail: editing !== null || warnStartOther || historyExercise !== null,
+      detail: editing !== null || historyExercise !== null,
     }));
     return () => {
       window.dispatchEvent(new CustomEvent("bulklab:sheet", { detail: false }));
     };
-  }, [editing, warnStartOther, historyExercise]);
+  }, [editing, historyExercise]);
 
   // Modal aberto: trava a rolagem da lista atrás; Esc fecha.
   useEffect(() => {
@@ -922,8 +938,9 @@ export default function Training() {
     );
   };
 
-  const active = data.executions.find((e) => e.status === "active") ?? null;
-  const execution = data.executions.find((e) => e.id === execId) ?? active;
+  const active = chooseActiveExecution(data.executions);
+  const execution = active
+    ?? data.executions.find((e) => e.id === finishedExecId) ?? null;
   const execDays = useMemo(
     () => data.execDays.filter((d) => d.execution_id === execution?.id)
       .sort((a, b) => a.week_number - b.week_number || a.planned_date.localeCompare(b.planned_date)),
@@ -950,9 +967,24 @@ export default function Training() {
   // planilha (faixa nasce no maior; bi/tri-set usa o descanso do
   // conjunto). Fechar a folha avisa null e o relógio some, sem
   // matar uma contagem em andamento.
+  const timerContextKey = useRef<string | null>(null);
   useEffect(() => {
     const groupItems = editing
       ? dayItems.filter((i) => editing.includes(i.id)) : [];
+    if (!editing) {
+      timerContextKey.current = null;
+      window.dispatchEvent(new CustomEvent("bulklab:exercise-timer", { detail: null }));
+      return;
+    }
+    // Folha reaberta pela bolha antes de os dados chegarem: espera
+    // os itens existirem para avisar o App (senão o relógio fica
+    // escondido com a folha aberta). Uma vez por exercício aberto:
+    // salvar com a folha aberta não recarrega o tempo sugerido por
+    // cima de uma seleção manual.
+    if (groupItems.length === 0) return;
+    const key = groupItems.map((i) => i.id).join(",");
+    if (timerContextKey.current === key) return;
+    timerContextKey.current = key;
     const groupRest = groupItems
       .map((item) => suggestedRestSeconds({ groupRestSec: item.group_rest_sec }))
       .find((seconds) => seconds !== null) ?? null;
@@ -962,24 +994,21 @@ export default function Training() {
       }))
       .filter((seconds): seconds is number => seconds !== null);
     window.dispatchEvent(new CustomEvent("bulklab:exercise-timer", {
-      detail: groupItems.length > 0 ? {
-        key: groupItems.map((i) => i.id).join(","),
+      detail: {
+        key,
         suggestedSeconds: candidates.length > 0 ? Math.max(...candidates) : null,
         // Para a bolha flutuante voltar a este exercício/dia.
         itemIds: groupItems.map((i) => i.id),
         execId: execution?.id ?? null,
         weekNumber: shownWeek,
         execDayId: execDay?.id ?? null,
-      } satisfies ExerciseTimerContext : null,
+      } satisfies ExerciseTimerContext,
     }));
-    return () => {
-      window.dispatchEvent(new CustomEvent("bulklab:exercise-timer", { detail: null }));
-    };
-    // Só a abertura/fechamento da folha importa: salvar um registro
-    // com a folha aberta não pode recarregar o tempo sugerido por
-    // cima de uma seleção manual.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [editing]);
+  }, [editing, dayItems]);
+  useEffect(() => () => {
+    window.dispatchEvent(new CustomEvent("bulklab:exercise-timer", { detail: null }));
+  }, []);
 
   const dayRecords = data.records.filter((r) => r.execution_day_id === execDay?.id);
   const recordOf = (itemId: string) => dayRecords.find((r) => r.plan_item_id === itemId) ?? null;
@@ -998,53 +1027,6 @@ export default function Training() {
 
   // ---- ações de execução ----
 
-  const startExecution = (plan: Plan) => {
-    const now = new Date().toISOString();
-    const executionRow: Execution = {
-      id: crypto.randomUUID(), owner_id: data.ownerId, plan_id: plan.id,
-      status: "active", started_on: startDate, updated_at: now,
-    };
-    const planWeeks = data.weeks.filter((w) => w.plan_id === plan.id);
-    const newDays: ExecDay[] = [];
-    const newOwn: ExecOwn[] = [];
-    for (const week of planWeeks) {
-      for (const pd of data.planDays.filter((d) => d.week_id === week.id)) {
-        const dayRow: ExecDay = {
-          id: crypto.randomUUID(), owner_id: data.ownerId,
-          execution_id: executionRow.id, plan_day_id: pd.id,
-          week_number: week.week_number, day_key: pd.day_key,
-          planned_date: plannedDate(startDate, week.week_number, pd.day_key),
-          status: "pending", comment: "", closed_at: null,
-        };
-        newDays.push(dayRow);
-        for (const own of data.planOwn.filter((o) => o.day_id === pd.id)) {
-          newOwn.push({
-            id: crypto.randomUUID(), owner_id: data.ownerId,
-            execution_day_id: dayRow.id, plan_own_item_id: own.id,
-            kind: own.kind, name: own.name, minutes: own.minutes,
-            done: false, position: own.position,
-          });
-        }
-      }
-    }
-    const paused = data.executions.map((e) =>
-      e.status === "active" ? { ...e, status: "paused" as ExecutionStatus, updated_at: now } : e);
-    const ops: [string, "upsert" | "delete", Record<string, unknown>][] = [
-      ...paused.filter((e) => e.status === "paused" && data.executions.find((x) => x.id === e.id)?.status === "active")
-        .map((e) => ["executions", "upsert", { ...e }] as [string, "upsert", Record<string, unknown>]),
-      ["executions", "upsert", { ...executionRow }],
-      ...newDays.map((d) => ["execution_days", "upsert", { ...d }] as [string, "upsert", Record<string, unknown>]),
-      ...newOwn.map((o) => ["execution_own_items", "upsert", { ...o }] as [string, "upsert", Record<string, unknown>]),
-    ];
-    mutate({
-      ...data, executions: [...paused, executionRow],
-      execDays: [...data.execDays, ...newDays], execOwn: [...data.execOwn, ...newOwn],
-    }, ops);
-    setExecId(executionRow.id); setWeekNumber(1); setExecDayId(null);
-    setStartPlanId(null); setChoosingPlan(false);
-    setMessage(`Execução de ${plan.name} iniciada. Bom treino!`);
-  };
-
   const setExecutionStatus = (exec: Execution, status: ExecutionStatus) => {
     const now = new Date().toISOString();
     const executions = data.executions.map((e) => {
@@ -1056,9 +1038,14 @@ export default function Training() {
     });
     const changed = executions.filter((e) =>
       data.executions.find((x) => x.id === e.id)?.status !== e.status);
+    // Pausar/concluir antes de ativar: ativar primeiro batia no
+    // índice único do banco e travava a fila offline.
+    const ordered = [...changed].sort((a, b) =>
+      Number(a.status === "active") - Number(b.status === "active"));
     mutate({ ...data, executions },
-      changed.map((e) => ["executions", "upsert", { ...e }]));
-    setExecId(exec.id);
+      ordered.map((e) => ["executions", "upsert", { ...e }]));
+    if (status === "completed") setFinishedExecId(exec.id);
+    if (status === "active") setFinishedExecId(null);
   };
 
   const updateDays = (nextDays: ExecDay[], note: string) => {
@@ -1085,11 +1072,7 @@ export default function Training() {
       setExecutionStatus(execution, "completed");
       setMessage("Planilha concluída. Parabéns! 🎉");
     } else if (!finished && execution.status === "completed") {
-      if (active && active.id !== execution.id) {
-        setMessage("Dia reaberto. Para reativar esta planilha, pause a ativa antes.");
-      } else {
-        setExecutionStatus(execution, "active");
-      }
+      setExecutionStatus(execution, "active");
     }
   };
 
@@ -1129,10 +1112,12 @@ export default function Training() {
   })?.id ?? null;
 
 
-  if (loading && data.plans.length === 0) return <p>Carregando treino…</p>;
+  if (loading) return <p>Carregando treino…</p>;
 
-  const availablePlans = data.plans.filter((p) => p.availability === "available");
-  const otherExecutions = data.executions.filter((e) => e.id !== execution?.id);
+  const pausedPlans = data.executions
+    .filter((e) => e.status === "paused")
+    .map((e) => planById.get(e.plan_id)?.name)
+    .filter((name): name is string => Boolean(name));
 
   return (
     <div className="plans training">
@@ -1144,53 +1129,30 @@ export default function Training() {
       )}
       {message && <p className="hint" role="status">{message}</p>}
 
-      {(!execution || choosingPlan) && (
+      {!execution && (
         <>
-          <h2>Começar um treino</h2>
-          <p className="hint">Escolha uma planilha para iniciar a execução. Só uma fica ativa por vez.</p>
-          {execution && (
-            <button type="button" className="ghost" onClick={() => setChoosingPlan(false)}>
-              ← Voltar ao treino atual
-            </button>
-          )}
-          <ul className="items">
-            {availablePlans.map((plan) => (
-              <li key={plan.id} className="card">
-                <span className="item-name">{plan.name}</span>
-                <button type="button" className="ghost" onClick={() => setStartPlanId(plan.id)}>
-                  Iniciar
-                </button>
-              </li>
-            ))}
-          </ul>
+          <h2>Nenhuma planilha em uso</h2>
+          <p className="hint">
+            Iniciar, pausar, retomar e trocar de planilha é na área
+            Planilhas. Aqui fica só o treino da planilha em uso.
+            {pausedPlans.length > 0
+              ? ` Pausada(s): ${[...new Set(pausedPlans)].join(", ")}.`
+              : ""}
+          </p>
+          <button type="button" onClick={onGoPlans}>
+            Ir para Planilhas
+          </button>
         </>
       )}
 
-      {execution && !choosingPlan && (
+      {execution && (
         <>
-          <div className="row-between day-head-plan-row">
-            <h2 className="day-head-plan">
-              {planById.get(execution.plan_id)?.name ?? "Treino"}
-              {summary ? ` · Semana ${shownWeek} de ${summary.total}` : ""}
-            </h2>
-            <ContextMenu label="Ações da execução" actions={[
-              ...(execution.status === "active"
-                ? [{ label: "Pausar execução", onClick: () => setExecutionStatus(execution, "paused") }]
-                : execution.status === "paused"
-                  ? [{ label: "Retomar execução", onClick: () => setExecutionStatus(execution, "active") }]
-                  : []),
-              { label: "Iniciar outra planilha", onClick: () => {
-                if (execution.status === "active") setWarnStartOther(true);
-                else setChoosingPlan(true);
-              } },
-              ...otherExecutions.map((e) => ({
-                label: `Abrir: ${planById.get(e.plan_id)?.name ?? "planilha"} (${e.status === "active" ? "ativa" : e.status === "paused" ? "pausada" : "concluída"})`,
-                onClick: () => { setExecId(e.id); setWeekNumber(null); setExecDayId(null); },
-              })),
-            ]} />
-          </div>
+          <h2 className="day-head-plan">
+            {planById.get(execution.plan_id)?.name ?? "Treino"}
+            {summary ? ` · Semana ${shownWeek} de ${summary.total}` : ""}
+          </h2>
           <p className="hint">
-            {execution.status === "active" ? "Execução ativa" : execution.status === "paused" ? "Execução pausada" : "Execução concluída"}
+            {execution.status === "active" ? "Planilha em uso" : "Execução concluída"}
             {" · início em "}{fmtDate(execution.started_on)}
             {currentOpenWeek ? ` · semana aberta: ${currentOpenWeek}` : " · todas as semanas fechadas"}
           </p>
@@ -1596,45 +1558,6 @@ export default function Training() {
         </div>
       )}
 
-      {warnStartOther && execution && (
-        <div className="modal-overlay" onClick={() => setWarnStartOther(false)}>
-          <section className="modal-sheet" role="dialog" aria-modal="true"
-            aria-label="Pausar a planilha atual primeiro"
-            onClick={(e) => e.stopPropagation()}>
-            <h3>Pausar a planilha atual primeiro</h3>
-            <p>
-              Só é possível iniciar outra planilha pausando a atual:{" "}
-              <strong>{planById.get(execution.plan_id)?.name ?? "planilha atual"}</strong>{" "}
-              está ativa. Pausar não apaga nada — dá para retomar depois de
-              onde parou.
-            </p>
-            <div className="row">
-              <button type="button" onClick={() => {
-                setExecutionStatus(execution, "paused");
-                setWarnStartOther(false);
-                setChoosingPlan(true);
-              }}>Pausar atual e escolher outra</button>
-              <button type="button" className="ghost"
-                onClick={() => setWarnStartOther(false)}>Cancelar</button>
-            </div>
-          </section>
-        </div>
-      )}
-
-      {startPlanId && (
-        <div className="card form" role="dialog" aria-label="Iniciar execução">
-          <h3>Iniciar {planById.get(startPlanId)?.name}</h3>
-          <label>Data de início
-            <input type="date" value={startDate} onChange={(e) => setStartDate(e.target.value)} />
-          </label>
-          <div className="row">
-            <button type="button" onClick={() => startExecution(planById.get(startPlanId)!)}>
-              Iniciar execução
-            </button>
-            <button type="button" className="ghost" onClick={() => setStartPlanId(null)}>Cancelar</button>
-          </div>
-        </div>
-      )}
     </div>
   );
 
@@ -1694,6 +1617,11 @@ export default function Training() {
           .map((e) => ["executions", "upsert", { ...e }] as [string, "upsert", Record<string, unknown>]),
       ],
     );
+    // Fixa semana/dia concluídos na tela: sem isso a semana aberta
+    // avança e o dia some debaixo do editor ainda aberto.
+    setWeekNumber(closedDay.week_number);
+    setExecDayId(closedDay.id);
+    if (finished) setFinishedExecId(execution?.id ?? null);
     setMessage(finished
       ? "Dia e planilha concluídos. Parabéns! 🎉"
       : "Todos os exercícios feitos: dia concluído automaticamente. Para adicionar algo, reabra o dia.");

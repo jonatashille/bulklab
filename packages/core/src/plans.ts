@@ -1,6 +1,80 @@
 export type TechniqueScope = "exercise" | "set" | "last_set";
 export type GroupKind = "bi-set" | "tri-set";
 
+/**
+ * Natureza da planilha (gestão de planilhas, 28/12/2026): "model" é a
+ * estrutural/migrada, só para ver e servir de base — nunca inicia
+ * direto; "own" é a planilha própria da pessoa, criada a partir de um
+ * modelo (ou do zero), editável e a única que pode iniciar execução.
+ */
+export type PlanKind = "model" | "own";
+export type PlanAvailability = "available" | "unavailable";
+
+/** O mínimo da planilha para as regras de gestão (nome, início). */
+export interface PlanManagementLike {
+  kind: PlanKind;
+  availability: PlanAvailability | string;
+  archivedAt?: string | null;
+}
+
+/**
+ * Nome normalizado para comparar unicidade entre as planilhas da
+ * pessoa: apara as pontas, colapsa espaços internos, ignora caixa e
+ * acentos ("  Protocol   Black " = "protocol black" = "Prótocol
+ * Black"). É a mesma comparação que o banco faz na migração de
+ * gestão, lá sem a parte de acento (o cliente é a trava fina).
+ */
+export function normalizePlanName(name: string): string {
+  return name.normalize("NFD").replace(/[\u0300-\u036f]/g, "")
+    .trim().replace(/\s+/g, " ").toLowerCase();
+}
+
+/** Nome de exibição limpo: pontas aparadas e espaços colapsados. */
+function cleanPlanName(name: string): string {
+  return name.trim().replace(/\s+/g, " ");
+}
+
+/**
+ * O nome já está em uso entre as planilhas da pessoa (comparação
+ * normalizada)? Quem renomeia deve passar os nomes das OUTRAS
+ * planilhas — o nome atual da própria não conta como tomado.
+ */
+export function isPlanNameTaken(name: string, existingNames: string[]): boolean {
+  const normalized = normalizePlanName(name);
+  return existingNames.some((existing) => normalizePlanName(existing) === normalized);
+}
+
+/**
+ * Nome livre a partir do desejado: o próprio desejado (limpo) se
+ * estiver livre; senão o desejado com sufixo " 2", " 3"… até achar
+ * um livre. Desejado vazio vira "Planilha" (com sufixo se preciso),
+ * para a sugestão nunca nascer vazia.
+ */
+export function suggestUniquePlanName(desired: string, existingNames: string[]): string {
+  const base = cleanPlanName(desired) || "Planilha";
+  let candidate = base;
+  for (let n = 2; isPlanNameTaken(candidate, existingNames); n += 1) {
+    candidate = `${base} ${n}`;
+  }
+  return candidate;
+}
+
+/** Planilha modelo: só para ver e clonar, nunca inicia direto. */
+export function isModelPlan(plan: Pick<PlanManagementLike, "kind">): boolean {
+  return plan.kind === "model";
+}
+
+/**
+ * Pode iniciar execução nesta planilha? Só planilha própria,
+ * disponível e não arquivada. Modelo, indisponível e arquivada
+ * nunca iniciam — o banco repete a trava (RLS, trigger e RPC).
+ */
+export function canStartPlan(plan: PlanManagementLike): boolean {
+  return plan.kind === "own"
+    && plan.availability === "available"
+    && !plan.archivedAt;
+}
+
 export interface PrescribedTechnique {
   techniqueId: number;
   name: string;

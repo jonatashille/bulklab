@@ -22,9 +22,9 @@ test("treino: execução, registro com drop, semana seguinte e offline", async (
 
   const tables: Record<string, Record<string, unknown>[]> = {
     plans: [
-      { id: "plan-1", name: "Planilha Teste", readonly: true, draft: false, availability: "available", record_display: {} },
+      { id: "plan-1", name: "Planilha Teste", readonly: false, kind: "own", archived_at: null, draft: false, availability: "available", record_display: {} },
       // Outra planilha com comentário e série extra ligados na planilha.
-      { id: "plan-2", name: "Outra Planilha", readonly: false, draft: false, availability: "available",
+      { id: "plan-2", name: "Outra Planilha", readonly: false, kind: "own", archived_at: null, draft: false, availability: "available",
         record_display: { comment: true, extraSet: true, restHint: true, copyPrevious: true } },
     ],
     plan_weeks: [
@@ -101,13 +101,95 @@ test("treino: execução, registro com drop, semana seguinte e offline", async (
     executions: [], execution_days: [], execution_records: [], execution_own_items: [],
   };
 
-  await page.route("**/rest/v1/*", (route) => {
+
+  // RPCs de gestão (start/set status) com o mesmo comportamento do
+  // banco: uma ativa por vez, dias/own copiados da planilha.
+  const handleRpc = (route: import("@playwright/test").Route): boolean => {
+    const url = new URL(route.request().url());
+    const fn = url.pathname.split("/").pop() ?? "";
+    if (fn === "start_execution") {
+      const body = route.request().postDataJSON() as {
+        p_plan_id: string; p_started_on: string; p_pause_current: boolean;
+      };
+      const active = tables.executions.find((e) => e.status === "active");
+      if (active && !body.p_pause_current) {
+        void route.fulfill({ status: 400, json: { message: "pause a atual" } });
+        return true;
+      }
+      if (active) active.status = "paused";
+      const execution = {
+        id: `exec-${tables.executions.length + 1}`, owner_id: owner,
+        plan_id: body.p_plan_id, status: "active",
+        started_on: body.p_started_on, updated_at: new Date().toISOString(),
+      };
+      tables.executions.push(execution);
+      const dayIndex: Record<string, number> = {
+        dom: 0, seg: 1, ter: 2, qua: 3, qui: 4, sex: 5, sab: 6,
+      };
+      const start = new Date(`${body.p_started_on}T00:00:00Z`);
+      for (const week of tables.plan_weeks.filter((w) => w.plan_id === body.p_plan_id)) {
+        for (const day of tables.plan_days.filter((d) => d.week_id === week.id)) {
+          const offset = (dayIndex[day.day_key as string] - start.getUTCDay() + 7) % 7;
+          const planned = new Date(start);
+          planned.setUTCDate(planned.getUTCDate()
+            + (Number(week.week_number) - 1) * 7 + offset);
+          const execDay = {
+            id: `exec-day-${tables.execution_days.length + 1}`,
+            owner_id: owner, execution_id: execution.id,
+            plan_day_id: day.id, week_number: week.week_number,
+            day_key: day.day_key,
+            planned_date: planned.toISOString().slice(0, 10),
+            status: "pending", comment: "", closed_at: null,
+          };
+          tables.execution_days.push(execDay);
+          for (const own of tables.plan_day_own_items.filter((o) => o.day_id === day.id)) {
+            tables.execution_own_items.push({
+              id: `exec-own-${tables.execution_own_items.length + 1}`,
+              owner_id: owner, execution_day_id: execDay.id,
+              plan_own_item_id: own.id, kind: own.kind, name: own.name,
+              minutes: own.minutes, done: false, position: own.position,
+            });
+          }
+        }
+      }
+      void route.fulfill({ json: execution.id });
+      return true;
+    }
+    if (fn === "set_execution_status") {
+      const body = route.request().postDataJSON() as {
+        p_execution_id: string; p_status: string;
+      };
+      if (body.p_status === "active") {
+        for (const e of tables.executions) {
+          if (e.status === "active" && e.id !== body.p_execution_id) {
+            e.status = "paused";
+          }
+        }
+      }
+      const target = tables.executions.find((e) => e.id === body.p_execution_id);
+      if (target) {
+        target.status = body.p_status;
+        target.updated_at = new Date().toISOString();
+      }
+      void route.fulfill({ json: body.p_execution_id });
+      return true;
+    }
+    return false;
+  };
+
+  await page.route("**/rest/v1/**", (route) => {
+    if (handleRpc(route)) return;
     const url = new URL(route.request().url());
     const table = url.pathname.split("/").pop() ?? "";
     const rows = tables[table];
     if (!rows) return route.fulfill({ json: [] });
     const method = route.request().method();
-    if (method === "GET") return route.fulfill({ json: rows });
+    if (method === "GET") {
+      const status = url.searchParams.get("status")?.replace("eq.", "");
+      return route.fulfill({
+        json: status ? rows.filter((r) => r.status === status) : rows,
+      });
+    }
     if (method === "POST") {
       const body = route.request().postDataJSON() as Record<string, unknown> | Record<string, unknown>[];
       for (const row of Array.isArray(body) ? body : [body]) {
@@ -181,11 +263,17 @@ test("treino: execução, registro com drop, semana seguinte e offline", async (
   await page.route("**/rest/v1/rpc/import_seed_plans", (route) =>
     route.fulfill({ body: "0", contentType: "application/json" }));
   await page.goto("/");
+  // Gestão só em Planilhas: Treino sem ativa manda para lá, sem
+  // lista de iniciar nem menu de execução.
   await page.locator(".area-nav").getByRole("button", { name: "Treino", exact: true }).click();
-  await expect(page.getByRole("heading", { name: "Treino" })).toBeVisible();
-  await page.getByRole("button", { name: "Iniciar", exact: true }).first().click();
+  await expect(page.getByRole("heading", { name: "Nenhuma planilha em uso" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Ações da execução" })).toHaveCount(0);
+  await page.getByRole("button", { name: "Ir para Planilhas" }).click();
+  const testCard = page.locator("li.card", { hasText: "Planilha Teste" });
+  await testCard.getByRole("button", { name: "Iniciar", exact: true }).click();
   await page.getByRole("button", { name: "Iniciar execução" }).click();
-  await expect(page.getByText(/Execução ativa/)).toBeVisible();
+  await expect(page.getByText(/Planilha em uso/)).toBeVisible();
+  await expect(page.getByRole("button", { name: "Ações da execução" })).toHaveCount(0);
   // Cabeçalho curto: planilha · semana. Grade de semanas recolhida
   // atrás de "Semanas" (primeira vez); abrir mostra resumo, grade
   // com estado por cor e legenda.
@@ -436,14 +524,15 @@ test("treino: execução, registro com drop, semana seguinte e offline", async (
   // Semana 2 também concluiu sozinha: planilha inteira concluída.
   await expect(page.getByText(/Dia e planilha concluídos/)).toBeVisible();
   await page.reload();
-  await expect(page.getByRole("heading", { name: "Começar um treino" })).toBeVisible();
+  // Sem execução ativa, abre em Planilhas (gestão mora lá).
+  await expect(page.getByRole("heading", { name: "Minhas planilhas" })).toBeVisible();
   await expect(page.getByText("Outra Planilha")).toBeVisible();
   // Inicia a outra: comentário e série extra ligados NA PLANILHA
   // aparecem no registro; "adicionar série" não existe mais.
   const otherCard = page.locator("li.card", { hasText: "Outra Planilha" });
   await otherCard.getByRole("button", { name: "Iniciar", exact: true }).click();
   await page.getByRole("button", { name: "Iniciar execução" }).click();
-  await expect(page.getByRole("heading", { name: "Outra Planilha" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: /Outra Planilha · Semana/ })).toBeVisible();
   await page.locator(".exercise-card").first().click();
   await expect(page.getByRole("dialog", { name: /Registrar Supino Reto/ })).toBeVisible();
   await expect(page.getByRole("dialog").getByLabel("Comentário", { exact: true })).toBeVisible();
@@ -573,16 +662,20 @@ test("treino: execução, registro com drop, semana seguinte e offline", async (
   await expect(page.getByLabel("Repetições da outro lado da série 2")).toBeVisible();
   await page.getByRole("button", { name: "Fechar", exact: true }).click();
 
-  // Iniciar outra planilha com execução ativa: modal avisa que precisa
-  // pausar a atual primeiro; cancelar não pausa nada.
-  await page.getByRole("button", { name: "Ações da execução" }).click();
-  await page.getByRole("menuitem", { name: "Iniciar outra planilha" }).click();
+  // Trocar de planilha é em Planilhas: iniciar outra com execução
+  // ativa abre o modal de pausar a atual; cancelar não pausa nada.
+  await page.locator(".area-nav").getByRole("button", { name: "Planilhas", exact: true }).click();
+  await expect(page.getByRole("heading", { name: "Minhas planilhas" })).toBeVisible();
+  const firstCard = page.locator("li.card", { hasText: "Planilha Teste" });
+  await firstCard.getByRole("button", { name: "Iniciar", exact: true }).click();
   await expect(page.getByRole("dialog", { name: /Pausar a planilha atual/ })).toBeVisible();
-  await expect(page.getByText(/Só é possível iniciar outra planilha pausando a atual/)).toBeVisible();
+  await expect(page.getByText(/Só uma planilha fica em uso por vez/)).toBeVisible();
   await page.getByRole("button", { name: "Cancelar" }).click();
-  await expect(page.getByText(/Execução ativa/)).toBeVisible();
+  await page.locator(".area-nav").getByRole("button", { name: "Treino", exact: true }).click();
+  await expect(page.getByText(/Planilha em uso/)).toBeVisible();
+  await expect(page.getByRole("heading", { name: /Outra Planilha · Semana/ })).toBeVisible();
   // Recarregar com execução ativa abre direto no Treino do dia.
   await page.reload();
   await expect(page.getByRole("heading", { name: "Treino", exact: true })).toBeVisible();
-  await expect(page.getByText(/Execução ativa/)).toBeVisible();
+  await expect(page.getByText(/Planilha em uso/)).toBeVisible();
 });

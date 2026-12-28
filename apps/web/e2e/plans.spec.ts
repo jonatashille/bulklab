@@ -18,16 +18,24 @@ test("planilhas: lista, detalhe, clone e montador", async ({ page }) => {
     ] as const,
   );
 
-  const plan = { id: "plan-1", name: "Minha Planilha", readonly: true, draft: false, availability: "available" };
-  const clone = { id: "plan-2", name: "Minha Planilha (cópia)", readonly: false, draft: true, availability: "available" };
+  const plan = { id: "plan-1", name: "Modelo Teste", readonly: true, draft: false, availability: "available", kind: "model", archived_at: null };
+  const clone = { id: "plan-2", name: "Modelo Teste (minha)", readonly: false, draft: true, availability: "available", kind: "own", archived_at: null };
   let cloned = false;
+  let cloneName: string | null = null;
   let created: Record<string, unknown> | null = null;
   let savedItem: Record<string, unknown> | null = null;
   let savedPlan: Record<string, unknown> | null = null;
 
   await page.route("**/rest/v1/invites*", (route) => route.fulfill({ json: { email, status: "approved" } }));
   await page.route("**/rest/v1/rpc/import_seed_plans", (route) => route.fulfill({ body: "0", contentType: "application/json" }));
-  await page.route("**/rest/v1/rpc/clone_plan", (route) => { cloned = true; return route.fulfill({ json: "plan-2" }); });
+  await page.route("**/rest/v1/rpc/clone_plan", (route) => {
+    cloned = true;
+    cloneName = (route.request().postDataJSON() as { p_name: string }).p_name;
+    return route.fulfill({ json: "plan-2" });
+  });
+  await page.route("**/rest/v1/executions*", (route) => route.fulfill({ json: [] }));
+  await page.route("**/rest/v1/execution_days*", (route) => route.fulfill({ json: [] }));
+  await page.route("**/rest/v1/execution_records*", (route) => route.fulfill({ json: [] }));
   await page.route("**/rest/v1/plans*", (route) => {
     if (route.request().method() === "PATCH") {
       savedPlan = route.request().postDataJSON() as Record<string, unknown>;
@@ -88,18 +96,25 @@ test("planilhas: lista, detalhe, clone e montador", async ({ page }) => {
   page.on("response", (r) => { if (r.url().includes("/rest/")) console.log("RESP", r.status(), r.url()); });
   await page.goto("/");
   await expect(page.getByRole("heading", { name: "Planilhas" })).toBeVisible();
-  await expect(page.getByText("somente leitura")).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Minhas planilhas" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Modelos" })).toBeVisible();
+  await expect(page.getByText(/modelo$/)).toBeVisible();
+  // Modelo não inicia direto: só criar a própria a partir dele.
+  await expect(page.getByRole("button", { name: "Iniciar", exact: true })).toHaveCount(0);
 
-  await page.getByText("Minha Planilha", { exact: true }).click();
+  await page.getByText("Modelo Teste", { exact: true }).click();
   await expect(page.getByText("1. Supino Reto")).toBeVisible();
   await expect(page.getByText(/⚠️ Drop-Set · 1 queda · sem pausa · só a última série/)).toBeVisible();
   await page.getByRole("button", { name: "Ações de Supino Reto" }).click();
   await page.getByRole("menuitem", { name: "Vídeo" }).click();
   await expect(page.locator("iframe")).toHaveAttribute("src", "https://www.youtube.com/embed/apmprS8H1MY");
 
-  await page.getByRole("button", { name: "Ações da planilha" }).click();
-  await page.getByRole("menuitem", { name: "Clonar" }).click();
-  await expect(page.getByText("Clone editável criado.")).toBeVisible();
+  await page.getByRole("button", { name: "Criar minha planilha" }).first().click();
+  await expect(page.getByRole("dialog", { name: "Criar minha planilha" })).toBeVisible();
+  await expect(page.getByLabel("Nome da planilha")).toHaveValue("Modelo Teste (minha)");
+  await page.getByRole("button", { name: "Criar planilha" }).click();
+  await expect(page.getByText("Sua planilha foi criada a partir do modelo.")).toBeVisible();
+  expect(cloneName).toBe("Modelo Teste (minha)");
   // Configuração por planilha: comentário liga nas configurações da
   // planilha e salva só o desvio do padrão.
   await page.getByRole("button", { name: "Configurações da planilha" }).click();
@@ -151,6 +166,9 @@ test("planilhas: lista, detalhe, clone e montador", async ({ page }) => {
 
   await page.getByRole("button", { name: "← Planilhas" }).click();
   await page.getByRole("button", { name: "+ Nova planilha" }).click();
+  await page.getByLabel("Nome da planilha").fill("modelo teste");
+  await expect(page.getByText(/Já existe uma planilha sua com esse nome/)).toBeVisible();
+  await expect(page.getByRole("button", { name: "Criar rascunho" })).toBeDisabled();
   await page.getByLabel("Nome da planilha").fill("Planilha do Montador");
   await page.getByRole("button", { name: "Criar rascunho" }).click();
   await expect(page.getByText("Rascunho criado. Ele salva a cada alteração.")).toBeVisible();

@@ -1,5 +1,10 @@
 import { type TechniqueScope } from "./plans.js";
-export type ExecutionStatus = "active" | "paused" | "completed";
+/**
+ * Estado da execução: uma ativa por vez; pausada retoma de onde
+ * parou; concluída encerrou; arquivada saiu da gestão sem apagar
+ * registro nenhum (histórico de cargas é do exercício, para sempre).
+ */
+export type ExecutionStatus = "active" | "paused" | "completed" | "archived";
 export type DayStatus = "pending" | "completed" | "incomplete" | "skipped";
 export type SetKind = "normal" | "warmup" | "extra" | "other_side";
 /** Estado de um registro: feito, pulado ou ainda em andamento. */
@@ -42,6 +47,35 @@ export declare function addDays(iso: string, days: number): string;
  * momento a partir da data de início.
  */
 export declare function plannedDate(startDate: string, weekNumber: number, dayKey: string): string;
+/**
+ * O mínimo da execução para decidir qual é a ativa. Aceita os campos
+ * em camelCase (core) e em snake_case (linha do banco/cache), para a
+ * tela poder passar a linha como veio.
+ */
+export interface ExecutionLike {
+    id: string;
+    status: ExecutionStatus | string;
+    createdAt?: string | null;
+    updatedAt?: string | null;
+    created_at?: string | null;
+    updated_at?: string | null;
+}
+/**
+ * A execução ativa, de forma determinística: só "active" conta —
+ * pausada, concluída e arquivada nunca abrem como treino. Se o cache
+ * tiver mais de uma ativa (estado que o banco não permite, mas o
+ * aparelho pode ter guardado), vence a mais recente por updatedAt
+ * (sem updatedAt, por createdAt; sem nenhum, o mais antigo possível),
+ * depois a criada mais tarde, e o desempate final é o menor id —
+ * sempre a mesma escolha, nunca "uma hora uma, outra hora outra".
+ */
+export declare function chooseActiveExecution<T extends ExecutionLike>(executions: T[]): T | null;
+/**
+ * Execução que a tela de treino abre: exatamente a ativa (ver
+ * chooseActiveExecution). Sem ativa, null — retomar/iniciar é decisão
+ * da área Planilhas, nunca chute da tela de treino.
+ */
+export declare function resolveTrainingExecution<T extends ExecutionLike>(executions: T[]): T | null;
 /** Semana aberta: a primeira com treino pendente. null = tudo encerrado. */
 export declare function openWeek(days: ExecutionDayLike[]): number | null;
 /**
@@ -247,11 +281,27 @@ export interface SyncOp {
     queuedAt: number;
 }
 /**
+ * Ordem segura de envio da fila: quem libera o lugar de ativa vai
+ * antes de quem ativa outra execução. Sem isso, retomar a execução B
+ * antes de pausar a A (ordem em que as ações foram enfileiradas)
+ * bateria no índice único de uma ativa por usuário no banco.
+ * O movimento é mínimo: só a operação que libera sobe, para logo
+ * antes da primeira ativação de OUTRA execução; todo o resto mantém
+ * a ordem de chegada (dias/registros da execução nova continuam
+ * depois dela). Operação da mesma execução nunca passa na frente da
+ * ativação dela — o estado final dela é o último que foi pedido.
+ */
+export declare function orderSyncOps(queue: SyncOp[]): SyncOp[];
+/**
  * Enfileira uma mutação. Upsert do mesmo registro substitui o anterior
  * (só o estado final importa); delete remove upserts pendentes do mesmo
- * registro. A fila é persistida no aparelho e drenada ao voltar a rede.
+ * registro. A fila é persistida no aparelho e drenada ao voltar a rede,
+ * já na ordem segura de orderSyncOps.
  */
 export declare function enqueueOp(queue: SyncOp[], op: SyncOp): SyncOp[];
-/** Próxima operação a enviar (ordem de chegada), ou null se vazia. */
+/**
+ * Próxima operação a enviar, já na ordem segura — fila antiga
+ * persistida no aparelho também drena pausando antes de ativar.
+ */
 export declare function nextOp(queue: SyncOp[]): SyncOp | null;
 export declare function dequeueOp(queue: SyncOp[], opId: string): SyncOp[];

@@ -2,7 +2,12 @@
 // A tela e o banco usam estas regras; nada aqui depende de rede.
 import { techniqueAppliesToSet, type TechniqueScope } from "./plans.js";
 
-export type ExecutionStatus = "active" | "paused" | "completed";
+/**
+ * Estado da execução: uma ativa por vez; pausada retoma de onde
+ * parou; concluída encerrou; arquivada saiu da gestão sem apagar
+ * registro nenhum (histórico de cargas é do exercício, para sempre).
+ */
+export type ExecutionStatus = "active" | "paused" | "completed" | "archived";
 export type DayStatus = "pending" | "completed" | "incomplete" | "skipped";
 export type SetKind = "normal" | "warmup" | "extra" | "other_side";
 /** Estado de um registro: feito, pulado ou ainda em andamento. */
@@ -70,6 +75,55 @@ export function plannedDate(startDate: string, weekNumber: number, dayKey: strin
   const dayIndex = DAY_ORDER.indexOf(dayKey as (typeof DAY_ORDER)[number]);
   const offset = (dayIndex - startIndex + 7) % 7;
   return addDays(startDate, (weekNumber - 1) * 7 + offset);
+}
+
+/**
+ * O mínimo da execução para decidir qual é a ativa. Aceita os campos
+ * em camelCase (core) e em snake_case (linha do banco/cache), para a
+ * tela poder passar a linha como veio.
+ */
+export interface ExecutionLike {
+  id: string;
+  status: ExecutionStatus | string;
+  createdAt?: string | null;
+  updatedAt?: string | null;
+  created_at?: string | null;
+  updated_at?: string | null;
+}
+
+/**
+ * A execução ativa, de forma determinística: só "active" conta —
+ * pausada, concluída e arquivada nunca abrem como treino. Se o cache
+ * tiver mais de uma ativa (estado que o banco não permite, mas o
+ * aparelho pode ter guardado), vence a mais recente por updatedAt
+ * (sem updatedAt, por createdAt; sem nenhum, o mais antigo possível),
+ * depois a criada mais tarde, e o desempate final é o menor id —
+ * sempre a mesma escolha, nunca "uma hora uma, outra hora outra".
+ */
+export function chooseActiveExecution<T extends ExecutionLike>(
+  executions: T[],
+): T | null {
+  const stamp = (e: ExecutionLike): string =>
+    e.updatedAt ?? e.updated_at ?? e.createdAt ?? e.created_at ?? "";
+  const created = (e: ExecutionLike): string =>
+    e.createdAt ?? e.created_at ?? "";
+  const actives = executions.filter((e) => e.status === "active");
+  actives.sort((a, b) =>
+    stamp(b).localeCompare(stamp(a))
+    || created(b).localeCompare(created(a))
+    || a.id.localeCompare(b.id));
+  return actives[0] ?? null;
+}
+
+/**
+ * Execução que a tela de treino abre: exatamente a ativa (ver
+ * chooseActiveExecution). Sem ativa, null — retomar/iniciar é decisão
+ * da área Planilhas, nunca chute da tela de treino.
+ */
+export function resolveTrainingExecution<T extends ExecutionLike>(
+  executions: T[],
+): T | null {
+  return chooseActiveExecution(executions);
 }
 
 /** Semana aberta: a primeira com treino pendente. null = tudo encerrado. */
@@ -590,20 +644,69 @@ export interface SyncOp {
   queuedAt: number;
 }
 
+const NON_ACTIVE_EXECUTION_STATUSES = new Set(["paused", "completed", "archived"]);
+
+const isActiveExecutionUpsert = (op: SyncOp): boolean =>
+  op.table === "executions" && op.kind === "upsert" && op.row.status === "active";
+
+/**
+ * Operação que libera o lugar de execução ativa no banco: upsert de
+ * execução não-ativa (pausar/concluir/arquivar a que estava ativa) ou
+ * delete de uma execução. Upsert sem status conhecido não conta —
+ * no banco o padrão é "active", então ele não libera nada.
+ */
+const freesActiveExecutionSlot = (op: SyncOp): boolean =>
+  op.table === "executions"
+  && (op.kind === "delete"
+    || (op.kind === "upsert"
+      && NON_ACTIVE_EXECUTION_STATUSES.has(String(op.row.status))));
+
+/**
+ * Ordem segura de envio da fila: quem libera o lugar de ativa vai
+ * antes de quem ativa outra execução. Sem isso, retomar a execução B
+ * antes de pausar a A (ordem em que as ações foram enfileiradas)
+ * bateria no índice único de uma ativa por usuário no banco.
+ * O movimento é mínimo: só a operação que libera sobe, para logo
+ * antes da primeira ativação de OUTRA execução; todo o resto mantém
+ * a ordem de chegada (dias/registros da execução nova continuam
+ * depois dela). Operação da mesma execução nunca passa na frente da
+ * ativação dela — o estado final dela é o último que foi pedido.
+ */
+export function orderSyncOps(queue: SyncOp[]): SyncOp[] {
+  const ordered: SyncOp[] = [];
+  for (const op of queue) {
+    if (freesActiveExecutionSlot(op)) {
+      const activation = ordered.findIndex(
+        (q) => isActiveExecutionUpsert(q) && q.row.id !== op.row.id);
+      if (activation >= 0) {
+        ordered.splice(activation, 0, op);
+        continue;
+      }
+    }
+    ordered.push(op);
+  }
+  return ordered;
+}
+
 /**
  * Enfileira uma mutação. Upsert do mesmo registro substitui o anterior
  * (só o estado final importa); delete remove upserts pendentes do mesmo
- * registro. A fila é persistida no aparelho e drenada ao voltar a rede.
+ * registro. A fila é persistida no aparelho e drenada ao voltar a rede,
+ * já na ordem segura de orderSyncOps.
  */
 export function enqueueOp(queue: SyncOp[], op: SyncOp): SyncOp[] {
   const rowId = op.row.id;
   const rest = queue.filter((q) => !(q.table === op.table && q.row.id === rowId));
-  return [...rest, op];
+  return orderSyncOps([...rest, op]);
 }
 
-/** Próxima operação a enviar (ordem de chegada), ou null se vazia. */
+/**
+ * Próxima operação a enviar, já na ordem segura — fila antiga
+ * persistida no aparelho também drena pausando antes de ativar.
+ */
 export function nextOp(queue: SyncOp[]): SyncOp | null {
-  return queue.length === 0 ? null : queue[0];
+  const ordered = orderSyncOps(queue);
+  return ordered.length === 0 ? null : ordered[0];
 }
 
 export function dequeueOp(queue: SyncOp[], opId: string): SyncOp[] {
