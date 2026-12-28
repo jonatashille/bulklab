@@ -510,9 +510,9 @@ li.card { padding: 8px 8px 8px 16px; }
   }
 }
 
-/* --- Relógio de descanso novo + Conta e tema como tela
+/* --- Relógio de descanso novo + Perfil como tela
    (especificação de Jonatas em 28/12/2026, com mockup) --- */
-/* Sem hambúrguer: "Conta e tema" fica na barra inferior também no
+/* Sem hambúrguer: "Perfil" fica na barra inferior também no
    celular e abre como tela própria, sem relógio por cima. */
 .area-nav-account { display: flex; }
 .account-screen { gap: 8px; }
@@ -603,4 +603,47 @@ li.card { padding: 8px 8px 8px 16px; }
 @media (min-width: 900px) {
   .area-nav-account { margin-top: auto; }
   .timer { bottom: 12px; }
+}
+
+/* Bolha flutuante do descanso (28/12/2026): fechar o exercício com
+   o descanso correndo/pausado mostra só o tempo, arrastável para
+   qualquer lugar dentro do app; tocar volta ao exercício. Acima da
+   barra inferior e do cabeçalho, abaixo dos modais. */
+.timer-bubble {
+  position: fixed; z-index: 30;
+  width: 88px; height: 60px; padding: 0;
+  border-radius: 999px;
+  background: var(--accent); color: var(--on-accent);
+  border: 2px solid var(--border-strong);
+  box-shadow: 0 12px 28px rgba(0,0,0,0.45);
+  font-size: 1.3rem; font-weight: 800; line-height: 1;
+  font-variant-numeric: tabular-nums;
+  display: flex; align-items: center; justify-content: center;
+  touch-action: none; user-select: none; -webkit-user-select: none;
+  cursor: grab;
+}
+.timer-bubble:active { cursor: grabbing; }
+.timer-bubble:focus-visible {
+  outline: 3px solid var(--accent); outline-offset: 2px;
+}
+/* Pausado: bolha vazada e tracejada, para distinguir de relance. */
+.timer-bubble-paused {
+  background: var(--surface-2); color: var(--accent);
+  border: 2px dashed var(--accent);
+}
+
+/* Perfil (28/12/2026): foto e nome da conta Google à esquerda,
+   e-mail embaixo, logo do BulkLab à direita. Sem foto/nome, o
+   ícone e o nome BulkLab ficam como reserva. */
+.profile-avatar {
+  width: 56px; height: 56px; border-radius: 50%; flex: 0 0 auto;
+  object-fit: cover; border: 1px solid var(--border-strong);
+  background: var(--surface-3);
+}
+.account-identity { flex: 1 1 auto; min-width: 0; }
+.account-identity .account-title,
+.account-identity .hint { overflow-wrap: anywhere; }
+.account-logo { margin-left: auto; }
+@media (max-width: 480px) {
+  .profile-avatar { width: 48px; height: 48px; }
 }

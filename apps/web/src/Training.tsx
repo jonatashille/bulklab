@@ -1,15 +1,21 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  useCallback, useEffect, useMemo, useRef, useState,
+  type PointerEvent as ReactPointerEvent,
+} from "react";
 import { createPortal } from "react-dom";
 import {
-  DAY_LABELS, REST_TIMER_PRESETS, REST_TIMER_STEP_SEC,
-  adjustRemainingSeconds, cleanSets, clusterReading, copyPreviousSeries,
+  DAY_LABELS, REST_BEEP_PARTIALS, REST_TIMER_PRESETS, REST_TIMER_STEP_SEC,
+  adjustRemainingSeconds, clampRestBubblePosition, cleanSets, clusterReading,
+  copyPreviousSeries,
   countedSets, dayAutoCompletes, dayFocusLabel, ensureOtherSidePerSet,
   formatRestClock, initialSets, initialTrainingDay, isExecutionFinished,
   isRecordComplete,
   isRecordConcluded, isWeekUnlocked, ladderShownSteps, ladderTotal,
-  lastRecordFor, maxLoad, openWeek, parseWeeksOpenPreference,
+  lastRecordFor, maxLoad, openWeek, parseRestBubblePosition,
+  parseWeeksOpenPreference,
   personalRecord, plannedDate, prescriptionLabel, pushWeek,
-  recordSaveStatus, resolveRecordDisplay, restTimerProgress,
+  recordSaveStatus, resolveRecordDisplay, restBeepPlan,
+  restBubblePositionValue, restBubbleVisible, restTimerProgress,
   seriesNumberForRow, setDividerAfter, setsVolume, skipWeek,
   suggestedRestSeconds, swapDays, techniqueAppliesToRow,
   techniqueRecordFields, techniqueTagLabel, validateTechniques,
@@ -17,6 +23,7 @@ import {
   youtubeEmbedUrl,
   type DayStatus, type ExecutionStatus, type PrescribedTechnique,
   type RecordDisplayOverrides, type RecordedSet, type RecordStatus,
+  type RestBubblePosition, type RestTimerPhase,
   type SetKind, type TechniqueScope,
 } from "@bulklab/core";
 import { supabase } from "./supabase";
@@ -121,23 +128,62 @@ const numOrNull = (v: string): number | null => {
 // 30/60/90/120, ±15s ao lado do relógio, barra de progresso e
 // play/pausa/stop. Fora da tela do exercício ele some (o componente
 // continua montado no App: fechar a folha não mata a contagem nem
-// os apitos agendados).
+// os apitos agendados). Fechar o exercício com o descanso correndo
+// (ou pausado com tempo restante) mostra a bolha flutuante só com o
+// tempo, arrastável para qualquer lugar dentro do app; tocar nela
+// volta ao exercício. A posição fica salva no aparelho.
 
-type TimerPhase = "idle" | "running" | "paused" | "finished";
+/** Exercício aberto na folha, para o relógio e para a bolha voltar. */
+export interface ExerciseTimerContext {
+  key: string;
+  suggestedSeconds: number | null;
+  itemIds: string[];
+  execId: string | null;
+  weekNumber: number | null;
+  execDayId: string | null;
+}
 
-export function RestTimer({ suggestedSeconds, contextKey, visible }: {
+const BUBBLE_WIDTH = 88;
+const BUBBLE_HEIGHT = 60;
+const BUBBLE_STORAGE_KEY = "bulklab-rest-bubble-position";
+
+function clampBubble(position: RestBubblePosition): RestBubblePosition {
+  return clampRestBubblePosition(
+    position, window.innerWidth, window.innerHeight,
+    BUBBLE_WIDTH, BUBBLE_HEIGHT);
+}
+
+function loadBubblePosition(): RestBubblePosition | null {
+  try {
+    const saved = parseRestBubblePosition(
+      window.localStorage.getItem(BUBBLE_STORAGE_KEY));
+    return saved ? clampBubble(saved) : null;
+  } catch { return null; }
+}
+
+export function RestTimer({ suggestedSeconds, contextKey, visible, onBubbleTap }: {
   suggestedSeconds: number | null;
   contextKey: string | null;
   visible: boolean;
+  onBubbleTap: () => void;
 }) {
   const rootRef = useRef<HTMLElement | null>(null);
-  const [phase, setPhase] = useState<TimerPhase>("idle");
+  const [phase, setPhase] = useState<RestTimerPhase>("idle");
   const [selected, setSelected] = useState(60);
   const [remaining, setRemaining] = useState(60);
   const [total, setTotal] = useState(60);
   const [endsAt, setEndsAt] = useState<number | null>(null);
   const [pausedMs, setPausedMs] = useState<number | null>(null);
   const [infoOpen, setInfoOpen] = useState(false);
+  // Bolha flutuante: posição salva no aparelho (como tema/semanas).
+  // Sem posição salva, nasce no canto inferior direito, acima da
+  // barra inferior, sem cobrir a navegação de forma permanente.
+  const [bubblePos, setBubblePos] = useState<RestBubblePosition | null>(
+    loadBubblePosition);
+  const bubbleDragRef = useRef<{
+    pointerId: number; startX: number; startY: number;
+    origin: RestBubblePosition; moved: boolean;
+  } | null>(null);
   const wakeRef = useRef<{ release: () => Promise<void> } | null>(null);
   const audioRef = useRef<{ ctx: AudioContext; nodes: OscillatorNode[] } | null>(null);
   const warnedRef = useRef(false);
@@ -155,34 +201,61 @@ export function RestTimer({ suggestedSeconds, contextKey, visible }: {
   }, []);
 
   // Apitos agendados no relógio do Web Audio já no toque de iniciar:
-  // 1 apito faltando 5s; ao zerar, 2 curtos + 1 longo, volume alto.
-  // Agendar (em vez de criar o som no fim) é o que dá chance de tocar
-  // mesmo se a tela bloquear durante o descanso. Ajustar com ±15s
-  // reagenda tudo a partir do novo tempo restante.
+  // 1 apito faltando 5s; ao zerar, 2 curtos + 1 longo. Agendar (em
+  // vez de criar o som no fim) é o que dá chance de tocar mesmo se a
+  // tela bloquear durante o descanso. Ajustar com ±15s reagenda tudo
+  // a partir do novo tempo restante.
+  //
+  // Volume/timbre (28/12/2026): Jonatas achou os apitos antigos —
+  // seno de 660/880 Hz a 0,9 — baixos na academia com música. Agora
+  // cada apito é uma fundamental quadrada aguda (1760 Hz no aviso,
+  // 2093 Hz no fim) com harmônicos em 2× e 3×, envelope no pico 1 e
+  // um compressor segurando a soma dos harmônicos: é o máximo que o
+  // Web Audio entrega sem clipar a ponto de quebrar. Acima disso só
+  // o volume do aparelho — e no silencioso o sistema pode segurar o
+  // som, limite que a página não contorna.
   const scheduleBeeps = useCallback((seconds: number) => {
     cancelBeeps();
     try {
       const ctx = audioRef.current?.ctx ?? new AudioContext();
       void ctx.resume();
-      const beeps: { at: number; duration: number; frequency: number }[] = [
-        ...(seconds > 5 ? [{ at: seconds - 5, duration: 0.2, frequency: 660 }] : []),
-        { at: seconds, duration: 0.15, frequency: 880 },
-        { at: seconds + 0.25, duration: 0.15, frequency: 880 },
-        { at: seconds + 0.5, duration: 0.7, frequency: 880 },
-      ];
-      const nodes = beeps.map(({ at, duration, frequency }) => {
-        const osc = ctx.createOscillator();
-        const gain = ctx.createGain();
-        const startAt = ctx.currentTime + at;
-        osc.frequency.value = frequency;
-        gain.gain.setValueAtTime(0.0001, startAt);
-        gain.gain.exponentialRampToValueAtTime(0.9, startAt + 0.02);
-        gain.gain.setValueAtTime(0.9, startAt + Math.max(0.02, duration - 0.03));
-        gain.gain.exponentialRampToValueAtTime(0.0001, startAt + duration);
-        osc.connect(gain); gain.connect(ctx.destination);
-        osc.start(startAt); osc.stop(startAt + duration + 0.05);
-        return osc;
-      });
+      const master = ctx.createGain();
+      master.gain.value = 1;
+      master.connect(ctx.destination);
+      let bus: AudioNode = master;
+      if (typeof ctx.createDynamicsCompressor === "function") {
+        const compressor = ctx.createDynamicsCompressor();
+        compressor.threshold.value = -12;
+        compressor.knee.value = 0;
+        compressor.ratio.value = 20;
+        compressor.attack.value = 0.001;
+        compressor.release.value = 0.12;
+        compressor.connect(master);
+        bus = compressor;
+      }
+      const nodes: OscillatorNode[] = [];
+      for (const beep of restBeepPlan(seconds)) {
+        const startAt = ctx.currentTime + beep.offsetSec;
+        const envelope = ctx.createGain();
+        envelope.gain.setValueAtTime(0.0001, startAt);
+        envelope.gain.exponentialRampToValueAtTime(
+          beep.peakGain, startAt + 0.008);
+        envelope.gain.setValueAtTime(
+          beep.peakGain, startAt + Math.max(0.008, beep.durationSec - 0.03));
+        envelope.gain.exponentialRampToValueAtTime(
+          0.0001, startAt + beep.durationSec);
+        envelope.connect(bus);
+        for (const partial of REST_BEEP_PARTIALS) {
+          const osc = ctx.createOscillator();
+          const partialGain = ctx.createGain();
+          osc.type = partial.wave;
+          osc.frequency.value = beep.frequencyHz * partial.multiple;
+          partialGain.gain.value = partial.gain;
+          osc.connect(partialGain); partialGain.connect(envelope);
+          osc.start(startAt); osc.stop(startAt + beep.durationSec + 0.05);
+          nodes.push(osc);
+        }
+      }
       // Keep-alive silencioso até depois do último apito: sem ele, o
       // contexto pode ser suspenso pelo sistema entre o aviso dos 5s
       // (que toca) e os apitos do zero (que não tocavam com tela
@@ -394,6 +467,66 @@ export function RestTimer({ suggestedSeconds, contextKey, visible }: {
     return () => observer.disconnect();
   }, [visible]);
 
+  // Bolha flutuante: aparece ao fechar o exercício com o descanso
+  // correndo ou pausado com tempo restante; some ao zerar/parar e
+  // com a folha aberta. Arrastar move sem voltar ao exercício;
+  // tocar (sem arrastar) volta. A posição fica salva no aparelho.
+  const bubbleVisible = restBubbleVisible(phase, remaining, visible);
+  useEffect(() => {
+    if (!bubbleVisible) return;
+    setBubblePos((current) => clampBubble(current ?? {
+      x: window.innerWidth - BUBBLE_WIDTH - 16,
+      y: window.innerHeight - BUBBLE_HEIGHT - 96,
+    }));
+  }, [bubbleVisible]);
+  // Girar o aparelho ou mudar a janela não deixa a bolha fora da tela.
+  useEffect(() => {
+    const onResize = () =>
+      setBubblePos((current) => (current ? clampBubble(current) : current));
+    window.addEventListener("resize", onResize);
+    return () => window.removeEventListener("resize", onResize);
+  }, []);
+
+  const bubblePointerDown = (event: ReactPointerEvent<HTMLButtonElement>) => {
+    if (event.button > 0 || !bubblePos) return;
+    bubbleDragRef.current = {
+      pointerId: event.pointerId,
+      startX: event.clientX, startY: event.clientY,
+      origin: bubblePos, moved: false,
+    };
+    event.currentTarget.setPointerCapture(event.pointerId);
+  };
+  const bubblePointerMove = (event: ReactPointerEvent<HTMLButtonElement>) => {
+    const drag = bubbleDragRef.current;
+    if (!drag || drag.pointerId !== event.pointerId) return;
+    const dx = event.clientX - drag.startX;
+    const dy = event.clientY - drag.startY;
+    if (Math.hypot(dx, dy) > 6) drag.moved = true;
+    if (drag.moved) {
+      setBubblePos(clampBubble({ x: drag.origin.x + dx, y: drag.origin.y + dy }));
+    }
+  };
+  const bubblePointerUp = (event: ReactPointerEvent<HTMLButtonElement>) => {
+    const drag = bubbleDragRef.current;
+    if (!drag || drag.pointerId !== event.pointerId) return;
+    bubbleDragRef.current = null;
+    try { event.currentTarget.releasePointerCapture(event.pointerId); }
+    catch { /* captura já liberada */ }
+    if (drag.moved) {
+      const next = clampBubble({
+        x: drag.origin.x + event.clientX - drag.startX,
+        y: drag.origin.y + event.clientY - drag.startY,
+      });
+      setBubblePos(next);
+      try {
+        window.localStorage.setItem(
+          BUBBLE_STORAGE_KEY, restBubblePositionValue(next));
+      } catch { /* aparelho sem armazenamento: vale só nesta sessão */ }
+    } else {
+      onBubbleTap();
+    }
+  };
+
   // Tempo sugerido fora dos botões fixos (ex.: 45s) entra como opção
   // própria selecionada, sem arredondar o que a planilha prescreveu.
   const options = [...REST_TIMER_PRESETS];
@@ -404,6 +537,7 @@ export function RestTimer({ suggestedSeconds, contextKey, visible }: {
   const progress = restTimerProgress(remaining, total);
 
   return (
+    <>
     <section ref={rootRef} hidden={!visible}
       className={`card timer timer-${phase}`}
       data-timer-state={phase}
@@ -493,6 +627,29 @@ export function RestTimer({ suggestedSeconds, contextKey, visible }: {
         </div>
       </div>
     </section>
+    {bubbleVisible && bubblePos && (
+      <button type="button"
+        className={phase === "paused"
+          ? "timer-bubble timer-bubble-paused" : "timer-bubble"}
+        data-timer-bubble={phase}
+        style={{ left: bubblePos.x, top: bubblePos.y }}
+        aria-label={phase === "paused"
+          ? `Descanso pausado em ${formatRestClock(remaining)}. Tocar para voltar ao exercício; arrastar para mover.`
+          : `Descanso: ${formatRestClock(remaining)} restantes. Tocar para voltar ao exercício; arrastar para mover.`}
+        title="Voltar ao exercício"
+        onPointerDown={bubblePointerDown}
+        onPointerMove={bubblePointerMove}
+        onPointerUp={bubblePointerUp}
+        onPointerCancel={() => { bubbleDragRef.current = null; }}
+        onClick={(event) => {
+          // Toque/clique de verdade já foi tratado no pointerup
+          // (para arrastar não voltar); aqui só teclado (detail 0).
+          if (event.detail === 0) onBubbleTap();
+        }}>
+        {formatRestClock(remaining)}
+      </button>
+    )}
+    </>
   );
 }
 
@@ -610,6 +767,32 @@ export default function Training() {
     if (y !== null) requestAnimationFrame(() => window.scrollTo(0, y));
   }, []);
 
+  // Bolha flutuante do descanso: tocar nela volta ao exercício.
+  // Se o Treino já está montado, o App avisa por evento; se ele
+  // estava em outra área, o pedido vem guardado na sessão e é
+  // consumido na montagem, reabrindo o mesmo exercício/dia/semana.
+  useEffect(() => {
+    const reopen = (target: ExerciseTimerContext | null) => {
+      if (!target || target.itemIds.length === 0) return;
+      if (target.execId) setExecId(target.execId);
+      if (target.weekNumber) setWeekNumber(target.weekNumber);
+      if (target.execDayId) setExecDayId(target.execDayId);
+      scrollBeforeModal.current = window.scrollY;
+      setEditing(target.itemIds);
+    };
+    const onReopen = (event: Event) =>
+      reopen((event as CustomEvent<ExerciseTimerContext>).detail);
+    window.addEventListener("bulklab:reopen-exercise", onReopen);
+    try {
+      const raw = window.sessionStorage.getItem("bulklab-reopen-exercise");
+      if (raw) {
+        window.sessionStorage.removeItem("bulklab-reopen-exercise");
+        reopen(JSON.parse(raw) as ExerciseTimerContext);
+      }
+    } catch { /* sem armazenamento de sessão: evento cobre o caso montado */ }
+    return () => window.removeEventListener("bulklab:reopen-exercise", onReopen);
+  }, []);
+
   // Avisa o App quando a folha de registro abre/fecha, para a barra
   // inferior sumir no celular e o cronômetro descer para a base.
   useEffect(() => {
@@ -686,7 +869,12 @@ export default function Training() {
       detail: groupItems.length > 0 ? {
         key: groupItems.map((i) => i.id).join(","),
         suggestedSeconds: candidates.length > 0 ? Math.max(...candidates) : null,
-      } : null,
+        // Para a bolha flutuante voltar a este exercício/dia.
+        itemIds: groupItems.map((i) => i.id),
+        execId: execution?.id ?? null,
+        weekNumber: shownWeek,
+        execDayId: execDay?.id ?? null,
+      } satisfies ExerciseTimerContext : null,
     }));
     return () => {
       window.dispatchEvent(new CustomEvent("bulklab:exercise-timer", { detail: null }));

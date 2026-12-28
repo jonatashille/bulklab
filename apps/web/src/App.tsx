@@ -1,12 +1,13 @@
 import { useEffect, useRef, useState } from "react";
 import {
-  decideAccess, ACCESS_MESSAGES, THEME_LABELS, nextThemePreference,
+  decideAccess, profileIdentity, ACCESS_MESSAGES, THEME_LABELS,
+  nextThemePreference,
   type Invite, type ThemePreference,
 } from "@bulklab/core";
 import { supabase } from "./supabase";
 import Catalog from "./Catalog";
 import Plans from "./Plans";
-import Training, { RestTimer } from "./Training";
+import Training, { RestTimer, type ExerciseTimerContext } from "./Training";
 import { loadCache } from "./sync";
 import {
   applyTheme, loadThemePreference, saveThemePreference, watchSystemTheme,
@@ -22,7 +23,10 @@ type State =
   | { kind: "loading" }
   | { kind: "signed-out"; message: string }
   | { kind: "denied"; message: string }
-  | { kind: "signed-in"; email: string };
+  | {
+      kind: "signed-in"; email: string;
+      profileName: string | null; profileAvatarUrl: string | null;
+    };
 
 type InstallPrompt = Event & {
   prompt: () => Promise<void>;
@@ -36,20 +40,25 @@ export default function App() {
   const [sheetOpen, setSheetOpen] = useState(false);
   // Exercício aberto na folha de registro (relógio de descanso):
   // fora da tela do exercício o relógio some, inclusive em
-  // "Conta e tema". Quem avisa é a tela de Treino.
-  const [exerciseTimer, setExerciseTimer] = useState<{
-    key: string; suggestedSeconds: number | null;
-  } | null>(null);
+  // "Perfil". Quem avisa é a tela de Treino.
+  const [exerciseTimer, setExerciseTimer] =
+    useState<ExerciseTimerContext | null>(null);
+  // Último exercício aberto: é para ele que a bolha flutuante do
+  // descanso volta ao ser tocada, mesmo depois de fechar a folha
+  // ou trocar de área.
+  const lastExerciseRef = useRef<ExerciseTimerContext | null>(null);
 
   // Folha de registro aberta: a barra inferior some no celular e o
   // cronômetro desce para a base. Quem avisa é a tela de Treino.
   useEffect(() => {
     const onSheet = (event: Event) =>
       setSheetOpen(Boolean((event as CustomEvent<boolean>).detail));
-    const onExerciseTimer = (event: Event) =>
-      setExerciseTimer(
-        (event as CustomEvent<{ key: string; suggestedSeconds: number | null } | null>)
-          .detail);
+    const onExerciseTimer = (event: Event) => {
+      const detail =
+        (event as CustomEvent<ExerciseTimerContext | null>).detail;
+      if (detail) lastExerciseRef.current = detail;
+      setExerciseTimer(detail);
+    };
     window.addEventListener("bulklab:sheet", onSheet);
     window.addEventListener("bulklab:exercise-timer", onExerciseTimer);
     return () => {
@@ -57,6 +66,7 @@ export default function App() {
       window.removeEventListener("bulklab:exercise-timer", onExerciseTimer);
     };
   }, []);
+  const [avatarFailed, setAvatarFailed] = useState(false);
   const [theme, setTheme] = useState<ThemePreference>(loadThemePreference);
   const themeRef = useRef(theme);
   themeRef.current = theme;
@@ -71,7 +81,7 @@ export default function App() {
   useEffect(() => watchSystemTheme(() => themeRef.current), []);
   const [installPrompt, setInstallPrompt] = useState<InstallPrompt | null>(null);
 
-  // Convite de instalação do PWA: só aparece em Conta e tema quando o
+  // Convite de instalação do PWA: só aparece no Perfil quando o
   // navegador oferece instalar (e some depois de instalado).
   useEffect(() => {
     const onPrompt = (event: Event) => {
@@ -114,7 +124,14 @@ export default function App() {
         .maybeSingle<Invite>();
       const decision = decideAccess(email, invite);
       if (decision.allowed) {
-        setState({ kind: "signed-in", email });
+        // Foto e nome da conta Google para a tela de Perfil; sem
+        // eles, a tela mantém ícone/nome BulkLab como reserva.
+        const identity = profileIdentity(data.session?.user);
+        setState({
+          kind: "signed-in", email,
+          profileName: identity.name,
+          profileAvatarUrl: identity.avatarUrl,
+        });
         if (!navigatedRef.current) {
           const { data: activeExec } = await client
             .from("executions").select("id").eq("status", "active").limit(1);
@@ -156,7 +173,7 @@ export default function App() {
         <header className="app-header">
           <h1>{area === "plans" ? "Planilhas"
             : area === "training" ? "Treino"
-            : area === "account" ? "Conta e tema" : "Catálogo"}</h1>
+            : area === "account" ? "Perfil" : "Catálogo"}</h1>
           <img className="logo-mini" src="/logo.png" alt="" />
         </header>
         <div className="app-content">
@@ -164,13 +181,26 @@ export default function App() {
             ? <Plans onGoTraining={() => go("training")} />
             : area === "training" ? <Training />
             : area === "account" ? (
-              <section className="card account-screen" aria-label="Conta e tema">
+              <section className="card account-screen" aria-label="Perfil">
                 <div className="account-head">
-                  <img className="logo-small" src="/logo.png" alt="BulkLab" />
-                  <div>
-                    <p className="account-title">BulkLab</p>
+                  {state.profileAvatarUrl && !avatarFailed ? (
+                    <img className="profile-avatar"
+                      src={state.profileAvatarUrl}
+                      alt={state.profileName
+                        ? `Foto de ${state.profileName}` : "Foto do perfil"}
+                      referrerPolicy="no-referrer"
+                      onError={() => setAvatarFailed(true)} />
+                  ) : (
+                    <img className="logo-small" src="/logo.png" alt="BulkLab" />
+                  )}
+                  <div className="account-identity">
+                    <p className="account-title">
+                      {state.profileName ?? "BulkLab"}
+                    </p>
                     <p className="hint">{state.email}</p>
                   </div>
+                  <img className="logo-small account-logo"
+                    src="/logo.png" alt="BulkLab" />
                 </div>
                 <button type="button" className="account-item" disabled>
                   Histórico · em breve
@@ -221,13 +251,30 @@ export default function App() {
               <circle cx="12" cy="8" r="4" />
               <path d="M4 21c1.5-4 5-6 8-6s6.5 2 8 6" />
             </svg>
-            <span>Conta e tema</span>
+            <span>Perfil</span>
           </button>
         </nav>
         <RestTimer
           suggestedSeconds={exerciseTimer?.suggestedSeconds ?? null}
           contextKey={exerciseTimer?.key ?? null}
-          visible={area === "training" && exerciseTimer !== null} />
+          visible={area === "training" && exerciseTimer !== null}
+          onBubbleTap={() => {
+            const target = lastExerciseRef.current;
+            if (!target) return;
+            navigatedRef.current = true;
+            if (area === "training") {
+              window.dispatchEvent(new CustomEvent(
+                "bulklab:reopen-exercise", { detail: target }));
+            } else {
+              // Treino desmontado: o pedido vai guardado na sessão
+              // e a tela de Treino reabre o exercício ao montar.
+              try {
+                window.sessionStorage.setItem(
+                  "bulklab-reopen-exercise", JSON.stringify(target));
+              } catch { /* sem sessão: cai na lista do dia */ }
+              setArea("training");
+            }
+          }} />
       </main>
     );
   }

@@ -481,3 +481,53 @@ e o ±15s entra.
    `restTimerProgress`, `formatRestClock`), cobertura 100%;
    Playwright cobre relógio novo, ⓘ, ±15s reagendando apitos,
    Conta e tema sem relógio e sem hambúrguer.
+
+## Bolha flutuante, apitos estridentes e Perfil (28/12/2026)
+
+Pedidos de Jonatas depois de validar o relógio novo no aparelho:
+
+1. **Bolha flutuante do descanso**: fechar o exercício com o
+   descanso correndo mostra uma bolha só com o tempo restante
+   (MM:SS), arrastável para qualquer lugar dentro do app (fora do
+   app o navegador não permite). Arrastar não volta ao exercício;
+   tocar na bolha volta à tela do exercício com o tempo rolando,
+   mesmo vindo de outra área. A posição onde ele deixar fica salva
+   no aparelho (`bulklab-rest-bubble-position`, como tema/semanas)
+   e nasce, na primeira vez, no canto inferior direito acima da
+   barra inferior. Pausado com tempo restante também mostra a
+   bolha ao fechar (vazada/tracejada, para distinguir); ao zerar
+   ou parar, ela some. Regras puras `restBubbleVisible`,
+   `clampRestBubblePosition`, `parseRestBubblePosition` e
+   `restBubblePositionValue` no core.
+2. **Apitos mais altos/estridentes**: Jonatas achou os antigos
+   (seno de 660/880 Hz a 0,9) baixos na academia com música. Cada
+   apito virou fundamental quadrada aguda — 1760 Hz no aviso dos
+   5s, 2093 Hz no fim — com harmônicos em 2× e 3×, envelope no
+   pico 1 e compressor do Web Audio segurando a soma dos
+   harmônicos sem clipar a ponto de quebrar: é o máximo que a
+   página entrega. Acima disso só o volume do aparelho, e no
+   silencioso o sistema pode segurar o som — limite que a página
+   não contorna. Padrão mantido (1 faltando 5s; 2 curtos + 1 longo
+   ao zerar) e mesma mecânica: agendados ao iniciar/retomar/
+   ajustar, keep-alive silencioso e Wake Lock até depois do
+   último apito. Regras puras `restBeepPlan` e `REST_BEEP_PARTIALS`
+   no core.
+3. **"Conta e tema" virou "Perfil"** (substitui o nome do item 8
+   do relógio novo): mesmo ícone do bonequinho e rótulo "Perfil"
+   na barra inferior e na coluna em tela larga. A tela tem título
+   "Perfil"; no topo, foto e nome/sobrenome da conta Google
+   (Supabase Auth: `full_name`/`name`, `avatar_url`/`picture`,
+   com reserva nos dados da identidade), e-mail embaixo e o logo
+   do BulkLab à direita. Sem foto/nome utilizável — ou se a foto
+   não carregar — ícone e nome BulkLab ficam como reserva. Tema,
+   instalar app e Sair continuam na tela, sem relógio completo
+   por cima (a bolha do descanso, pequena e arrastável, pode
+   aparecer ali com o descanso correndo/pausado). Regra pura
+   `profileIdentity` no core.
+4. Testes: core com cobertura 100% mantida (bolha, plano de
+   apitos e identidade do Perfil); Playwright cobre bolha ao
+   fechar correndo/pausado, arrastar sem voltar, posição salva
+   valendo depois de recarregar, tocar voltando ao exercício
+   (inclusive de outra área), bolha sumindo ao parar/zerar,
+   apitos agudos com harmônicos/compressor e Perfil com
+   foto/nome do Google e com a reserva BulkLab.

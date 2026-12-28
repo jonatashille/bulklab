@@ -2,8 +2,9 @@ import { expect, test } from "@playwright/test";
 
 // Lote 1 da interface (28/12/2026) com Supabase mockado: barra
 // inferior no celular e coluna fixa em tela larga, relógio de
-// descanso só na tela do exercício (contagem sobrevivendo a fechar
-// a folha/trocar de área), Conta e tema como tela sem relógio nem
+// descanso só na tela do exercício (bolha flutuante ao fechar com
+// o descanso correndo/pausado, contagem sobrevivendo a trocar de
+// área), Perfil como tela sem relógio nem
 // hambúrguer, grade de semanas recolhível com
 // preferência salva, selo "Agora" + halter, ⚠️ mantido, planilha
 // em uso primeiro e folha de registro à direita em tela larga.
@@ -23,7 +24,14 @@ test("lote 1: navegação, cronômetro entre áreas, semanas e em uso", async ({
         refresh_token: "refresh-de-teste",
         expires_at: Math.floor(Date.now() / 1000) + 3600,
         token_type: "bearer",
-        user: { id: owner, email, aud: "authenticated", role: "authenticated" },
+        user: {
+          id: owner, email, aud: "authenticated", role: "authenticated",
+          // Conta Google: nome e foto para a tela de Perfil.
+          user_metadata: {
+            full_name: "Pessoa Teste Silva",
+            avatar_url: "http://localhost:4173/logo.png",
+          },
+        },
       }),
     ] as const,
   );
@@ -116,9 +124,18 @@ test("lote 1: navegação, cronômetro entre áreas, semanas e em uso", async ({
     }
     class MockGain {
       gain = {
+        value: 0,
         setValueAtTime() { /* mock */ },
         exponentialRampToValueAtTime() { /* mock */ },
       };
+      connect() { /* mock */ }
+    }
+    class MockCompressor {
+      threshold = { value: 0 };
+      knee = { value: 0 };
+      ratio = { value: 0 };
+      attack = { value: 0 };
+      release = { value: 0 };
       connect() { /* mock */ }
     }
     class MockAudioContext {
@@ -126,6 +143,7 @@ test("lote 1: navegação, cronômetro entre áreas, semanas e em uso", async ({
       destination = {};
       createOscillator() { return new MockOscillator(); }
       createGain() { return new MockGain(); }
+      createDynamicsCompressor() { return new MockCompressor(); }
       resume() { return Promise.resolve(); }
     }
     Object.defineProperty(window, "AudioContext", { value: MockAudioContext });
@@ -173,11 +191,12 @@ test("lote 1: navegação, cronômetro entre áreas, semanas e em uso", async ({
   await expect(page.getByRole("button", { name: "Semana 1, atual" })).toHaveCount(0);
 
   // Relógio de descanso novo: fora da tela do exercício ele some
-  // (lista do dia, Planilhas, Catálogo, Conta e tema) e não há
-  // menu hambúrguer.
+  // (lista do dia, Planilhas, Catálogo, Perfil) e não há
+  // menu hambúrguer nem bolha sem descanso correndo.
   await expect(page.locator(".timer")).toBeHidden();
+  await expect(page.locator(".timer-bubble")).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Abrir menu" })).toHaveCount(0);
-  await expect(nav.getByRole("button", { name: "Conta e tema" })).toBeVisible();
+  await expect(nav.getByRole("button", { name: "Perfil" })).toBeVisible();
 
   // Na tela do exercício: tempo da planilha carregado e selecionado
   // (faixa 60–90s nasce no maior), botões 30/60/90/120, ⓘ e ±15s.
@@ -206,14 +225,37 @@ test("lote 1: navegação, cronômetro entre áreas, semanas e em uso", async ({
   const beepsBefore = await page.evaluate(() =>
     (window as unknown as { __beeps: unknown[] }).__beeps.length);
 
-  // Fechar a folha esconde o relógio, mas a contagem e os apitos
-  // agendados sobrevivem; trocar de área também não mata nada.
+  // Fechar o exercício com o descanso correndo: o relógio completo
+  // some e aparece a bolha flutuante só com o tempo restante.
   await page.getByRole("button", { name: "Fechar registro" }).click();
   await expect(dialogTimer).toHaveCount(0);
   await expect(timer).toBeHidden();
+  const bubble = page.locator(".timer-bubble");
+  await expect(bubble).toBeVisible();
+  await expect(bubble).toHaveText(/00:5\d/);
+  await expect(bubble).toHaveAttribute("data-timer-bubble", "running");
+  // Arrastar a bolha move sem voltar ao exercício, e a posição fica
+  // salva no aparelho.
+  const bubbleBefore = await bubble.boundingBox();
+  await page.mouse.move(
+    bubbleBefore!.x + bubbleBefore!.width / 2,
+    bubbleBefore!.y + bubbleBefore!.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(84, 330, { steps: 12 });
+  await page.mouse.up();
+  await expect(dialogTimer).toHaveCount(0);
+  await expect(bubble).toBeVisible();
+  const bubbleAfter = await bubble.boundingBox();
+  expect(Math.abs(bubbleAfter!.x - 40)).toBeLessThanOrEqual(2);
+  expect(Math.abs(bubbleAfter!.y - 300)).toBeLessThanOrEqual(2);
+  const savedBubble = await page.evaluate(() =>
+    window.localStorage.getItem("bulklab-rest-bubble-position"));
+  expect(JSON.parse(savedBubble!)).toEqual({ x: 40, y: 300 });
+  // Trocar de área não mata contagem nem apitos; a bolha acompanha.
   await nav.getByRole("button", { name: "Planilhas", exact: true }).click();
   await expect(page.getByRole("heading", { name: "Planilhas", exact: true })).toBeVisible();
   await expect(timer).toBeHidden();
+  await expect(bubble).toBeVisible();
   // Planilha em uso primeiro na lista, marcada, com atalho.
   const firstPlan = page.locator("li.card").first();
   await expect(firstPlan).toContainText("Planilha B");
@@ -222,29 +264,74 @@ test("lote 1: navegação, cronômetro entre áreas, semanas e em uso", async ({
   await nav.getByRole("button", { name: "Catálogo", exact: true }).click();
   await expect(page.getByRole("heading", { name: "Catálogo", exact: true })).toBeVisible();
   await expect(timer).toBeHidden();
-  // Conta e tema como tela própria: sem relógio por cima, tema,
-  // sair acessíveis.
-  await nav.getByRole("button", { name: "Conta e tema" }).click();
-  await expect(page.getByRole("heading", { name: "Conta e tema", exact: true })).toBeVisible();
+  await expect(bubble).toBeVisible();
+  // Perfil como tela própria: sem relógio completo por cima, foto e
+  // nome da conta Google, e-mail embaixo, logo do BulkLab à direita,
+  // tema e sair acessíveis.
+  await nav.getByRole("button", { name: "Perfil" }).click();
+  await expect(page.getByRole("heading", { name: "Perfil", exact: true })).toBeVisible();
   await expect(timer).toBeHidden();
+  await expect(page.locator(".account-screen")).toContainText("Pessoa Teste Silva");
   await expect(page.locator(".account-screen")).toContainText(email);
+  const avatar = page.locator(".profile-avatar");
+  await expect(avatar).toBeVisible();
+  await expect(avatar).toHaveAttribute("alt", "Foto de Pessoa Teste Silva");
+  const avatarBox = await avatar.boundingBox();
+  const logoBox = await page.locator(".account-logo").boundingBox();
+  expect(logoBox!.x).toBeGreaterThan(avatarBox!.x + avatarBox!.width);
   await expect(page.locator(".theme-toggle")).toBeVisible();
   await expect(page.getByRole("button", { name: "Sair", exact: true })).toBeVisible();
   const beepsAfter = await page.evaluate(() =>
     (window as unknown as { __beeps: unknown[] }).__beeps.length);
   expect(beepsAfter).toBe(beepsBefore);
-  // Voltar ao exercício: o relógio reaparece com a contagem andando.
-  await nav.getByRole("button", { name: "Treino", exact: true }).click();
-  await page.locator(".exercise-card").first().click();
+  // Tocar na bolha volta ao exercício, com a contagem andando.
+  await bubble.click();
   await expect(dialogTimer).toBeVisible();
   await expect(timer).toBeVisible();
+  await expect(bubble).toHaveCount(0);
   await expect(timer).toHaveAttribute("data-timer-state", "running");
   await expect(page.getByRole("timer")).toHaveText(/00:5\d/);
+  // Pausado com tempo restante também mostra a bolha ao fechar.
+  await page.getByRole("button", { name: "Pausar tempo" }).click();
+  await expect(timer).toHaveAttribute("data-timer-state", "paused");
+  await page.getByRole("button", { name: "Fechar registro" }).click();
+  await expect(dialogTimer).toHaveCount(0);
+  await expect(bubble).toBeVisible();
+  await expect(bubble).toHaveAttribute("data-timer-bubble", "paused");
+  await bubble.click();
+  await expect(dialogTimer).toBeVisible();
+  await expect(timer).toHaveAttribute("data-timer-state", "paused");
+  // Parar: ao fechar, a bolha some.
   await page.getByRole("button", { name: "Parar" }).click();
   await expect(timer).toHaveAttribute("data-timer-state", "idle");
   await expect(page.getByRole("timer")).toHaveText("01:00");
   await page.getByRole("button", { name: "Fechar registro" }).click();
   await expect(dialogTimer).toHaveCount(0);
+  await expect(bubble).toHaveCount(0);
+  // Posição salva vale na próxima vez: recarregar, iniciar outro
+  // descanso e fechar — a bolha nasce onde ele deixou. Zerar o
+  // descanso também faz a bolha sumir ao fechar.
+  await page.reload();
+  await expect(page.getByRole("heading", { name: "Treino", exact: true })).toBeVisible();
+  await page.locator(".exercise-card").first().click();
+  await expect(dialogTimer).toBeVisible();
+  await timer.getByRole("button", { name: "30s", exact: true }).click();
+  await page.getByRole("button", { name: "Iniciar tempo" }).click();
+  await expect(timer).toHaveAttribute("data-timer-state", "running");
+  await page.getByRole("button", { name: "Fechar registro" }).click();
+  await expect(bubble).toBeVisible();
+  const bubbleReloaded = await bubble.boundingBox();
+  expect(Math.abs(bubbleReloaded!.x - 40)).toBeLessThanOrEqual(2);
+  expect(Math.abs(bubbleReloaded!.y - 300)).toBeLessThanOrEqual(2);
+  await bubble.click();
+  await expect(dialogTimer).toBeVisible();
+  await timer.getByRole("button", { name: "Diminuir 15 segundos" }).click();
+  await timer.getByRole("button", { name: "Diminuir 15 segundos" }).click();
+  await expect(timer).toHaveAttribute("data-timer-state", "finished");
+  await expect(page.getByRole("timer")).toHaveText("00:00");
+  await page.getByRole("button", { name: "Fechar registro" }).click();
+  await expect(dialogTimer).toHaveCount(0);
+  await expect(bubble).toHaveCount(0);
 
   // Atalho "Ir ao treino" da planilha em uso.
   await nav.getByRole("button", { name: "Planilhas", exact: true }).click();
@@ -275,7 +362,7 @@ test("lote 1: navegação, cronômetro entre áreas, semanas e em uso", async ({
   expect(sideBox!.x).toBe(0);
   expect(sideBox!.width).toBe(220);
   expect(sideBox!.height).toBe(800);
-  await expect(nav.getByRole("button", { name: "Conta e tema" })).toBeVisible();
+  await expect(nav.getByRole("button", { name: "Perfil" })).toBeVisible();
   await page.locator(".exercise-card").first().click();
   await expect(dialog).toBeVisible();
   const sheetBox = await page.locator(".modal-sheet").boundingBox();

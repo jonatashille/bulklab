@@ -127,23 +127,39 @@ test("treino: execução, registro com drop, semana seguinte e offline", async (
 
   // Mock de Web Audio/vibração para conferir o padrão de apitos agendado.
   await page.addInitScript(() => {
-    const w = window as unknown as { __beeps: unknown[]; __vibrations: unknown[] };
-    w.__beeps = []; w.__vibrations = [];
+    const w = window as unknown as {
+      __beeps: unknown[]; __vibrations: unknown[];
+      __gainPeaks: number[]; __compressors: number;
+    };
+    w.__beeps = []; w.__vibrations = []; w.__gainPeaks = []; w.__compressors = 0;
     class MockOscillator {
       frequency = { value: 0 };
+      type = "sine";
       startAt = 0;
       connect() { /* mock */ }
       disconnect() { /* mock */ }
       start(t: number) { this.startAt = t; }
       stop(t?: number) {
-        w.__beeps.push({ start: this.startAt, stop: t ?? null, frequency: this.frequency.value });
+        w.__beeps.push({
+          start: this.startAt, stop: t ?? null,
+          frequency: this.frequency.value, type: this.type,
+        });
       }
     }
     class MockGain {
       gain = {
-        setValueAtTime() { /* mock */ },
-        exponentialRampToValueAtTime() { /* mock */ },
+        value: 0,
+        setValueAtTime(v: number) { w.__gainPeaks.push(v); },
+        exponentialRampToValueAtTime(v: number) { w.__gainPeaks.push(v); },
       };
+      connect() { /* mock */ }
+    }
+    class MockCompressor {
+      threshold = { value: 0 };
+      knee = { value: 0 };
+      ratio = { value: 0 };
+      attack = { value: 0 };
+      release = { value: 0 };
       connect() { /* mock */ }
     }
     class MockAudioContext {
@@ -151,6 +167,7 @@ test("treino: execução, registro com drop, semana seguinte e offline", async (
       destination = {};
       createOscillator() { return new MockOscillator(); }
       createGain() { return new MockGain(); }
+      createDynamicsCompressor() { w.__compressors += 1; return new MockCompressor(); }
       resume() { return Promise.resolve(); }
     }
     Object.defineProperty(window, "AudioContext", { value: MockAudioContext });
@@ -308,22 +325,39 @@ test("treino: execução, registro com drop, semana seguinte e offline", async (
   await page.getByRole("button", { name: "Iniciar tempo" }).click();
   await timer.getByRole("button", { name: "Diminuir 15 segundos" }).click();
   await expect(page.getByRole("timer")).toHaveText(/00:1[45]/);
-  const beeps = (await page.evaluate(() =>
-    (window as unknown as { __beeps: { start: number; stop: number; frequency: number }[] }).__beeps))
+  const allBeeps = (await page.evaluate(() =>
+    (window as unknown as {
+      __beeps: { start: number; stop: number; frequency: number; type: string }[];
+    }).__beeps))
     .filter((b) => b.frequency >= 600 && b.stop !== null); // fora keep-alive e cancelamentos
   // Último agendamento (depois do −15s): aviso aos 10s, fim aos 15s.
-  const lastBeeps = beeps.slice(-4);
-  expect(lastBeeps.map((b) => b.frequency)).toEqual([660, 880, 880, 880]);
+  // Apitos estridentes (28/12/2026): fundamental quadrada aguda —
+  // 1760 Hz no aviso, 2093 Hz no fim — com harmônicos em 2× e 3×,
+  // envelope no pico máximo e compressor segurando a soma.
+  const fundamentals = allBeeps
+    .filter((b) => b.frequency === 1760 || b.frequency === 2093);
+  const lastBeeps = fundamentals.slice(-4);
+  expect(lastBeeps.map((b) => b.frequency)).toEqual([1760, 2093, 2093, 2093]);
+  expect(lastBeeps.every((b) => b.type === "square")).toBe(true);
+  const harmonics = allBeeps.filter((b) =>
+    [3520, 5280, 4186, 6279].includes(b.frequency));
+  expect(harmonics.length).toBeGreaterThanOrEqual(12); // 2 harmônicos × 4 apitos × agendamentos
   const offsets = lastBeeps.map((b) => Math.round((b.start - 100) * 100) / 100);
   expect(offsets[0]).toBeGreaterThan(9);
   expect(offsets[0]).toBeLessThan(11);
   expect(offsets[1]).toBeGreaterThan(14);
   expect(offsets[1]).toBeLessThan(16);
   const durations = lastBeeps.map((b) => Math.round((b.stop - b.start) * 100) / 100);
-  expect(durations[0]).toBeCloseTo(0.25, 1); // aviso dos 5s
-  expect(durations[1]).toBeCloseTo(0.2, 1); // curto
-  expect(durations[2]).toBeCloseTo(0.2, 1); // curto
-  expect(durations[3]).toBeGreaterThan(0.6); // longo
+  expect(durations[0]).toBeCloseTo(0.27, 1); // aviso dos 5s
+  expect(durations[1]).toBeCloseTo(0.21, 1); // curto
+  expect(durations[2]).toBeCloseTo(0.21, 1); // curto
+  expect(durations[3]).toBeGreaterThan(0.7); // longo
+  const audio = await page.evaluate(() => ({
+    peaks: (window as unknown as { __gainPeaks: number[] }).__gainPeaks,
+    compressors: (window as unknown as { __compressors: number }).__compressors,
+  }));
+  expect(Math.max(...audio.peaks)).toBe(1); // envelope no máximo
+  expect(audio.compressors).toBeGreaterThan(0);
   await page.getByRole("button", { name: "Parar" }).click();
   await expect(page.getByRole("timer")).toHaveText("00:30");
   await page.getByLabel("Repetições da série 1").fill("10");

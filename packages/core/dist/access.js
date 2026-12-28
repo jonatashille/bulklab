@@ -26,3 +26,49 @@ export const ACCESS_MESSAGES = {
     "invite-pending": "Seu convite ainda está aguardando aprovação.",
     "invite-revoked": "Seu acesso foi revogado. Fale com o dono do app.",
 };
+function metadataText(sources, keys) {
+    for (const source of sources) {
+        for (const key of keys) {
+            const value = source[key];
+            if (typeof value === "string" && value.trim() !== "") {
+                return value.trim();
+            }
+        }
+    }
+    return null;
+}
+/**
+ * Identidade da tela de Perfil a partir do usuário do Supabase Auth
+ * (login Google): nome e sobrenome de `full_name`/`name` (ou
+ * `given_name` + `family_name`) e foto de `avatar_url`/`picture`,
+ * primeiro dos metadados do usuário e depois dos dados da
+ * identidade. Sem foto/nome utilizável, null — a tela mantém o
+ * ícone e o nome BulkLab como reserva.
+ */
+export function profileIdentity(user) {
+    const sources = [];
+    if (user?.user_metadata)
+        sources.push(user.user_metadata);
+    for (const identity of user?.identities ?? []) {
+        if (identity.identity_data)
+            sources.push(identity.identity_data);
+    }
+    let name = metadataText(sources, ["full_name", "name"]);
+    if (!name) {
+        const given = metadataText(sources, ["given_name"]);
+        const family = metadataText(sources, ["family_name"]);
+        name = [given, family].filter(Boolean).join(" ") || null;
+    }
+    const avatar = metadataText(sources, ["avatar_url", "picture"]);
+    let avatarUrl = null;
+    if (avatar) {
+        try {
+            const url = new URL(avatar);
+            if (url.protocol === "https:" || url.protocol === "http:") {
+                avatarUrl = url.toString();
+            }
+        }
+        catch { /* foto inválida: fica a reserva */ }
+    }
+    return { name, avatarUrl };
+}

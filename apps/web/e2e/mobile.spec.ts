@@ -90,21 +90,26 @@ test("celular: planilhas, montador, edição de item e catálogo sem overflow", 
   await expect(page.getByRole("heading", { name: "Planilhas" })).toBeVisible();
   await expectNoHorizontalOverflow(page, "lista de planilhas");
 
-  // Sem menu hambúrguer: "Conta e tema" na barra inferior abre como
-  // tela própria, sem relógio por cima e com Sair acessível.
+  // Sem menu hambúrguer: "Perfil" na barra inferior abre como
+  // tela própria, sem relógio por cima e com Sair acessível. Sem
+  // foto/nome da conta Google na sessão, ícone e nome BulkLab
+  // ficam como reserva, com o logo à direita.
   await expect(page.getByRole("button", { name: "Abrir menu" })).toHaveCount(0);
   await expect(page.locator(".timer")).toBeHidden();
-  await page.locator(".area-nav").getByRole("button", { name: "Conta e tema" }).click();
-  await expect(page.getByRole("heading", { name: "Conta e tema", exact: true })).toBeVisible();
+  await page.locator(".area-nav").getByRole("button", { name: "Perfil" }).click();
+  await expect(page.getByRole("heading", { name: "Perfil", exact: true })).toBeVisible();
   await expect(page.locator(".account-screen")).toContainText(email);
+  await expect(page.locator(".profile-avatar")).toHaveCount(0);
+  await expect(page.locator(".account-title")).toHaveText("BulkLab");
+  await expect(page.locator(".account-logo")).toBeVisible();
   await expect(page.locator(".timer")).toBeHidden();
   await expect(page.getByRole("button", { name: "Sair", exact: true })).toBeVisible();
   await expect(page.locator(".theme-toggle")).toBeVisible();
   // Barra inferior sempre visível no celular, com as três áreas e
-  // Conta e tema.
+  // Perfil.
   await expect(page.locator(".area-nav")).toBeVisible();
   await expect(page.locator(".area-nav").getByRole("button", { name: "Treino", exact: true })).toBeVisible();
-  await expectNoHorizontalOverflow(page, "conta e tema");
+  await expectNoHorizontalOverflow(page, "perfil");
   await page.locator(".area-nav").getByRole("button", { name: "Planilhas", exact: true }).click();
   await expect(page.getByRole("heading", { name: "Planilhas" })).toBeVisible();
 
