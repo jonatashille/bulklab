@@ -69,14 +69,91 @@ export type RestTimerPhase = "idle" | "running" | "paused" | "finished";
  * fechar o exercício com o descanso correndo — ou pausado com tempo
  * restante — mostra a bolha só com o tempo; tocar nela volta ao
  * exercício. Com a folha aberta ela some (o relógio completo está
- * na tela) e, ao zerar/parar, some também.
+ * na tela).
+ *
+ * Ajuste do mesmo dia: ao zerar fora da tela do exercício, a bolha
+ * NÃO fecha — fica em 00:00 piscando verde/vermelho até ele tocar
+ * nela (volta ao exercício) ou fechar no ✕ ao lado. O ✕ só esconde
+ * a bolha naquele episódio fora da tela: a contagem continua, os
+ * apitos tocam no fim e, se ele reabrir o exercício e fechar de
+ * novo, a bolha volta a aparecer. Zerando dentro da tela do
+ * exercício, não há bolha duplicada nem piscando ao fechar depois
+ * — ele já viu o 00:00 no relógio completo. E se a bolha estava
+ * escondida no ✕ quando zerou, ela não ressuscita: o ✕ foi uma
+ * escolha explícita de não ver a bolha; os apitos avisam e, ao
+ * reabrir o exercício, o 00:00 está lá.
  */
-export function restBubbleVisible(
+
+/** Estado da bolha além da fase do relógio. */
+export interface RestBubbleFlags {
+  /** Fechada no ✕ neste episódio fora da tela do exercício. */
+  dismissed: boolean;
+  /** Zerou fora da tela e o 00:00 piscando ainda não foi visto. */
+  finishedAlert: boolean;
+}
+
+export const INITIAL_REST_BUBBLE_FLAGS: RestBubbleFlags = {
+  dismissed: false, finishedAlert: false,
+};
+
+/** O que pode acontecer com a bolha. */
+export type RestBubbleEvent =
+  | { type: "started" }
+  | { type: "stopped" }
+  | { type: "sheet-opened" }
+  | { type: "sheet-closed" }
+  | { type: "finished"; sheetVisible: boolean }
+  | { type: "dismissed" }
+  | { type: "tapped" };
+
+/**
+ * Transições da bolha: começar/parar um descanso, abrir a folha do
+ * exercício (ele viu o relógio — e a bolha volta ao fechar de novo)
+ * e tocar na bolha limpam os dois sinais. Fechar a folha não muda
+ * nada (é aí que a bolha aparece). Zerar fora da tela levanta o
+ * alerta piscando, salvo se a bolha estava escondida no ✕; zerar
+ * dentro da tela não levanta alerta nenhum. O ✕ esconde e também
+ * encerra o alerta piscando.
+ */
+export function nextRestBubbleFlags(
+  flags: RestBubbleFlags, event: RestBubbleEvent,
+): RestBubbleFlags {
+  switch (event.type) {
+    case "started":
+    case "stopped":
+    case "sheet-opened":
+    case "tapped":
+      return { dismissed: false, finishedAlert: false };
+    case "sheet-closed":
+      return flags;
+    case "finished":
+      return {
+        dismissed: flags.dismissed,
+        finishedAlert: !event.sheetVisible && !flags.dismissed,
+      };
+    case "dismissed":
+      return { dismissed: true, finishedAlert: false };
+  }
+}
+
+/** Como a bolha aparece agora (ou se some). */
+export type RestBubbleMode = "hidden" | "running" | "paused" | "finished";
+
+/**
+ * Visibilidade da bolha: escondida com a folha aberta ou depois do
+ * ✕; correndo/pausada com tempo restante; e "finished" (00:00
+ * piscando) só quando zerou fora da tela e o alerta ainda não foi
+ * encerrado no toque, no ✕ ou abrindo o exercício.
+ */
+export function restBubbleMode(
   phase: RestTimerPhase, remainingSec: number, sheetVisible: boolean,
-): boolean {
-  return !sheetVisible
-    && (phase === "running" || phase === "paused")
-    && Number.isFinite(remainingSec) && remainingSec > 0;
+  flags: RestBubbleFlags,
+): RestBubbleMode {
+  if (sheetVisible || flags.dismissed) return "hidden";
+  if (phase === "finished") return flags.finishedAlert ? "finished" : "hidden";
+  if ((phase === "running" || phase === "paused")
+    && Number.isFinite(remainingSec) && remainingSec > 0) return phase;
+  return "hidden";
 }
 
 /** Posição da bolha em px a partir do canto superior esquerdo. */

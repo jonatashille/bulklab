@@ -4,18 +4,20 @@ import {
 } from "react";
 import { createPortal } from "react-dom";
 import {
-  DAY_LABELS, REST_BEEP_PARTIALS, REST_TIMER_PRESETS, REST_TIMER_STEP_SEC,
+  DAY_LABELS, INITIAL_REST_BUBBLE_FLAGS, REST_BEEP_PARTIALS,
+  REST_TIMER_PRESETS, REST_TIMER_STEP_SEC,
   adjustRemainingSeconds, clampRestBubblePosition, cleanSets, clusterReading,
   copyPreviousSeries,
   countedSets, dayAutoCompletes, dayFocusLabel, ensureOtherSidePerSet,
   formatRestClock, initialSets, initialTrainingDay, isExecutionFinished,
   isRecordComplete,
   isRecordConcluded, isWeekUnlocked, ladderShownSteps, ladderTotal,
-  lastRecordFor, maxLoad, openWeek, parseRestBubblePosition,
+  lastRecordFor, maxLoad, nextRestBubbleFlags, openWeek,
+  parseRestBubblePosition,
   parseWeeksOpenPreference,
   personalRecord, plannedDate, prescriptionLabel, pushWeek,
   recordSaveStatus, resolveRecordDisplay, restBeepPlan,
-  restBubblePositionValue, restBubbleVisible, restTimerProgress,
+  restBubbleMode, restBubblePositionValue, restTimerProgress,
   seriesNumberForRow, setDividerAfter, setsVolume, skipWeek,
   suggestedRestSeconds, swapDays, techniqueAppliesToRow,
   techniqueRecordFields, techniqueTagLabel, validateTechniques,
@@ -23,7 +25,7 @@ import {
   youtubeEmbedUrl,
   type DayStatus, type ExecutionStatus, type PrescribedTechnique,
   type RecordDisplayOverrides, type RecordedSet, type RecordStatus,
-  type RestBubblePosition, type RestTimerPhase,
+  type RestBubbleFlags, type RestBubblePosition, type RestTimerPhase,
   type SetKind, type TechniqueScope,
 } from "@bulklab/core";
 import { supabase } from "./supabase";
@@ -131,7 +133,11 @@ const numOrNull = (v: string): number | null => {
 // os apitos agendados). Fechar o exercício com o descanso correndo
 // (ou pausado com tempo restante) mostra a bolha flutuante só com o
 // tempo, arrastável para qualquer lugar dentro do app; tocar nela
-// volta ao exercício. A posição fica salva no aparelho.
+// volta ao exercício. A posição fica salva no aparelho. Ao zerar
+// fora da tela, a bolha fica em 00:00 piscando verde/vermelho até
+// tocar nela ou fechar no ✕ ao lado — o ✕ só esconde a bolha
+// (contagem e apitos continuam; reabrir e fechar o exercício traz
+// a bolha de volta).
 
 /** Exercício aberto na folha, para o relógio e para a bolha voltar. */
 export interface ExerciseTimerContext {
@@ -143,7 +149,8 @@ export interface ExerciseTimerContext {
   execDayId: string | null;
 }
 
-const BUBBLE_WIDTH = 88;
+// Largura do conjunto bolha + ✕ ao lado (88 + 4 de respiro + 28).
+const BUBBLE_WIDTH = 120;
 const BUBBLE_HEIGHT = 60;
 const BUBBLE_STORAGE_KEY = "bulklab-rest-bubble-position";
 
@@ -180,6 +187,12 @@ export function RestTimer({ suggestedSeconds, contextKey, visible, onBubbleTap }
   // barra inferior, sem cobrir a navegação de forma permanente.
   const [bubblePos, setBubblePos] = useState<RestBubblePosition | null>(
     loadBubblePosition);
+  // Sinais da bolha: escondida no ✕ e alerta do 00:00 piscando
+  // (regras puras nextRestBubbleFlags/restBubbleMode no core).
+  const [bubbleFlags, setBubbleFlags] = useState<RestBubbleFlags>(
+    INITIAL_REST_BUBBLE_FLAGS);
+  const visibleRef = useRef(visible);
+  visibleRef.current = visible;
   const bubbleDragRef = useRef<{
     pointerId: number; startX: number; startY: number;
     origin: RestBubblePosition; moved: boolean;
@@ -292,6 +305,7 @@ export function RestTimer({ suggestedSeconds, contextKey, visible, onBubbleTap }
   const begin = useCallback((seconds: number, totalSec: number) => {
     if (seconds <= 0) return;
     warnedRef.current = seconds <= 5;
+    setBubbleFlags((flags) => nextRestBubbleFlags(flags, { type: "started" }));
     setPausedMs(null);
     setEndsAt(Date.now() + seconds * 1000);
     setRemaining(Math.ceil(seconds));
@@ -310,6 +324,11 @@ export function RestTimer({ suggestedSeconds, contextKey, visible, onBubbleTap }
     setEndsAt(null);
     setPausedMs(null);
     setPhase("finished");
+    // Zerou fora da tela do exercício: a bolha fica em 00:00
+    // piscando até tocar nela ou fechar no ✕. Dentro da tela, sem
+    // bolha duplicada. Escondida no ✕, não ressuscita.
+    setBubbleFlags((flags) => nextRestBubbleFlags(flags,
+      { type: "finished", sheetVisible: visibleRef.current }));
     navigator.vibrate?.([300, 100, 300, 100, 600]);
     // Só libera a tela depois da sequência final (2 curtos + 1
     // longo ≈ 1,2s): liberar no zero deixava o sistema apagar/
@@ -424,6 +443,7 @@ export function RestTimer({ suggestedSeconds, contextKey, visible, onBubbleTap }
     setRemaining(seconds);
     setTotal(seconds);
     setPhase("idle");
+    setBubbleFlags((flags) => nextRestBubbleFlags(flags, { type: "stopped" }));
     cancelBeeps();
     releaseWakeLock();
   };
@@ -467,11 +487,25 @@ export function RestTimer({ suggestedSeconds, contextKey, visible, onBubbleTap }
     return () => observer.disconnect();
   }, [visible]);
 
+  // Abrir a folha do exercício mostra o relógio completo: encerra o
+  // alerta piscando e desfaz o ✕ (fechar de novo traz a bolha de
+  // volta). Fechar a folha não muda os sinais.
+  const prevVisibleRef = useRef(visible);
+  useEffect(() => {
+    if (prevVisibleRef.current === visible) return;
+    prevVisibleRef.current = visible;
+    setBubbleFlags((flags) => nextRestBubbleFlags(flags,
+      { type: visible ? "sheet-opened" : "sheet-closed" }));
+  }, [visible]);
+
   // Bolha flutuante: aparece ao fechar o exercício com o descanso
-  // correndo ou pausado com tempo restante; some ao zerar/parar e
-  // com a folha aberta. Arrastar move sem voltar ao exercício;
-  // tocar (sem arrastar) volta. A posição fica salva no aparelho.
-  const bubbleVisible = restBubbleVisible(phase, remaining, visible);
+  // correndo ou pausado com tempo restante e, ao zerar fora da
+  // tela, fica em 00:00 piscando; some com a folha aberta, ao parar
+  // e no ✕ (que só esconde: contagem e apitos continuam). Arrastar
+  // move sem voltar ao exercício; tocar (sem arrastar) volta. A
+  // posição fica salva no aparelho.
+  const bubbleMode = restBubbleMode(phase, remaining, visible, bubbleFlags);
+  const bubbleVisible = bubbleMode !== "hidden";
   useEffect(() => {
     if (!bubbleVisible) return;
     setBubblePos((current) => clampBubble(current ?? {
@@ -487,6 +521,19 @@ export function RestTimer({ suggestedSeconds, contextKey, visible, onBubbleTap }
     return () => window.removeEventListener("resize", onResize);
   }, []);
 
+  // Tocar na bolha encerra o alerta piscando e volta ao exercício.
+  const bubbleTap = () => {
+    setBubbleFlags((flags) => nextRestBubbleFlags(flags, { type: "tapped" }));
+    onBubbleTap();
+  };
+  // ✕ ao lado da bolha: só esconde a bolha (e encerra o piscando).
+  // A contagem continua por trás e os apitos tocam no fim; reabrir
+  // o exercício mostra o relógio e, ao fechar de novo, a bolha
+  // volta. Não dispara o toque de voltar nem o arrastar.
+  const bubbleDismiss = () => {
+    bubbleDragRef.current = null;
+    setBubbleFlags((flags) => nextRestBubbleFlags(flags, { type: "dismissed" }));
+  };
   const bubblePointerDown = (event: ReactPointerEvent<HTMLButtonElement>) => {
     if (event.button > 0 || !bubblePos) return;
     bubbleDragRef.current = {
@@ -523,7 +570,7 @@ export function RestTimer({ suggestedSeconds, contextKey, visible, onBubbleTap }
           BUBBLE_STORAGE_KEY, restBubblePositionValue(next));
       } catch { /* aparelho sem armazenamento: vale só nesta sessão */ }
     } else {
-      onBubbleTap();
+      bubbleTap();
     }
   };
 
@@ -628,26 +675,43 @@ export function RestTimer({ suggestedSeconds, contextKey, visible, onBubbleTap }
       </div>
     </section>
     {bubbleVisible && bubblePos && (
-      <button type="button"
-        className={phase === "paused"
-          ? "timer-bubble timer-bubble-paused" : "timer-bubble"}
-        data-timer-bubble={phase}
-        style={{ left: bubblePos.x, top: bubblePos.y }}
-        aria-label={phase === "paused"
-          ? `Descanso pausado em ${formatRestClock(remaining)}. Tocar para voltar ao exercício; arrastar para mover.`
-          : `Descanso: ${formatRestClock(remaining)} restantes. Tocar para voltar ao exercício; arrastar para mover.`}
-        title="Voltar ao exercício"
-        onPointerDown={bubblePointerDown}
-        onPointerMove={bubblePointerMove}
-        onPointerUp={bubblePointerUp}
-        onPointerCancel={() => { bubbleDragRef.current = null; }}
-        onClick={(event) => {
-          // Toque/clique de verdade já foi tratado no pointerup
-          // (para arrastar não voltar); aqui só teclado (detail 0).
-          if (event.detail === 0) onBubbleTap();
-        }}>
-        {formatRestClock(remaining)}
-      </button>
+      <div className="timer-bubble-wrap"
+        style={{ left: bubblePos.x, top: bubblePos.y }}>
+        <button type="button"
+          className={bubbleMode === "paused"
+            ? "timer-bubble timer-bubble-paused"
+            : bubbleMode === "finished"
+              ? "timer-bubble timer-bubble-finished" : "timer-bubble"}
+          data-timer-bubble={bubbleMode}
+          aria-label={bubbleMode === "finished"
+            ? "Descanso concluído: 00:00. Tocar para voltar ao exercício; arrastar para mover. O botão ao lado fecha o aviso."
+            : bubbleMode === "paused"
+              ? `Descanso pausado em ${formatRestClock(remaining)}. Tocar para voltar ao exercício; arrastar para mover. O botão ao lado fecha a bolha sem parar o descanso.`
+              : `Descanso: ${formatRestClock(remaining)} restantes. Tocar para voltar ao exercício; arrastar para mover. O botão ao lado fecha a bolha sem parar o descanso.`}
+          title="Voltar ao exercício"
+          onPointerDown={bubblePointerDown}
+          onPointerMove={bubblePointerMove}
+          onPointerUp={bubblePointerUp}
+          onPointerCancel={() => { bubbleDragRef.current = null; }}
+          onClick={(event) => {
+            // Toque/clique de verdade já foi tratado no pointerup
+            // (para arrastar não voltar); aqui só teclado (detail 0).
+            if (event.detail === 0) bubbleTap();
+          }}>
+          {formatRestClock(remaining)}
+        </button>
+        <button type="button" className="timer-bubble-close"
+          aria-label="Fechar bolha do descanso"
+          title="Fechar bolha (o descanso continua)"
+          onPointerDown={(event) => event.stopPropagation()}
+          onClick={bubbleDismiss}>
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none"
+            stroke="currentColor" strokeWidth="2.6" strokeLinecap="round"
+            aria-hidden="true">
+            <path d="M5 5l14 14M19 5L5 19" />
+          </svg>
+        </button>
+      </div>
     )}
     </>
   );

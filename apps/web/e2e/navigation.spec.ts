@@ -309,8 +309,9 @@ test("lote 1: navegação, cronômetro entre áreas, semanas e em uso", async ({
   await expect(dialogTimer).toHaveCount(0);
   await expect(bubble).toHaveCount(0);
   // Posição salva vale na próxima vez: recarregar, iniciar outro
-  // descanso e fechar — a bolha nasce onde ele deixou. Zerar o
-  // descanso também faz a bolha sumir ao fechar.
+  // descanso e fechar — a bolha nasce onde ele deixou. Zerar dentro
+  // da tela do exercício não mostra bolha ao fechar (ele já viu o
+  // 00:00 no relógio completo; sem duplicar).
   await page.reload();
   await expect(page.getByRole("heading", { name: "Treino", exact: true })).toBeVisible();
   await page.locator(".exercise-card").first().click();
@@ -332,6 +333,120 @@ test("lote 1: navegação, cronômetro entre áreas, semanas e em uso", async ({
   await page.getByRole("button", { name: "Fechar registro" }).click();
   await expect(dialogTimer).toHaveCount(0);
   await expect(bubble).toHaveCount(0);
+
+  // Bolha no zero + ✕ (28/12/2026): relógio falso para zerar fora
+  // da tela sem esperar de verdade. Descanso curto: 30s, play, −15s
+  // (15s restantes) e fechar o exercício.
+  await page.clock.install();
+  const bubbleClose = page.getByRole("button",
+    { name: "Fechar bolha do descanso" });
+  const beepCount = () => page.evaluate(() =>
+    (window as unknown as { __beeps: unknown[] }).__beeps.length);
+  const startShortRestAndClose = async () => {
+    await page.locator(".exercise-card").first().click();
+    await expect(dialogTimer).toBeVisible();
+    await timer.getByRole("button", { name: "30s", exact: true }).click();
+    await page.getByRole("button", { name: "Iniciar tempo" }).click();
+    await timer.getByRole("button",
+      { name: "Diminuir 15 segundos" }).click();
+    await expect(page.getByRole("timer")).toHaveText("00:15");
+    await page.getByRole("button", { name: "Fechar registro" }).click();
+    await expect(dialogTimer).toHaveCount(0);
+    await expect(bubble).toBeVisible();
+    await expect(bubble).toHaveText("00:15");
+    await expect(bubble).toHaveAttribute("data-timer-bubble", "running");
+    await expect(bubbleClose).toBeVisible();
+  };
+
+  // ✕ só esconde a bolha: não volta ao exercício, não cancela os
+  // apitos agendados e a contagem continua por trás.
+  await startShortRestAndClose();
+  const beepsBeforeDismiss = await beepCount();
+  await bubbleClose.click();
+  await expect(bubble).toHaveCount(0);
+  await expect(bubbleClose).toHaveCount(0);
+  await expect(dialogTimer).toHaveCount(0);
+  expect(await beepCount()).toBe(beepsBeforeDismiss);
+  await page.clock.fastForward(5_000);
+  await expect(bubble).toHaveCount(0);
+  // Reabrir mostra o relógio andando (15s − 5s escondida = 10s) e,
+  // ao fechar de novo, a bolha volta a aparecer.
+  await page.locator(".exercise-card").first().click();
+  await expect(dialogTimer).toBeVisible();
+  await expect(timer).toHaveAttribute("data-timer-state", "running");
+  await expect(page.getByRole("timer")).toHaveText("00:10");
+  await page.getByRole("button", { name: "Fechar registro" }).click();
+  await expect(bubble).toBeVisible();
+  await expect(bubble).toHaveText("00:10");
+
+  // Zerar fora da tela: a bolha não fecha — fica em 00:00 piscando
+  // verde/vermelho até ele tocar nela ou fechar no ✕.
+  await page.clock.fastForward(11_000);
+  await expect(bubble).toBeVisible();
+  await expect(bubble).toHaveText("00:00");
+  await expect(bubble).toHaveAttribute("data-timer-bubble", "finished");
+  await expect(bubble).toHaveClass(/timer-bubble-finished/);
+  const bubbleColors = new Set<string>();
+  for (let i = 0; i < 14; i += 1) {
+    bubbleColors.add(await bubble.evaluate(
+      (el) => getComputedStyle(el).backgroundColor));
+    await page.waitForTimeout(100);
+  }
+  expect(bubbleColors.has("rgb(200, 30, 30)")).toBe(true);
+  expect(bubbleColors.size).toBeGreaterThanOrEqual(2);
+  // Mais de um segundo depois, continua aberta piscando.
+  await expect(bubble).toBeVisible();
+  await expect(bubble).toHaveText("00:00");
+  // Tocar na bolha piscando volta ao exercício e encerra o alerta:
+  // fechar de novo não mostra bolha.
+  await bubble.click();
+  await expect(dialogTimer).toBeVisible();
+  await expect(timer).toHaveAttribute("data-timer-state", "finished");
+  await expect(page.getByRole("timer")).toHaveText("00:00");
+  await expect(bubble).toHaveCount(0);
+  await page.getByRole("button", { name: "Fechar registro" }).click();
+  await expect(dialogTimer).toHaveCount(0);
+  await expect(bubble).toHaveCount(0);
+
+  // ✕ também encerra o 00:00 piscando, sem voltar ao exercício.
+  await startShortRestAndClose();
+  await page.clock.fastForward(16_000);
+  await expect(bubble).toBeVisible();
+  await expect(bubble).toHaveText("00:00");
+  await expect(bubble).toHaveAttribute("data-timer-bubble", "finished");
+  await bubbleClose.click();
+  await expect(bubble).toHaveCount(0);
+  await expect(dialogTimer).toHaveCount(0);
+  await page.locator(".exercise-card").first().click();
+  await expect(dialogTimer).toBeVisible();
+  await expect(timer).toHaveAttribute("data-timer-state", "finished");
+  await expect(page.getByRole("timer")).toHaveText("00:00");
+  await page.getByRole("button", { name: "Fechar registro" }).click();
+  await expect(bubble).toHaveCount(0);
+
+  // Escondida no ✕ quando zera, a bolha não ressuscita — os apitos
+  // agendados continuam (nada é cancelado) e o 00:00 está no
+  // exercício ao reabrir.
+  await startShortRestAndClose();
+  const beepsBeforeHiddenFinish = await beepCount();
+  await bubbleClose.click();
+  await expect(bubble).toHaveCount(0);
+  await page.clock.fastForward(16_000);
+  await expect(bubble).toHaveCount(0);
+  expect(await beepCount()).toBe(beepsBeforeHiddenFinish);
+  const finalBeepsScheduled = await page.evaluate(() =>
+    (window as unknown as {
+      __beeps: { frequency: number; stop: number | null }[];
+    }).__beeps.some((b) => b.frequency === 2093 && b.stop !== null));
+  expect(finalBeepsScheduled).toBe(true);
+  await page.locator(".exercise-card").first().click();
+  await expect(dialogTimer).toBeVisible();
+  await expect(timer).toHaveAttribute("data-timer-state", "finished");
+  await expect(page.getByRole("timer")).toHaveText("00:00");
+  await page.getByRole("button", { name: "Fechar registro" }).click();
+  await expect(bubble).toHaveCount(0);
+  await page.clock.setSystemTime(new Date());
+  await page.clock.resume();
 
   // Atalho "Ir ao treino" da planilha em uso.
   await nav.getByRole("button", { name: "Planilhas", exact: true }).click();

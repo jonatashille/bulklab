@@ -1,9 +1,11 @@
 import { describe, expect, it } from "vitest";
 import {
-  REST_BEEP_PARTIALS, REST_TIMER_PRESETS, REST_TIMER_STEP_SEC,
-  adjustRemainingSeconds, clampRestBubblePosition, formatRestClock,
-  parseRestBubblePosition, restBeepPlan, restBubblePositionValue,
-  restBubbleVisible, restTimerProgress, suggestedRestSeconds,
+  INITIAL_REST_BUBBLE_FLAGS, REST_BEEP_PARTIALS, REST_TIMER_PRESETS,
+  REST_TIMER_STEP_SEC, adjustRemainingSeconds, clampRestBubblePosition,
+  formatRestClock, nextRestBubbleFlags, parseRestBubblePosition,
+  restBeepPlan, restBubbleMode, restBubblePositionValue,
+  restTimerProgress, suggestedRestSeconds,
+  type RestBubbleFlags,
 } from "./rest-timer.js";
 
 describe("relógio de descanso", () => {
@@ -65,18 +67,81 @@ describe("relógio de descanso", () => {
   });
 
   it("bolha aparece ao fechar o exercício correndo ou pausado", () => {
-    expect(restBubbleVisible("running", 42, false)).toBe(true);
-    expect(restBubbleVisible("paused", 42, false)).toBe(true);
+    const flags = INITIAL_REST_BUBBLE_FLAGS;
+    expect(restBubbleMode("running", 42, false, flags)).toBe("running");
+    expect(restBubbleMode("paused", 42, false, flags)).toBe("paused");
   });
 
   it("bolha some com a folha aberta, parado, zerado ou inválido", () => {
-    expect(restBubbleVisible("running", 42, true)).toBe(false);
-    expect(restBubbleVisible("paused", 42, true)).toBe(false);
-    expect(restBubbleVisible("idle", 60, false)).toBe(false);
-    expect(restBubbleVisible("finished", 0, false)).toBe(false);
-    expect(restBubbleVisible("running", 0, false)).toBe(false);
-    expect(restBubbleVisible("paused", 0, false)).toBe(false);
-    expect(restBubbleVisible("running", Number.NaN, false)).toBe(false);
+    const flags = INITIAL_REST_BUBBLE_FLAGS;
+    expect(restBubbleMode("running", 42, true, flags)).toBe("hidden");
+    expect(restBubbleMode("paused", 42, true, flags)).toBe("hidden");
+    expect(restBubbleMode("idle", 60, false, flags)).toBe("hidden");
+    // Zerou sem alerta (dentro da tela ou já visto): sem bolha.
+    expect(restBubbleMode("finished", 0, false, flags)).toBe("hidden");
+    expect(restBubbleMode("running", 0, false, flags)).toBe("hidden");
+    expect(restBubbleMode("paused", 0, false, flags)).toBe("hidden");
+    expect(restBubbleMode("running", Number.NaN, false, flags)).toBe("hidden");
+    expect(restBubbleMode("paused", Number.NaN, false, flags)).toBe("hidden");
+  });
+
+  it("zerar fora da tela mantém a bolha em 00:00 piscando", () => {
+    const alert = nextRestBubbleFlags(INITIAL_REST_BUBBLE_FLAGS,
+      { type: "finished", sheetVisible: false });
+    expect(alert).toEqual({ dismissed: false, finishedAlert: true });
+    expect(restBubbleMode("finished", 0, false, alert)).toBe("finished");
+    // Com a folha aberta, o relógio completo manda: sem duplicar.
+    expect(restBubbleMode("finished", 0, true, alert)).toBe("hidden");
+  });
+
+  it("zerar dentro da tela do exercício não levanta alerta", () => {
+    const flags = nextRestBubbleFlags(INITIAL_REST_BUBBLE_FLAGS,
+      { type: "finished", sheetVisible: true });
+    expect(flags).toEqual({ dismissed: false, finishedAlert: false });
+    // Fechar o exercício depois de ver o 00:00: bolha não aparece.
+    const closed = nextRestBubbleFlags(flags, { type: "sheet-closed" });
+    expect(restBubbleMode("finished", 0, false, closed)).toBe("hidden");
+  });
+
+  it("✕ esconde a bolha sem parar a contagem; reabrir e fechar traz de volta", () => {
+    const dismissed = nextRestBubbleFlags(INITIAL_REST_BUBBLE_FLAGS,
+      { type: "dismissed" });
+    expect(dismissed).toEqual({ dismissed: true, finishedAlert: false });
+    expect(restBubbleMode("running", 42, false, dismissed)).toBe("hidden");
+    expect(restBubbleMode("paused", 42, false, dismissed)).toBe("hidden");
+    // Reabriu o exercício (viu o relógio) e fechou de novo: volta.
+    const reopened = nextRestBubbleFlags(dismissed, { type: "sheet-opened" });
+    expect(reopened).toEqual(INITIAL_REST_BUBBLE_FLAGS);
+    const closedAgain = nextRestBubbleFlags(reopened, { type: "sheet-closed" });
+    expect(restBubbleMode("running", 30, false, closedAgain)).toBe("running");
+  });
+
+  it("✕ também encerra o 00:00 piscando", () => {
+    const alert: RestBubbleFlags = { dismissed: false, finishedAlert: true };
+    const dismissed = nextRestBubbleFlags(alert, { type: "dismissed" });
+    expect(restBubbleMode("finished", 0, false, dismissed)).toBe("hidden");
+  });
+
+  it("zerar com a bolha escondida no ✕ não ressuscita a bolha", () => {
+    const dismissed = nextRestBubbleFlags(INITIAL_REST_BUBBLE_FLAGS,
+      { type: "dismissed" });
+    const finished = nextRestBubbleFlags(dismissed,
+      { type: "finished", sheetVisible: false });
+    expect(finished).toEqual({ dismissed: true, finishedAlert: false });
+    expect(restBubbleMode("finished", 0, false, finished)).toBe("hidden");
+  });
+
+  it("tocar na bolha, abrir a folha, começar ou parar limpam o alerta", () => {
+    const alert: RestBubbleFlags = { dismissed: false, finishedAlert: true };
+    for (const event of [
+      { type: "tapped" }, { type: "sheet-opened" },
+      { type: "started" }, { type: "stopped" },
+    ] as const) {
+      expect(nextRestBubbleFlags(alert, event))
+        .toEqual({ dismissed: false, finishedAlert: false });
+    }
+    // Fechar a folha não mexe nos sinais: é aí que a bolha aparece.
+    expect(nextRestBubbleFlags(alert, { type: "sheet-closed" })).toBe(alert);
   });
 
   it("posição da bolha fica inteira dentro da tela", () => {

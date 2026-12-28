@@ -608,9 +608,15 @@ li.card { padding: 8px 8px 8px 16px; }
 /* Bolha flutuante do descanso (28/12/2026): fechar o exercício com
    o descanso correndo/pausado mostra só o tempo, arrastável para
    qualquer lugar dentro do app; tocar volta ao exercício. Acima da
-   barra inferior e do cabeçalho, abaixo dos modais. */
-.timer-bubble {
+   barra inferior e do cabeçalho, abaixo dos modais. Ao lado, um ✕
+   fecha só a bolha (contagem e apitos continuam); ao zerar fora da
+   tela, a bolha fica em 00:00 piscando verde/vermelho. */
+.timer-bubble-wrap {
   position: fixed; z-index: 30;
+  display: flex; align-items: flex-start; gap: 4px;
+}
+.timer-bubble {
+  flex: 0 0 auto;
   width: 88px; height: 60px; padding: 0;
   border-radius: 999px;
   background: var(--accent); color: var(--on-accent);
@@ -630,6 +636,38 @@ li.card { padding: 8px 8px 8px 16px; }
 .timer-bubble-paused {
   background: var(--surface-2); color: var(--accent);
   border: 2px dashed var(--accent);
+}
+/* Zerado fora da tela: 00:00 piscando verde/vermelho, sem fechar
+   sozinha — para de piscar ao tocar na bolha ou fechar no ✕. */
+@keyframes timer-bubble-blink {
+  0%, 49.9% {
+    background: var(--accent); color: var(--on-accent);
+    border-color: var(--border-strong);
+  }
+  50%, 100% {
+    background: #c81e1e; color: #ffffff; border-color: #7f1d1d;
+  }
+}
+.timer-bubble-finished {
+  animation: timer-bubble-blink 1s linear infinite;
+}
+@media (prefers-reduced-motion: reduce) {
+  .timer-bubble-finished { animation-duration: 2.4s; }
+}
+/* ✕ ao lado da bolha: alvo próprio, não volta ao exercício nem
+   arrasta a bolha. */
+.timer-bubble-close {
+  flex: 0 0 auto;
+  width: 28px; height: 28px; padding: 0;
+  border-radius: 50%;
+  background: var(--surface-2); color: var(--text);
+  border: 2px solid var(--border-strong);
+  box-shadow: 0 8px 20px rgba(0,0,0,0.4);
+  display: flex; align-items: center; justify-content: center;
+  cursor: pointer;
+}
+.timer-bubble-close:focus-visible {
+  outline: 3px solid var(--accent); outline-offset: 2px;
 }
 
 /* Perfil (28/12/2026): foto e nome da conta Google à esquerda,

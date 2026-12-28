@@ -531,3 +531,48 @@ Pedidos de Jonatas depois de validar o relógio novo no aparelho:
    (inclusive de outra área), bolha sumindo ao parar/zerar,
    apitos agudos com harmônicos/compressor e Perfil com
    foto/nome do Google e com a reserva BulkLab.
+
+## Bolha do descanso: 00:00 piscando e ✕ (28/12/2026)
+
+Ajuste pedido por Jonatas no mesmo dia da bolha flutuante
+(substitui o "ao zerar ou parar, ela some" do item 1 da seção
+anterior):
+
+1. **Ao zerar fora da tela do exercício, a bolha não fecha**: fica
+   aberta mostrando 00:00 piscando verde/vermelho (ciclo de 1s;
+   mais lento com `prefers-reduced-motion`), para ele ver que o
+   descanso acabou mesmo fora da tela. Para de piscar e fecha ao
+   tocar na bolha (volta ao exercício) ou ao fechar no ✕. Os
+   apitos do fim continuam como estavam (1 faltando 5s; ao zerar,
+   2 curtos + 1 longo estridentes).
+2. **✕ ao lado da bolha** (botão redondo próprio, alvo separado):
+   fecha só a bolha — a contagem continua rodando por trás e os
+   apitos tocam no fim; reabrir o exercício mostra o relógio. O ✕
+   não dispara o toque de voltar nem atrapalha o arrastar (arrastar
+   continua sendo só pela bolha, posição salva como antes; o
+   conjunto bolha + ✕ é o que fica inteiro dentro da tela).
+3. **Casos de borda decididos**:
+   - Zerou **dentro** da tela do exercício: sem bolha duplicada e
+     sem piscando ao fechar depois — ele já viu o 00:00 no relógio
+     completo.
+   - Fechou no ✕ correndo, reabriu o exercício e fechou de novo: a
+     bolha **volta a aparecer** (o ✕ vale para aquele episódio fora
+     da tela; abrir o exercício desfaz o ✕ e também encerra um
+     alerta piscando pendente).
+   - Zerou com a bolha **escondida no ✕**: ela não ressuscita
+     piscando — o ✕ foi escolha explícita de não ver a bolha. Os
+     apitos avisam e, ao reabrir o exercício, o 00:00 está lá.
+   - Parar o descanso ou começar outro limpa os sinais da bolha.
+4. Regras puras no core (`packages/core/src/rest-timer.ts`):
+   `restBubbleMode` (hidden/running/paused/finished) e
+   `nextRestBubbleFlags` (transições: começou, parou, abriu/fechou
+   a folha, zerou dentro/fora, ✕, toque), substituindo
+   `restBubbleVisible`. Cobertura 100% mantida.
+5. Playwright (`navigation.spec.ts`, com relógio falso para zerar
+   fora da tela): ✕ escondendo sem voltar ao exercício, sem
+   cancelar os apitos agendados e com a contagem continuando
+   (15s → 10s escondida); bolha voltando ao fechar o exercício de
+   novo; 00:00 piscando verde/vermelho sem fechar sozinha; toque
+   voltando ao exercício e encerrando o alerta; ✕ encerrando o
+   piscando; escondida ao zerar sem ressuscitar, com apitos
+   agendados intactos; e zerar dentro da tela sem bolha ao fechar.
