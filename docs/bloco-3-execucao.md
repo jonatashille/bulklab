@@ -381,3 +381,52 @@ Dois erros encontrados por Jonatas testando o deploy da lista das 21h:
    ícone de copiar (duas folhas, monocromático) + "Copiar anterior",
    mantendo o alinhamento à esquerda com o campo de reps. O nome
    acessível e o tooltip continuam "Copiar série anterior".
+
+## Lote 1 da interface nova (28/12/2026)
+
+Jonatas aprovou trazer, pouco a pouco, ideias do branch de interface
+`ui-treino-navegacao`, sem desfazer decisões anteriores. Primeiro
+lote, implementado no main:
+
+1. **Navegação**: barra inferior no celular (Treino/Planilhas/
+   Catálogo) e coluna fixa à esquerda em tela larga (≥900px), com
+   marca e "Conta e tema". Em tela larga, a folha de registro abre
+   à direita com a lista do dia visível. O cronômetro mora no App,
+   fora das telas: trocar de área não desmonta o componente, então
+   contagem e apitos agendados sobrevivem à troca.
+2. **Cabeçalho do dia curto**: planilha · semana, dia em forma
+   curta, foco + data e progresso em linha (contagem/séries/volume).
+3. **Planilha em uso primeiro** na lista, marcada "em uso" com
+   atalho "Ir ao treino". A consulta da execução ativa é separada e
+   não trava a lista: se falhar, a lista abre sem a marcação (o
+   cache do aparelho dá a marcação inicial). Regra pura
+   `orderPlansActiveFirst` no core, com testes.
+4. **Etiqueta curta da técnica com escopo**, uma vez só no topo do
+   card/registro/detalhe (ex.: "Drop-Set · 1 queda · sem pausa · só
+   a última série"), com a descrição recolhida atrás dela como
+   antes. O ⚠️ continua no card, no topo e em cada série/extra/
+   outro lado onde a técnica vale. Regra pura `techniqueTagLabel`
+   no core, com testes.
+5. **Cronômetro sem cobrir card nem campo**: lista e folha reservam
+   a altura atual dele (`--timer-h`, medido no componente); compacto
+   parado e maior correndo; acima da barra inferior no celular e,
+   com a folha aberta, a barra some e ele desce para a base. Só
+   30/60/90 + campo livre, sem atalho do descanso prescrito e sem
+   ±15s; play/pausa/stop juntos embaixo, apitos como estavam.
+6. **Foco do dia derivado dos grupos musculares** quando o foco da
+   planilha só repete o dia ("Terça-feira na planilha original") ou
+   está vazio; foco muscular de verdade permanece. Regra pura
+   `dayFocusLabel` no core, com testes.
+7. **Card atual com selo "Agora" + halter monocromático juntos**
+   (decisão dele neste lote).
+8. **Grade de semanas recolhível** atrás do botão "Semanas"
+   (resumo, grade e legenda dentro), com a preferência salva no
+   aparelho como o tema: deixou aberta, abre aberta no dia
+   seguinte; recolhida, abre recolhida. Primeira vez nasce
+   recolhida. Regras puras `parseWeeksOpenPreference`/
+   `weeksOpenPreferenceValue` no core, com testes.
+
+Fora deste lote, para discutir depois: campos pré-preenchidos em
+cinza, atalho do descanso prescrito/±15s no cronômetro, Salvar
+escondido (o botão Salvar continua visível), logo nova, descrição
+da técnica fora do card e "Nova planilha" no fim da lista.

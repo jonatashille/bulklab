@@ -92,3 +92,33 @@ export declare function renumberWeeks<T extends {
  * só a última. Usado para o ⚠️ na linha da série no registro.
  */
 export declare function techniqueAppliesToSet(technique: Pick<PrescribedTechnique, "scope" | "setIndex">, setNumber: number, totalSets: number): boolean;
+/**
+ * Etiqueta curta da técnica com escopo, para aparecer uma vez só no
+ * topo do card/registro (lote 1 da interface, 28/12/2026): nome,
+ * detalhe dos parâmetros quando houver e onde vale. O ⚠️ continua
+ * em cada série/extra/outro lado onde a técnica vale — a etiqueta
+ * não substitui o aviso.
+ */
+export declare function techniqueTagLabel(technique: PrescribedTechnique): string;
+/**
+ * Foco do dia para exibição: foco muscular de verdade da planilha
+ * permanece; foco que só repete o dia ("Terça-feira na planilha
+ * original") ou está vazio vira os grupos musculares dos exercícios
+ * do dia, sem repetir, na ordem em que aparecem.
+ */
+export declare function dayFocusLabel(focus: string | null | undefined, muscleGroups: (string | null | undefined)[]): string;
+/**
+ * Preferência da grade de semanas (aberta/recolhida), salva no
+ * aparelho como o tema: só "open" abre; qualquer outra coisa
+ * (inclusive primeira vez, sem preferência) nasce recolhida.
+ */
+export declare function parseWeeksOpenPreference(value: string | null): boolean;
+export declare function weeksOpenPreferenceValue(open: boolean): string;
+/**
+ * Lista de planilhas com a da execução ativa primeiro ("em uso"),
+ * mantendo a ordem das demais. Sem execução ativa (ou planilha
+ * fora da lista), a ordem não muda.
+ */
+export declare function orderPlansActiveFirst<T extends {
+    id: string;
+}>(plans: T[], activePlanId: string | null): T[];

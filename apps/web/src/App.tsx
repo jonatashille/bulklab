@@ -6,7 +6,7 @@ import {
 import { supabase } from "./supabase";
 import Catalog from "./Catalog";
 import Plans from "./Plans";
-import Training from "./Training";
+import Training, { RestTimer } from "./Training";
 import { loadCache } from "./sync";
 import {
   applyTheme, loadThemePreference, saveThemePreference, watchSystemTheme,
@@ -34,6 +34,16 @@ export default function App() {
   const [area, setArea] = useState<"catalog" | "plans" | "training">(initialArea);
   const navigatedRef = useRef(false);
   const [menuOpen, setMenuOpen] = useState(false);
+  const [sheetOpen, setSheetOpen] = useState(false);
+
+  // Folha de registro aberta: a barra inferior some no celular e o
+  // cronômetro desce para a base. Quem avisa é a tela de Treino.
+  useEffect(() => {
+    const onSheet = (event: Event) =>
+      setSheetOpen(Boolean((event as CustomEvent<boolean>).detail));
+    window.addEventListener("bulklab:sheet", onSheet);
+    return () => window.removeEventListener("bulklab:sheet", onSheet);
+  }, []);
   const [theme, setTheme] = useState<ThemePreference>(loadThemePreference);
   const themeRef = useRef(theme);
   themeRef.current = theme;
@@ -124,8 +134,13 @@ export default function App() {
 
   if (state.kind === "signed-in") {
     const go = (next: "catalog" | "plans" | "training") => { navigatedRef.current = true; setArea(next); setMenuOpen(false); };
+    const areas = [
+      { key: "training" as const, label: "Treino" },
+      { key: "plans" as const, label: "Planilhas" },
+      { key: "catalog" as const, label: "Catálogo" },
+    ];
     return (
-      <main className="catalog">
+      <main className={sheetOpen ? "catalog app-shell sheet-open" : "catalog app-shell"}>
         <header className="app-header">
           <button type="button" className="icon-button" aria-label="Abrir menu"
             aria-expanded={menuOpen} onClick={() => setMenuOpen(true)}>☰</button>
@@ -163,7 +178,39 @@ export default function App() {
             </nav>
           </>
         )}
-        {area === "plans" ? <Plans /> : area === "training" ? <Training /> : <Catalog embedded />}
+        <div className="app-content">
+          {area === "plans"
+            ? <Plans onGoTraining={() => go("training")} />
+            : area === "training" ? <Training /> : <Catalog embedded />}
+        </div>
+        {/* Barra inferior no celular; coluna fixa em tela larga.
+            Trocar de área não desmonta o cronômetro (ele mora aqui,
+            fora das telas): contagem e apitos sobrevivem. */}
+        <nav className="area-nav" aria-label="Áreas do app">
+          <div className="area-nav-brand">
+            <img className="logo-small" src="/logo.png" alt="" />
+            <span>BulkLab</span>
+          </div>
+          {areas.map((item) => (
+            <button key={item.key} type="button"
+              className={area === item.key ? "area-nav-item active" : "area-nav-item"}
+              aria-current={area === item.key ? "page" : undefined}
+              onClick={() => go(item.key)}>
+              <AreaIcon area={item.key} />
+              <span>{item.label}</span>
+            </button>
+          ))}
+          <button type="button" className="area-nav-item area-nav-account"
+            onClick={() => setMenuOpen(true)}>
+            <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+              strokeWidth="1.8" strokeLinecap="round" aria-hidden="true">
+              <circle cx="12" cy="8" r="4" />
+              <path d="M4 21c1.5-4 5-6 8-6s6.5 2 8 6" />
+            </svg>
+            <span>Conta e tema</span>
+          </button>
+        </nav>
+        <RestTimer />
       </main>
     );
   }
@@ -243,6 +290,42 @@ function ThemeIcon({ preference }: { preference: ThemePreference }) {
       <path d="M9.5 8.5a3.5 3.5 0 0 0 0 7" />
       <path d="M6 5.5 7.2 6.7M3.5 12h1.8M6 18.5l1.2-1.2" />
       <path d="M18.6 15.8A5.4 5.4 0 0 1 14.6 6.2a4.4 4.4 0 0 0 4 9.6Z" />
+    </svg>
+  );
+}
+
+/** Ícone monocromático de cada área da barra/coluna de navegação. */
+function AreaIcon({ area }: { area: "catalog" | "plans" | "training" }) {
+  const common = {
+    width: 22, height: 22, viewBox: "0 0 24 24", fill: "none",
+    stroke: "currentColor", strokeWidth: 1.8,
+    strokeLinecap: "round" as const, strokeLinejoin: "round" as const,
+    "aria-hidden": true,
+  };
+  if (area === "training") {
+    // Halter
+    return (
+      <svg {...common}>
+        <path d="M6.5 6.5v11M3.5 9v6M17.5 6.5v11M20.5 9v6M6.5 12h11" />
+      </svg>
+    );
+  }
+  if (area === "plans") {
+    // Folha com linhas
+    return (
+      <svg {...common}>
+        <rect x="5" y="3.5" width="14" height="17" rx="2" />
+        <path d="M9 8.5h6M9 12.5h6M9 16.5h4" />
+      </svg>
+    );
+  }
+  // Catálogo: grade de itens
+  return (
+    <svg {...common}>
+      <rect x="4" y="4" width="7" height="7" rx="1.5" />
+      <rect x="13" y="4" width="7" height="7" rx="1.5" />
+      <rect x="4" y="13" width="7" height="7" rx="1.5" />
+      <rect x="13" y="13" width="7" height="7" rx="1.5" />
     </svg>
   );
 }

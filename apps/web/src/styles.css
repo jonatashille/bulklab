@@ -393,3 +393,133 @@ li.card { padding: 8px 8px 8px 16px; }
 .confirm-sheet p { margin: 0; color: var(--muted); line-height: 1.45; }
 .confirm-actions { display: flex; flex-direction: column; gap: 8px; margin-top: 6px; }
 .confirm-actions button { width: 100%; }
+
+/* --- Lote 1 da interface (28/12/2026): navegação, cabeçalho curto,
+   cronômetro que não cobre nada e sobrevive à troca de área --- */
+:root {
+  --bottom-nav-h: calc(64px + env(safe-area-inset-bottom));
+  --timer-h: 148px;
+}
+.app-shell {
+  padding-bottom: calc(var(--timer-h) + var(--bottom-nav-h) + 28px);
+}
+.app-content { display: flex; flex-direction: column; gap: 14px; min-width: 0; }
+.plans, .plans.training { padding-bottom: 0; }
+
+/* Barra inferior no celular: Treino / Planilhas / Catálogo. */
+.area-nav {
+  position: fixed; left: 0; right: 0; bottom: 0; z-index: 19;
+  display: flex; align-items: stretch;
+  background: var(--surface-2); border-top: 1px solid var(--border);
+  padding-bottom: env(safe-area-inset-bottom);
+}
+.area-nav-brand, .area-nav-account { display: none; }
+.area-nav-item {
+  flex: 1 1 0; min-width: 0; height: 64px; padding: 6px 4px;
+  background: transparent; color: var(--muted); border-radius: 0;
+  display: flex; flex-direction: column; align-items: center;
+  justify-content: center; gap: 3px; font-size: .82rem; font-weight: 700;
+}
+.area-nav-item.active { color: var(--accent); }
+.area-nav-item:active { background: var(--surface-3); }
+
+/* Cronômetro acima da barra; com a folha aberta, a barra some e ele
+   desce para a base. Compacto parado, maior correndo. */
+.timer { bottom: var(--bottom-nav-h); }
+.app-shell.sheet-open .area-nav { display: none; }
+.app-shell.sheet-open .timer {
+  bottom: 0;
+  padding-bottom: calc(10px + env(safe-area-inset-bottom));
+}
+.timer-idle { padding-top: 8px; padding-bottom: 10px; gap: 6px; }
+.timer-idle .timer-clock { font-size: 1.45rem; }
+.timer-running .timer-clock { font-size: 2.3rem; }
+.modal-sheet {
+  padding-bottom: calc(var(--timer-h) + var(--bottom-nav-h) + 20px);
+}
+.app-shell.sheet-open .modal-sheet {
+  padding-bottom: calc(var(--timer-h) + 20px);
+}
+
+/* Cabeçalho do dia curto e selos. */
+.day-head-plan { margin: 0; font-size: 1.12rem; overflow-wrap: anywhere; }
+.day-section { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+.day-title { margin: 0; font-size: 1.55rem; letter-spacing: -0.01em; }
+.day-focus-line { margin: 0; }
+.weeks-toggle {
+  background: var(--surface-3); color: var(--accent);
+  border: 1px solid var(--border-strong); padding: 9px 16px;
+  font-size: .95rem;
+}
+.now-badge, .in-use-badge {
+  display: inline-block; vertical-align: middle; margin-left: 8px;
+  background: var(--accent); color: var(--on-accent);
+  border-radius: 999px; padding: 2px 9px;
+  font-size: .72rem; font-weight: 800; letter-spacing: .02em;
+}
+.current-dumbbell { color: var(--accent); }
+
+/* Etiqueta curta da técnica, uma vez só no topo (⚠️ segue nas séries). */
+.technique-tag, .technique-info-head {
+  display: inline-flex; align-items: center; gap: 6px; width: fit-content;
+  max-width: 100%; background: var(--surface-3);
+  border: 1px solid var(--border); border-radius: 999px;
+  padding: 4px 11px; color: var(--text);
+  font-size: .85rem; font-weight: 600; line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+
+/* Tela larga: coluna fixa à esquerda, folha de registro à direita
+   com a lista visível, cronômetro junto da folha quando aberta. */
+@media (min-width: 900px) {
+  :root { --bottom-nav-h: 0px; }
+  .app-shell {
+    margin-left: 220px; max-width: 980px;
+    padding-left: 28px; padding-right: 28px;
+  }
+  .app-header .logo-mini { display: none; }
+  .area-nav {
+    left: 0; right: auto; top: 0; bottom: 0; width: 220px;
+    flex-direction: column; align-items: stretch; gap: 6px;
+    border-top: 0; border-right: 1px solid var(--border);
+    padding: 20px 14px calc(16px + env(safe-area-inset-bottom));
+  }
+  .area-nav-brand {
+    display: flex; align-items: center; gap: 12px;
+    font-size: 1.2rem; font-weight: 800; margin-bottom: 18px;
+  }
+  .area-nav-item {
+    flex: 0 0 auto; height: auto; flex-direction: row;
+    justify-content: flex-start; gap: 12px;
+    padding: 13px 14px; border-radius: 12px; font-size: 1rem;
+  }
+  .area-nav-item.active { background: var(--surface-3); }
+  .area-nav-account { display: flex; margin-top: auto; }
+  .app-shell.sheet-open .area-nav { display: flex; }
+  /* Folha aberta: o conteúdo encolhe para a lista caber inteira
+     à esquerda dela, sem ficar escondida atrás. */
+  .app-shell.sheet-open {
+    max-width: calc(100vw - 220px - min(560px, 46vw));
+  }
+  .timer {
+    left: calc(220px + (100vw - 220px) / 2); right: auto;
+    transform: translateX(-50%);
+    width: min(760px, calc(100vw - 220px - 32px));
+    bottom: 12px; border-radius: 18px;
+    border-bottom: 1px solid var(--border);
+  }
+  .app-shell.sheet-open .timer {
+    left: auto; right: 16px; transform: none;
+    width: min(528px, calc(46vw - 32px)); bottom: 12px;
+    padding-bottom: 10px;
+  }
+  .modal-overlay {
+    align-items: stretch; justify-content: flex-end; padding: 0;
+    background: rgba(0,0,0,0.35);
+  }
+  .modal-sheet {
+    width: min(560px, 46vw); height: 100dvh; max-height: 100dvh;
+    border-radius: 20px 0 0 20px; border-bottom: 0;
+    padding-bottom: calc(var(--timer-h) + 28px);
+  }
+}

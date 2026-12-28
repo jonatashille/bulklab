@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import {
   DAY_LABELS, EXERCISE_RECORD_FIELDS, PLAN_RECORD_FIELDS,
-  RECORD_FIELD_LABELS, SCOPE_LABELS, defaultPlanRecordDisplay,
+  RECORD_FIELD_LABELS, dayFocusLabel, defaultPlanRecordDisplay,
   exerciseRecordDisplayOverrides, filterExercises, muscleGroups,
-  planRecordDisplayOverrides, planWarnings, prescriptionLabel,
+  orderPlansActiveFirst, planRecordDisplayOverrides, planWarnings,
+  prescriptionLabel, techniqueTagLabel,
   resolveRecordDisplay, validatePrescription, withTechniqueParamDefaults,
   youtubeEmbedUrl,
   type CatalogExercise, type GroupKind, type PlanRecordField,
@@ -11,6 +12,7 @@ import {
   type RecordDisplayOverrides, type TechniqueScope,
 } from "@bulklab/core";
 import { supabase } from "./supabase";
+import { loadCache } from "./sync";
 import { Collapsible, ContextMenu, WeekGrid } from "./ui";
 
 interface Plan { id: string; name: string; readonly: boolean; draft: boolean; availability: string; record_display: RecordDisplayOverrides | null; }
@@ -49,7 +51,7 @@ async function fetchAll<T>(table: string): Promise<T[]> {
   return rows;
 }
 
-export default function Plans() {
+export default function Plans({ onGoTraining }: { onGoTraining?: () => void }) {
   const [plans, setPlans] = useState<Plan[]>([]);
   const [weeks, setWeeks] = useState<Week[]>([]);
   const [days, setDays] = useState<Day[]>([]);
@@ -76,6 +78,22 @@ export default function Plans() {
   const [ownKind, setOwnKind] = useState("aerobico");
   const [ownMinutes, setOwnMinutes] = useState("");
   const [dupTargetWeek, setDupTargetWeek] = useState<number>(1);
+  // Planilha da execução ativa ("em uso"), para subir na lista.
+  // Começa pelo cache do aparelho e confirma no servidor sem travar
+  // a lista: se a consulta falhar, a lista abre sem a marcação.
+  const [activePlanId, setActivePlanId] = useState<string | null>(() => {
+    const cache = loadCache<{ executions?: { plan_id: string; status: string }[] }>();
+    return cache?.executions?.find((e) => e.status === "active")?.plan_id ?? null;
+  });
+
+  const loadActivePlan = useCallback(async () => {
+    if (!supabase) return;
+    try {
+      const { data, error: err } = await supabase
+        .from("executions").select("plan_id").eq("status", "active").limit(1);
+      if (!err) setActivePlanId(data?.[0]?.plan_id ?? null);
+    } catch { /* sem rede: fica a marcação do cache, se houver */ }
+  }, []);
 
   const reload = useCallback(async () => {
     if (!supabase) return;
@@ -111,7 +129,7 @@ export default function Plans() {
     }
   }, []);
 
-  useEffect(() => { void reload(); }, [reload]);
+  useEffect(() => { void reload(); void loadActivePlan(); }, [reload, loadActivePlan]);
 
   const plan = plans.find((p) => p.id === selectedPlanId) ?? null;
   const planWeeks = useMemo(
@@ -136,7 +154,8 @@ export default function Plans() {
       .map((t) => withTechniqueParamDefaults({
         techniqueId: t.technique_id, name: techniqueById.get(t.technique_id)?.name ?? "Técnica",
         kind: techniqueById.get(t.technique_id)?.kind ?? "", scope: t.scope,
-        setIndex: t.set_index, params: t.params ?? {},
+        setIndex: t.set_index,
+        params: { ...(techniqueById.get(t.technique_id)?.params ?? {}), ...(t.params ?? {}) },
       }));
 
   const warnings = useMemo(() => {
@@ -358,14 +377,17 @@ export default function Plans() {
         )}
         {plans.length === 0 && <p>Nenhuma planilha ainda. Monte a primeira do zero.</p>}
         <ul className="items">
-          {plans.map((p) => {
+          {orderPlansActiveFirst(plans, activePlanId).map((p) => {
             const pw = weeks.filter((w) => w.plan_id === p.id);
             const pd = days.filter((d) => d.plan_id === p.id);
             const pi = items.filter((i) => i.plan_id === p.id);
             return (
               <li key={p.id} className="card">
                 <button className="item" onClick={() => openPlan(p)}>
-                  <span className="item-name">{p.name}</span>
+                  <span className="item-name">
+                    {p.name}
+                    {p.id === activePlanId && <span className="in-use-badge">em uso</span>}
+                  </span>
                   <span className="hint">
                     {p.availability === "unavailable"
                       ? "indisponível"
@@ -373,6 +395,11 @@ export default function Plans() {
                     {p.readonly ? " · somente leitura" : p.draft ? " · rascunho" : " · pronta"}
                   </span>
                 </button>
+                {p.id === activePlanId && onGoTraining && (
+                  <button type="button" className="ghost" onClick={onGoTraining}>
+                    Ir ao treino
+                  </button>
+                )}
                 {p.availability !== "unavailable" && (
                   <ContextMenu label={`Ações de ${p.name}`}
                     actions={[{ label: "Clonar", onClick: () => void clone(p) }]} />
@@ -488,7 +515,11 @@ export default function Plans() {
           </div>
           {day && (
             <div className="card">
-              <h3>{DAY_LABELS[day.day_key]}{day.focus ? ` — ${day.focus}` : ""}</h3>
+              <h3>{DAY_LABELS[day.day_key].replace("-feira", "")}{(() => {
+                const focus = dayFocusLabel(day.focus,
+                  dayItems.map((i) => exerciseById.get(i.exercise_id)?.muscleGroup));
+                return focus ? ` — ${focus}` : "";
+              })()}</h3>
               {editable && (
                 <Collapsible title="Opções do dia">
                   <div className="form">
@@ -550,14 +581,7 @@ export default function Plans() {
                       </p>
                       {techs.map((t) => (
                         <p key={t.techniqueId} className="hint">
-                          ⚠️ {t.name} — {SCOPE_LABELS[t.scope]}
-                          {t.scope === "set" && t.setIndex ? ` ${t.setIndex}` : ""}
-                          {typeof t.params.drops === "number" ? ` · ${t.params.drops} queda(s)` : ""}
-                          {typeof t.params.pauseSec === "number" ? ` · pausa ${t.params.pauseSec}s` : ""}
-                          {typeof t.params.blockReps === "number" ? ` · blocos de ${t.params.blockReps} reps` : ""}
-                          {typeof t.params.blockRestSec === "number" ? ` · descanso de ${t.params.blockRestSec}s entre blocos` : ""}
-                          {typeof t.params.ladderSteps === "number" ? ` · ${t.params.ladderSteps} degrau(s) prescritos` : ""}
-                          {typeof t.params.ladderStepSec === "number" ? ` · escada de ${t.params.ladderStepSec}s por degrau` : ""}
+                          ⚠️ {techniqueTagLabel(t)}
                         </p>
                       ))}
                       {item.note && <p className="hint">{item.note}</p>}

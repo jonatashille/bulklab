@@ -242,3 +242,102 @@ export function techniqueAppliesToSet(
   if (technique.scope === "last_set") return setNumber === totalSets;
   return technique.setIndex !== null && setNumber === technique.setIndex;
 }
+
+/**
+ * Etiqueta curta da técnica com escopo, para aparecer uma vez só no
+ * topo do card/registro (lote 1 da interface, 28/12/2026): nome,
+ * detalhe dos parâmetros quando houver e onde vale. O ⚠️ continua
+ * em cada série/extra/outro lado onde a técnica vale — a etiqueta
+ * não substitui o aviso.
+ */
+export function techniqueTagLabel(technique: PrescribedTechnique): string {
+  const filled = withTechniqueParamDefaults(technique);
+  const parts = [filled.name];
+  const drops = numericParam(filled.params, "drops");
+  const pauseSec = numericParam(filled.params, "pauseSec");
+  if (drops !== null && drops > 0) {
+    parts.push(`${drops} queda${drops === 1 ? "" : "s"}`);
+    parts.push(pauseSec !== null && pauseSec > 0 ? `pausa ${pauseSec}s` : "sem pausa");
+  }
+  const blockReps = numericParam(filled.params, "blockReps");
+  const blockRestSec = numericParam(filled.params, "blockRestSec");
+  if (blockReps !== null && blockRestSec !== null) {
+    parts.push(`blocos de ${blockReps} reps`);
+    parts.push(`${blockRestSec}s entre blocos`);
+  }
+  const ladderSteps = numericParam(filled.params, "ladderSteps");
+  const ladderStepSec = numericParam(filled.params, "ladderStepSec");
+  if (ladderStepSec !== null) {
+    parts.push(ladderSteps !== null && ladderSteps > 0
+      ? `escada até o degrau ${ladderSteps}` : "escada livre");
+    parts.push(`${ladderStepSec}s por degrau`);
+  }
+  const holdSec = numericParam(filled.params, "holdSec");
+  if (holdSec !== null && holdSec > 0) {
+    parts.push(`segurar ${holdSec}s no pico`);
+  }
+  if (normalizeTechniqueName(filled.name).replace(/[\s-]+/g, "") === "nostop") {
+    parts.push("alterna os lados");
+  }
+  parts.push(filled.scope === "set" && filled.setIndex !== null
+    ? `série ${filled.setIndex}` : SCOPE_LABELS[filled.scope]);
+  return parts.join(" · ");
+}
+
+const WEEKDAY_FOCUS = new Set([
+  "domingo", "segunda", "segunda-feira", "terca", "terca-feira",
+  "quarta", "quarta-feira", "quinta", "quinta-feira",
+  "sexta", "sexta-feira", "sabado",
+]);
+
+/**
+ * Foco do dia para exibição: foco muscular de verdade da planilha
+ * permanece; foco que só repete o dia ("Terça-feira na planilha
+ * original") ou está vazio vira os grupos musculares dos exercícios
+ * do dia, sem repetir, na ordem em que aparecem.
+ */
+export function dayFocusLabel(
+  focus: string | null | undefined,
+  muscleGroups: (string | null | undefined)[],
+): string {
+  const clean = (focus ?? "").trim();
+  const normalized = normalizeTechniqueName(clean);
+  const placeholder = clean === "" || normalized.includes("planilha original")
+    || WEEKDAY_FOCUS.has(normalized);
+  if (!placeholder) return clean;
+  const groups: string[] = [];
+  for (const group of muscleGroups) {
+    const name = (group ?? "").trim();
+    if (name !== "" && !groups.includes(name)) groups.push(name);
+  }
+  if (groups.length <= 1) return groups.join("");
+  return `${groups.slice(0, -1).join(", ")} e ${groups[groups.length - 1]}`;
+}
+
+/**
+ * Preferência da grade de semanas (aberta/recolhida), salva no
+ * aparelho como o tema: só "open" abre; qualquer outra coisa
+ * (inclusive primeira vez, sem preferência) nasce recolhida.
+ */
+export function parseWeeksOpenPreference(value: string | null): boolean {
+  return value === "open";
+}
+
+export function weeksOpenPreferenceValue(open: boolean): string {
+  return open ? "open" : "closed";
+}
+
+/**
+ * Lista de planilhas com a da execução ativa primeiro ("em uso"),
+ * mantendo a ordem das demais. Sem execução ativa (ou planilha
+ * fora da lista), a ordem não muda.
+ */
+export function orderPlansActiveFirst<T extends { id: string }>(
+  plans: T[],
+  activePlanId: string | null,
+): T[] {
+  if (activePlanId === null) return [...plans];
+  const active = plans.filter((p) => p.id === activePlanId);
+  if (active.length === 0) return [...plans];
+  return [...active, ...plans.filter((p) => p.id !== activePlanId)];
+}

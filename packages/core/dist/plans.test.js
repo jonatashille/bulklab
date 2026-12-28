@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { groupSize, planWarnings, prescriptionLabel, renumberWeeks, restLabel, techniqueAppliesToSet, techniqueParamDefaults, techniqueRecordFields, withTechniqueParamDefaults, validateGroup, validatePrescription, validateTechniques, } from "./plans.js";
+import { dayFocusLabel, groupSize, orderPlansActiveFirst, parseWeeksOpenPreference, planWarnings, prescriptionLabel, renumberWeeks, restLabel, techniqueAppliesToSet, techniqueParamDefaults, techniqueRecordFields, techniqueTagLabel, weeksOpenPreferenceValue, withTechniqueParamDefaults, validateGroup, validatePrescription, validateTechniques, } from "./plans.js";
 const tech = (id, kind, scope = "exercise", setIndex = null) => ({ techniqueId: id, name: `T${id}`, kind, scope, setIndex, params: {} });
 describe("validateTechniques", () => {
     it("aceita até 3 técnicas com 1 estrutural", () => {
@@ -204,5 +204,76 @@ describe("campos do registro por técnica combinada", () => {
             ladder: { prescribedStep: 5, stepSec: 1 },
             cluster: { blockReps: 3, blockRestSec: 10, scope: "exercise", setIndex: null },
         });
+    });
+});
+describe("etiqueta curta da técnica com escopo", () => {
+    const named = (name, params = {}, scope = "exercise", setIndex = null) => ({
+        techniqueId: 1, name, kind: "estrutura", scope, setIndex, params,
+    });
+    it("drop-set: quedas, pausa e escopo, com padrão completado", () => {
+        expect(techniqueTagLabel(named("Drop-Set", {}, "last_set")))
+            .toBe("Drop-Set · 1 queda · sem pausa · só a última série");
+        expect(techniqueTagLabel(named("Rest-Pause", { drops: 2, pauseSec: 15 })))
+            .toBe("Rest-Pause · 2 quedas · pausa 15s · exercício inteiro");
+        expect(techniqueTagLabel(named("Drop-Set", { drops: 0, pauseSec: 0 })))
+            .toBe("Drop-Set · exercício inteiro");
+    });
+    it("cluster, escada, pico e no-stop ganham o detalhe deles", () => {
+        expect(techniqueTagLabel(named("Cluster")))
+            .toBe("Cluster · blocos de 3 reps · 10s entre blocos · exercício inteiro");
+        expect(techniqueTagLabel(named("Tensão Progressiva", { ladderSteps: 4 })))
+            .toBe("Tensão Progressiva · escada até o degrau 4 · 1s por degrau · exercício inteiro");
+        expect(techniqueTagLabel(named("Tensão Progressiva", { ladderSteps: 0, ladderStepSec: 2 })))
+            .toBe("Tensão Progressiva · escada livre · 2s por degrau · exercício inteiro");
+        expect(techniqueTagLabel(named("Contração de Pico", { holdSec: 3 })))
+            .toBe("Contração de Pico · segurar 3s no pico · exercício inteiro");
+        expect(techniqueTagLabel(named("Contração de Pico", { holdSec: 0 })))
+            .toBe("Contração de Pico · exercício inteiro");
+        expect(techniqueTagLabel(named("No-Stop")))
+            .toBe("No-Stop · alterna os lados · exercício inteiro");
+    });
+    it("escopo de uma série mostra o número dela", () => {
+        expect(techniqueTagLabel(named("Cluster", {}, "set", 2)))
+            .toContain("· série 2");
+        expect(techniqueTagLabel(named("Cluster", {}, "set", null)))
+            .toContain("· uma série");
+    });
+});
+describe("foco do dia derivado dos grupos musculares", () => {
+    it("foco muscular de verdade permanece", () => {
+        expect(dayFocusLabel("Tríceps, costas e lombar", ["Peitoral"]))
+            .toBe("Tríceps, costas e lombar");
+    });
+    it("foco que só repete o dia vira os grupos, sem repetir", () => {
+        expect(dayFocusLabel("Terça-feira na planilha original", ["Peitoral", "Ombro", "Peitoral", "Abdômen", null, " ", undefined]))
+            .toBe("Peitoral, Ombro e Abdômen");
+        expect(dayFocusLabel("Segunda-feira", ["Bíceps", "Tríceps"]))
+            .toBe("Bíceps e Tríceps");
+        expect(dayFocusLabel("", ["Peitoral"])).toBe("Peitoral");
+        expect(dayFocusLabel(null, [])).toBe("");
+        expect(dayFocusLabel(undefined, [null])).toBe("");
+    });
+});
+describe("preferência da grade de semanas", () => {
+    it("só 'open' abre; primeira vez nasce recolhida", () => {
+        expect(parseWeeksOpenPreference("open")).toBe(true);
+        expect(parseWeeksOpenPreference("closed")).toBe(false);
+        expect(parseWeeksOpenPreference(null)).toBe(false);
+        expect(parseWeeksOpenPreference("qualquer")).toBe(false);
+        expect(weeksOpenPreferenceValue(true)).toBe("open");
+        expect(weeksOpenPreferenceValue(false)).toBe("closed");
+    });
+});
+describe("planilha em uso primeiro na lista", () => {
+    const plans = [{ id: "a" }, { id: "b" }, { id: "c" }];
+    it("ativa sobe para o primeiro lugar, resto na ordem", () => {
+        expect(orderPlansActiveFirst(plans, "c").map((p) => p.id)).toEqual(["c", "a", "b"]);
+        expect(orderPlansActiveFirst(plans, "a").map((p) => p.id)).toEqual(["a", "b", "c"]);
+    });
+    it("sem ativa ou fora da lista, ordem não muda e não muta a original", () => {
+        expect(orderPlansActiveFirst(plans, null).map((p) => p.id)).toEqual(["a", "b", "c"]);
+        expect(orderPlansActiveFirst(plans, "z").map((p) => p.id)).toEqual(["a", "b", "c"]);
+        orderPlansActiveFirst(plans, "c");
+        expect(plans.map((p) => p.id)).toEqual(["a", "b", "c"]);
     });
 });

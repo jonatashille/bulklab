@@ -1,0 +1,250 @@
+import { expect, test } from "@playwright/test";
+
+// Lote 1 da interface (28/12/2026) com Supabase mockado: barra
+// inferior no celular e coluna fixa em tela larga, cronômetro
+// sobrevivendo à troca de área, grade de semanas recolhível com
+// preferência salva, selo "Agora" + halter, ⚠️ mantido, planilha
+// em uso primeiro e folha de registro à direita em tela larga.
+test.use({ viewport: { width: 390, height: 844 } });
+
+test("lote 1: navegação, cronômetro entre áreas, semanas e em uso", async ({ page }) => {
+  const email = "teste@example.com";
+  const owner = "00000000-0000-0000-0000-000000000001";
+  const today = new Date();
+  const todayIso = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, "0")}-${String(today.getDate()).padStart(2, "0")}`;
+  await page.addInitScript(
+    ([key, session]) => window.localStorage.setItem(key, session),
+    [
+      "sb-example-auth-token",
+      JSON.stringify({
+        access_token: "token-de-teste",
+        refresh_token: "refresh-de-teste",
+        expires_at: Math.floor(Date.now() / 1000) + 3600,
+        token_type: "bearer",
+        user: { id: owner, email, aud: "authenticated", role: "authenticated" },
+      }),
+    ] as const,
+  );
+
+  const tables: Record<string, Record<string, unknown>[]> = {
+    plans: [
+      { id: "plan-1", name: "Planilha A", readonly: true, draft: false, availability: "available", record_display: {} },
+      { id: "plan-2", name: "Planilha B", readonly: true, draft: false, availability: "available", record_display: {} },
+    ],
+    plan_weeks: [
+      { id: "week-1", plan_id: "plan-1", week_number: 1 },
+      { id: "week-2", plan_id: "plan-2", week_number: 1 },
+    ],
+    plan_days: [
+      { id: "day-1", plan_id: "plan-1", week_id: "week-1", day_key: "seg", focus: "Peito", position: 0 },
+      // Foco que só repete o dia: a tela deriva dos grupos musculares.
+      { id: "day-2", plan_id: "plan-2", week_id: "week-2", day_key: "seg", focus: "Terça-feira na planilha original", position: 0 },
+    ],
+    plan_items: [
+      { id: "item-1", plan_id: "plan-2", day_id: "day-2", exercise_id: 1,
+        display_name: "Supino Reto", position: 0, sets: 2, reps_label: "8-12",
+        rest_min: 60, rest_max: 90, variation: "", note: "",
+        group_key: null, group_kind: null, group_rest_sec: null, record_display: null },
+      { id: "item-2", plan_id: "plan-2", day_id: "day-2", exercise_id: 2,
+        display_name: "Desenvolvimento", position: 1, sets: 3, reps_label: "10",
+        rest_min: 60, rest_max: 90, variation: "", note: "",
+        group_key: null, group_kind: null, group_rest_sec: null, record_display: null },
+    ],
+    plan_item_techniques: [
+      { id: "pt-1", plan_id: "plan-2", item_id: "item-1", technique_id: 1,
+        scope: "last_set", set_index: null, params: {}, position: 0 },
+    ],
+    plan_day_own_items: [],
+    exercises: [
+      { id: 1, name: "Supino Reto", muscle_group: "Peitoral", modality: "musculação",
+        video_url: null, video_status: "missing" },
+      { id: 2, name: "Desenvolvimento", muscle_group: "Ombro", modality: "musculação",
+        video_url: null, video_status: "missing" },
+    ],
+    techniques: [
+      { id: 1, name: "Drop-Set", kind: "estrutura", description: "Queda sem pausa.",
+        params: {}, video_url: null },
+    ],
+    exercise_aliases: [], technique_aliases: [],
+    executions: [
+      { id: "exec-1", owner_id: owner, plan_id: "plan-2", status: "active",
+        started_on: todayIso, updated_at: new Date().toISOString() },
+    ],
+    execution_days: [
+      { id: "exec-day-1", owner_id: owner, execution_id: "exec-1", plan_day_id: "day-2",
+        week_number: 1, day_key: "seg", planned_date: todayIso,
+        status: "pending", comment: "", closed_at: null },
+    ],
+    execution_records: [], execution_own_items: [],
+  };
+
+  await page.route("**/rest/v1/*", (route) => {
+    const url = new URL(route.request().url());
+    const table = url.pathname.split("/").pop() ?? "";
+    const rows = tables[table];
+    if (!rows) return route.fulfill({ json: [] });
+    if (route.request().method() === "GET") return route.fulfill({ json: rows });
+    const body = route.request().postDataJSON() as Record<string, unknown> | Record<string, unknown>[];
+    for (const row of Array.isArray(body) ? body : [body]) {
+      const index = rows.findIndex((r) => r.id === row.id);
+      if (index >= 0) rows[index] = { ...rows[index], ...row };
+      else rows.push(row);
+    }
+    return route.fulfill({ status: 201, json: body });
+  });
+  await page.route("**/rest/v1/invites*", (route) =>
+    route.fulfill({ json: { email, status: "approved" } }));
+  await page.route("**/rest/v1/rpc/import_seed_plans", (route) =>
+    route.fulfill({ body: "0", contentType: "application/json" }));
+
+  // Mock de Web Audio para conferir que trocar de área não cancela
+  // os apitos agendados.
+  await page.addInitScript(() => {
+    const w = window as unknown as { __beeps: unknown[] };
+    w.__beeps = [];
+    class MockOscillator {
+      frequency = { value: 0 };
+      startAt = 0;
+      connect() { /* mock */ }
+      disconnect() { /* mock */ }
+      start(t: number) { this.startAt = t; }
+      stop(t?: number) {
+        w.__beeps.push({ start: this.startAt, stop: t ?? null, frequency: this.frequency.value });
+      }
+    }
+    class MockGain {
+      gain = {
+        setValueAtTime() { /* mock */ },
+        exponentialRampToValueAtTime() { /* mock */ },
+      };
+      connect() { /* mock */ }
+    }
+    class MockAudioContext {
+      currentTime = 100;
+      destination = {};
+      createOscillator() { return new MockOscillator(); }
+      createGain() { return new MockGain(); }
+      resume() { return Promise.resolve(); }
+    }
+    Object.defineProperty(window, "AudioContext", { value: MockAudioContext });
+  });
+
+  await page.goto("/");
+  // Execução ativa: abre direto no Treino, com barra inferior.
+  await expect(page.getByRole("heading", { name: "Treino", exact: true })).toBeVisible();
+  const nav = page.locator(".area-nav");
+  await expect(nav).toBeVisible();
+  await expect(nav.getByRole("button", { name: "Treino", exact: true }))
+    .toHaveAttribute("aria-current", "page");
+  const navBox = await nav.boundingBox();
+  expect(Math.abs(navBox!.y + navBox!.height - 844)).toBeLessThanOrEqual(1);
+
+  // Cabeçalho curto: planilha · semana, dia, foco derivado + data,
+  // progresso em linha.
+  await expect(page.getByRole("heading", { name: /Planilha B · Semana 1 de 1/ })).toBeVisible();
+  await expect(page.locator(".day-title")).toHaveText("Segunda");
+  await expect(page.getByText(/Peitoral e Ombro · \d{2}\/\d{2}\/\d{4} · pendente/)).toBeVisible();
+  await expect(page.getByText(/0\/2 exercícios · 0 séries · volume 0 kg/)).toBeVisible();
+  await expect(page.getByText(/na planilha original/)).toHaveCount(0);
+
+  // Exercício atual: selo "Agora" + halter juntos; etiqueta curta da
+  // técnica uma vez só, com ⚠️.
+  await expect(page.locator(".exercise-card.current-card")).toHaveCount(1);
+  await expect(page.locator(".now-badge")).toHaveText("Agora");
+  await expect(page.getByLabel("Exercício atual")).toBeVisible();
+  await expect(page.getByText("⚠️ Drop-Set · 1 queda · sem pausa · só a última série"))
+    .toHaveCount(1);
+
+  // Grade de semanas: nasce recolhida, abre no botão e a preferência
+  // fica salva — recarregar mantém aberta; recolher e recarregar
+  // mantém recolhida.
+  await expect(page.getByRole("button", { name: "Semana 1, atual" })).toHaveCount(0);
+  await page.getByRole("button", { name: /Semanas/ }).click();
+  await expect(page.getByRole("button", { name: "Semana 1, atual" })).toBeVisible();
+  await expect(page.locator(".week-legend")).toContainText("concluída");
+  await page.reload();
+  await expect(page.getByRole("button", { name: "Semana 1, atual" })).toBeVisible();
+  await page.getByRole("button", { name: /Ocultar semanas/ }).click();
+  await expect(page.getByRole("button", { name: "Semana 1, atual" })).toHaveCount(0);
+  await page.reload();
+  await expect(page.getByRole("button", { name: /Semanas/ })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Semana 1, atual" })).toHaveCount(0);
+
+  // Cronômetro compacto parado, maior correndo, só 30/60/90 + livre.
+  await expect(page.locator(".timer")).toHaveAttribute("data-timer-state", "idle");
+  await expect(page.locator(".timer").getByRole("button", { name: "30s", exact: true })).toBeVisible();
+  await expect(page.locator(".timer").getByRole("button", { name: "60s", exact: true })).toBeVisible();
+  await expect(page.locator(".timer").getByRole("button", { name: "90s", exact: true })).toBeVisible();
+  await page.getByRole("button", { name: "60s", exact: true }).click();
+  await expect(page.getByRole("timer")).toHaveText(/1:00|0:59/);
+  await expect(page.locator(".timer")).toHaveAttribute("data-timer-state", "running");
+  const beepsBefore = await page.evaluate(() =>
+    (window as unknown as { __beeps: unknown[] }).__beeps.length);
+
+  // Trocar de área NÃO mata o cronômetro: contagem e apitos seguem.
+  await nav.getByRole("button", { name: "Planilhas", exact: true }).click();
+  await expect(page.getByRole("heading", { name: "Planilhas", exact: true })).toBeVisible();
+  await expect(page.locator(".timer")).toBeVisible();
+  await expect(page.getByRole("timer")).toHaveText(/0:5\d/);
+  // Planilha em uso primeiro na lista, marcada, com atalho.
+  const firstPlan = page.locator("li.card").first();
+  await expect(firstPlan).toContainText("Planilha B");
+  await expect(firstPlan.locator(".in-use-badge")).toHaveText("em uso");
+  await expect(firstPlan.getByRole("button", { name: "Ir ao treino" })).toBeVisible();
+  await nav.getByRole("button", { name: "Catálogo", exact: true }).click();
+  await expect(page.getByRole("heading", { name: "Catálogo", exact: true })).toBeVisible();
+  await expect(page.locator(".timer")).toBeVisible();
+  await expect(page.getByRole("timer")).toHaveText(/0:5\d/);
+  const beepsAfter = await page.evaluate(() =>
+    (window as unknown as { __beeps: unknown[] }).__beeps.length);
+  expect(beepsAfter).toBe(beepsBefore);
+  await nav.getByRole("button", { name: "Treino", exact: true }).click();
+  await expect(page.getByRole("timer")).toHaveText(/0:5\d/);
+  await page.getByRole("button", { name: "Parar" }).click();
+  await expect(page.locator(".timer")).toHaveAttribute("data-timer-state", "idle");
+
+  // Atalho "Ir ao treino" da planilha em uso.
+  await nav.getByRole("button", { name: "Planilhas", exact: true }).click();
+  await page.locator("li.card").first()
+    .getByRole("button", { name: "Ir ao treino" }).click();
+  await expect(page.getByRole("heading", { name: "Treino", exact: true })).toBeVisible();
+
+  // Folha no celular: barra some, cronômetro na base, Salvar visível,
+  // ⚠️ na etiqueta e na série onde a técnica vale.
+  await page.locator(".exercise-card").first().click();
+  const dialog = page.getByRole("dialog", { name: /Registrar Supino Reto/ });
+  await expect(dialog).toBeVisible();
+  await expect(nav).toBeHidden();
+  const sheetTimer = await page.locator(".timer").boundingBox();
+  expect(Math.abs(sheetTimer!.y + sheetTimer!.height - 844)).toBeLessThanOrEqual(1);
+  await expect(dialog.getByText("⚠️ Drop-Set · 1 queda · sem pausa · só a última série"))
+    .toBeVisible();
+  await expect(dialog.getByLabel("Técnica nesta série: Drop-Set")).toHaveCount(1);
+  await expect(dialog.getByRole("button", { name: "Salvar Supino Reto" })).toBeVisible();
+  await page.getByRole("button", { name: "Fechar registro" }).click();
+  await expect(dialog).toHaveCount(0);
+  await expect(nav).toBeVisible();
+
+  // Tela larga: coluna fixa à esquerda e folha à direita com a
+  // lista visível; cronômetro junto da folha.
+  await page.setViewportSize({ width: 1280, height: 800 });
+  const sideBox = await nav.boundingBox();
+  expect(sideBox!.x).toBe(0);
+  expect(sideBox!.width).toBe(220);
+  expect(sideBox!.height).toBe(800);
+  await expect(nav.getByRole("button", { name: "Conta e tema" })).toBeVisible();
+  await page.locator(".exercise-card").first().click();
+  await expect(dialog).toBeVisible();
+  const sheetBox = await page.locator(".modal-sheet").boundingBox();
+  expect(sheetBox!.x).toBeGreaterThan(640);
+  expect(sheetBox!.width).toBeLessThanOrEqual(560);
+  expect(Math.abs(sheetBox!.x + sheetBox!.width - 1280)).toBeLessThanOrEqual(1);
+  const cardBox = await page.locator(".exercise-card").first().boundingBox();
+  expect(cardBox!.x + cardBox!.width).toBeLessThan(sheetBox!.x);
+  const wideTimer = await page.locator(".timer").boundingBox();
+  expect(wideTimer!.x).toBeGreaterThanOrEqual(sheetBox!.x);
+  expect(wideTimer!.x + wideTimer!.width).toBeLessThanOrEqual(1280);
+  await expect(dialog.getByRole("button", { name: "Salvar Supino Reto" })).toBeVisible();
+  await page.getByRole("button", { name: "Fechar registro" }).click();
+  await expect(dialog).toHaveCount(0);
+});

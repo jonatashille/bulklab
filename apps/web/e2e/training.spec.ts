@@ -164,24 +164,29 @@ test("treino: execução, registro com drop, semana seguinte e offline", async (
   await page.route("**/rest/v1/rpc/import_seed_plans", (route) =>
     route.fulfill({ body: "0", contentType: "application/json" }));
   await page.goto("/");
-  await page.getByRole("button", { name: "Abrir menu" }).click();
-  await page.getByRole("button", { name: "Treino", exact: true }).click();
+  await page.locator(".area-nav").getByRole("button", { name: "Treino", exact: true }).click();
   await expect(page.getByRole("heading", { name: "Treino" })).toBeVisible();
   await page.getByRole("button", { name: "Iniciar", exact: true }).first().click();
   await page.getByRole("button", { name: "Iniciar execução" }).click();
   await expect(page.getByText(/Execução ativa/)).toBeVisible();
-  // Grade de semanas: resumo, todas visíveis com estado por cor e legenda.
+  // Cabeçalho curto: planilha · semana. Grade de semanas recolhida
+  // atrás de "Semanas" (primeira vez); abrir mostra resumo, grade
+  // com estado por cor e legenda.
+  await expect(page.getByRole("heading", { name: /Planilha Teste · Semana 1 de 2/ })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Semana 1, atual" })).toHaveCount(0);
+  await page.getByRole("button", { name: /Semanas/ }).click();
   await expect(page.getByText(/Você está na Semana 1 de 2 · faltam 1 semana · termina na semana de \d{2}\/\d{2} a \d{2}\/\d{2}\./)).toBeVisible();
   await expect(page.getByRole("button", { name: "Semana 1, atual" })).toHaveClass(/week-current/);
   await expect(page.getByRole("button", { name: "Semana 2, futura planejada" })).toHaveClass(/week-future/);
   await expect(page.locator(".week-legend")).toContainText("concluída");
   await expect(page.locator(".week-legend")).toContainText("futura sem planilha");
   await expect(page.getByText("1. Supino Reto")).toBeVisible();
-  // Exercício atual: card destacado com halter, sem o texto "atual".
+  // Exercício atual: card destacado com selo "Agora" + halter juntos.
   await expect(page.locator(".exercise-card.current-card")).toHaveCount(1);
   await expect(page.getByLabel("Exercício atual")).toBeVisible();
-  await expect(page.getByText(/· atual/)).toHaveCount(0);
-  await expect(page.getByText(/⚠️ Drop-Set/)).toBeVisible();
+  await expect(page.locator(".now-badge")).toHaveText("Agora");
+  // Etiqueta curta da técnica com escopo, uma vez só no topo do card.
+  await expect(page.getByText("⚠️ Drop-Set · 1 queda · sem pausa · só a última série")).toBeVisible();
   // Descrição da técnica recolhida no card: texto só depois da setinha,
   // e tocar nela não abre o modal de registro.
   await expect(page.getByText("Queda sem pausa.")).toHaveCount(0);
@@ -249,8 +254,10 @@ test("treino: execução, registro com drop, semana seguinte e offline", async (
   const timerBox2 = await page.locator(".timer").boundingBox();
   expect(Math.abs((clockBox!.x + clockBox!.width / 2)
     - (timerBox2!.x + timerBox2!.width / 2))).toBeLessThanOrEqual(2);
+  // Parado, o cronômetro é compacto (relógio menor); correndo, cresce.
   expect(parseFloat(await clock.evaluate((el) => getComputedStyle(el).fontSize)))
-    .toBeGreaterThanOrEqual(32);
+    .toBeLessThan(32);
+  await expect(page.locator(".timer")).toHaveAttribute("data-timer-state", "idle");
   await page.getByLabel("Repetições da série 1").fill("10");
   await page.getByLabel("Carga da série 1").fill("80");
   await page.getByLabel("Repetições da série 2").fill("8");
@@ -263,18 +270,22 @@ test("treino: execução, registro com drop, semana seguinte e offline", async (
   // Todos os exercícios feitos: o dia conclui sozinho, sem encerrar
   // na mão, e continua na tela (extra só reabrindo o dia).
   await expect(page.getByText(/dia concluído automaticamente/)).toBeVisible();
-  await expect(page.getByText(/Planejado para .* · concluído/)).toBeVisible();
+  await expect(page.getByText(/Peito · \d{2}\/\d{2}\/\d{4} · concluído/)).toBeVisible();
   // Comentário do dia sempre visível no fim da tela do treino.
   await page.getByLabel("Comentário do dia").fill("Treino forte hoje");
   await page.getByRole("button", { name: "Salvar comentário do dia" }).click();
   await expect(page.getByText("Comentário do dia salvo.")).toBeVisible();
   await expect(page.getByText(/volume 1\.800 kg|volume 1800 kg/)).toBeVisible();
 
-  // Cronômetro preso na base da viewport, sem conteúdo vazando por baixo.
+  // Cronômetro fixo na base da viewport (tela larga: 12px de respiro,
+  // coluna de navegação à esquerda), sem conteúdo vazando por baixo.
   const timerBox = await page.locator(".timer").boundingBox();
   const viewport = page.viewportSize()!;
   expect(timerBox).not.toBeNull();
-  expect(Math.abs(timerBox!.y + timerBox!.height - viewport.height)).toBeLessThanOrEqual(1);
+  expect(Math.abs(timerBox!.y + timerBox!.height - (viewport.height - 12))).toBeLessThanOrEqual(1);
+  const navBox = await page.locator(".area-nav").boundingBox();
+  expect(navBox!.x).toBe(0);
+  expect(navBox!.width).toBe(220);
   expect(await page.locator(".timer").evaluate((el) => getComputedStyle(el).position)).toBe("fixed");
 
   // Aeróbico prescrito e cronômetro.
@@ -282,6 +293,9 @@ test("treino: execução, registro com drop, semana seguinte e offline", async (
   await expect(page.getByText(/Bike.*feito/)).toBeVisible();
   await page.getByRole("button", { name: "60s", exact: true }).click();
   await expect(page.getByRole("timer")).toHaveText(/1:00|0:59/);
+  await expect(page.locator(".timer")).toHaveAttribute("data-timer-state", "running");
+  expect(parseFloat(await page.getByRole("timer")
+    .evaluate((el) => getComputedStyle(el).fontSize))).toBeGreaterThanOrEqual(32);
   // Play, pausa e stop juntos na parte de baixo do cronômetro.
   const playBox = await page.getByRole("button", { name: "Iniciar tempo" }).boundingBox();
   const pauseBox = await page.getByRole("button", { name: "Pausar tempo" }).boundingBox();
@@ -475,10 +489,11 @@ test("treino: execução, registro com drop, semana seguinte e offline", async (
   expect(ladderSaved.sets[0].ladder).toEqual({ step: 3, partial: 2 });
   await page.getByRole("button", { name: "Fechar", exact: true }).click();
 
-  // Cluster: parte fixa uma vez só no topo, junto do ⚠️; embaixo de
-  // cada série/lado só a leitura curta, sem repetir a frase inteira.
+  // Cluster: etiqueta com a parte fixa uma vez só no topo do
+  // registro (e uma no card atrás), junto do ⚠️; embaixo de cada
+  // série/lado só a leitura curta, sem repetir a frase inteira.
   await page.locator(".exercise-card", { hasText: "Supino Cluster" }).click();
-  await expect(page.getByText(/blocos de 3 reps · 10s entre blocos/)).toHaveCount(1);
+  await expect(page.getByRole("dialog").getByText(/blocos de 3 reps · 10s entre blocos/)).toHaveCount(1);
   await page.getByLabel("Repetições da série 1").fill("10");
   await page.getByLabel("Repetições da outro lado da série 1").fill("10");
   await expect(page.locator(".cluster-reading")).toHaveCount(2);
@@ -486,7 +501,7 @@ test("treino: execução, registro com drop, semana seguinte e offline", async (
   await expect(page.locator(".cluster-reading").nth(1)).toHaveText("= 3 blocos de 3 + 1");
   await expect(page.getByText(/Cluster: blocos/)).toHaveCount(0);
   await expect(page.getByText(/10 reps =/)).toHaveCount(0);
-  await expect(page.getByText(/blocos de 3 reps · 10s entre blocos/)).toHaveCount(1);
+  await expect(page.getByRole("dialog").getByText(/blocos de 3 reps · 10s entre blocos/)).toHaveCount(1);
   await page.getByLabel("Repetições da série 2").fill("15");
   await expect(page.locator(".cluster-reading")).toHaveCount(3);
   await expect(page.locator(".cluster-reading").nth(2)).toHaveText("= 5 blocos de 3");

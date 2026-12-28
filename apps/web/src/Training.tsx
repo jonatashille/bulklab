@@ -1,15 +1,17 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import {
-  DAY_LABELS, SCOPE_LABELS, cleanSets, clusterReading, copyPreviousSeries,
-  countedSets, dayAutoCompletes, ensureOtherSidePerSet, initialSets,
-  initialTrainingDay, isExecutionFinished, isRecordComplete,
+  DAY_LABELS, cleanSets, clusterReading, copyPreviousSeries,
+  countedSets, dayAutoCompletes, dayFocusLabel, ensureOtherSidePerSet,
+  initialSets, initialTrainingDay, isExecutionFinished, isRecordComplete,
   isRecordConcluded, isWeekUnlocked, ladderShownSteps, ladderTotal,
-  lastRecordFor, maxLoad, openWeek, personalRecord, plannedDate,
-  prescriptionLabel, pushWeek, recordSaveStatus, resolveRecordDisplay,
-  seriesNumberForRow, setDividerAfter, setsVolume, skipWeek, swapDays,
-  techniqueAppliesToRow, techniqueRecordFields, weekSummary,
-  validateTechniques, withTechniqueParamDefaults, youtubeEmbedUrl,
+  lastRecordFor, maxLoad, openWeek, parseWeeksOpenPreference,
+  personalRecord, plannedDate, prescriptionLabel, pushWeek,
+  recordSaveStatus, resolveRecordDisplay, seriesNumberForRow,
+  setDividerAfter, setsVolume, skipWeek, swapDays, techniqueAppliesToRow,
+  techniqueRecordFields, techniqueTagLabel, validateTechniques,
+  weekSummary, weeksOpenPreferenceValue, withTechniqueParamDefaults,
+  youtubeEmbedUrl,
   type DayStatus, type ExecutionStatus, type PrescribedTechnique,
   type RecordDisplayOverrides, type RecordedSet, type RecordStatus,
   type SetKind, type TechniqueScope,
@@ -112,6 +114,7 @@ const numOrNull = (v: string): number | null => {
 // ---------------- Cronômetro de descanso ----------------
 
 export function RestTimer() {
+  const rootRef = useRef<HTMLElement | null>(null);
   const [endsAt, setEndsAt] = useState<number | null>(null);
   const [remaining, setRemaining] = useState<number | null>(null);
   const [pausedMs, setPausedMs] = useState<number | null>(null);
@@ -253,10 +256,27 @@ export function RestTimer() {
     return () => window.clearInterval(id);
   }, [endsAt]);
 
+  // A lista e a folha reservam a altura atual do cronômetro
+  // (--timer-h): ele nunca cobre card nem campo, parado ou correndo.
+  useEffect(() => {
+    const el = rootRef.current;
+    if (!el) return;
+    const publish = () => document.documentElement.style
+      .setProperty("--timer-h", `${el.offsetHeight}px`);
+    publish();
+    const observer = new ResizeObserver(publish);
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, []);
+
+  const running = endsAt !== null || pausedMs !== null;
   const mmss = remaining === null ? "--:--"
     : `${Math.floor(remaining / 60)}:${String(remaining % 60).padStart(2, "0")}`;
   return (
-    <section className="card timer" aria-label="Cronômetro de descanso">
+    <section ref={rootRef}
+      className={running ? "card timer timer-running" : "card timer timer-idle"}
+      data-timer-state={running ? "running" : "idle"}
+      aria-label="Cronômetro de descanso">
       <div className="timer-head">
         <span className="timer-clock" role="timer">{mmss}</span>
       </div>
@@ -325,6 +345,21 @@ export default function Training() {
   const [startDate, setStartDate] = useState(todayIso());
   const [swapWith, setSwapWith] = useState<string | null>(null);
   const [closeMode, setCloseMode] = useState<DayStatus | null>(null);
+  // Grade de semanas recolhível com preferência salva no aparelho
+  // (como o tema): deixou aberta, amanhã abre aberta; recolhida,
+  // abre recolhida. Primeira vez nasce recolhida.
+  const [weeksOpen, setWeeksOpen] = useState<boolean>(() => {
+    try {
+      return parseWeeksOpenPreference(window.localStorage.getItem("bulklab-weeks-open"));
+    } catch { return false; }
+  });
+  const toggleWeeks = () => {
+    const next = !weeksOpen;
+    setWeeksOpen(next);
+    try {
+      window.localStorage.setItem("bulklab-weeks-open", weeksOpenPreferenceValue(next));
+    } catch { /* aparelho sem armazenamento: vale só nesta sessão */ }
+  };
   const [closeComment, setCloseComment] = useState("");
   const scrollBeforeModal = useRef<number | null>(null);
   const editorRequestClose = useRef<(() => void) | null>(null);
@@ -402,6 +437,17 @@ export default function Training() {
     if (y !== null) requestAnimationFrame(() => window.scrollTo(0, y));
   }, []);
 
+  // Avisa o App quando a folha de registro abre/fecha, para a barra
+  // inferior sumir no celular e o cronômetro descer para a base.
+  useEffect(() => {
+    window.dispatchEvent(new CustomEvent("bulklab:sheet", {
+      detail: editing !== null || warnStartOther,
+    }));
+    return () => {
+      window.dispatchEvent(new CustomEvent("bulklab:sheet", { detail: false }));
+    };
+  }, [editing, warnStartOther]);
+
   // Modal aberto: trava a rolagem da lista atrás; Esc fecha.
   useEffect(() => {
     if (!editing) return;
@@ -458,7 +504,8 @@ export default function Training() {
         techniqueId: t.technique_id,
         name: techniqueById.get(t.technique_id)?.name ?? "Técnica",
         kind: techniqueById.get(t.technique_id)?.kind ?? "",
-        scope: t.scope, setIndex: t.set_index, params: t.params ?? {},
+        scope: t.scope, setIndex: t.set_index,
+        params: { ...(techniqueById.get(t.technique_id)?.params ?? {}), ...(t.params ?? {}) },
       })), [data.itemTechs, techniqueById]);
 
   // ---- ações de execução ----
@@ -583,6 +630,10 @@ export default function Training() {
   }).length;
   const daySets = dayRecords.reduce((acc, r) => acc + countedSets(r.sets), 0);
   const dayVolume = dayRecords.reduce((acc, r) => acc + setsVolume(r.sets), 0);
+  const summary = execution ? weekSummary(coreDays,
+    data.weeks.filter((w) => w.plan_id === execution.plan_id).length) : null;
+  const focusLabel = dayFocusLabel(planDay?.focus,
+    dayItems.map((i) => exerciseById.get(i.exercise_id)?.muscle_group));
   const currentItemId = dayItems.find((i) => {
     const r = recordOf(i.id);
     return r === null || !isRecordConcluded(r.status);
@@ -628,8 +679,11 @@ export default function Training() {
 
       {execution && !choosingPlan && (
         <>
-          <div className="row-between">
-            <h2>{planById.get(execution.plan_id)?.name ?? "Treino"}</h2>
+          <div className="row-between day-head-plan-row">
+            <h2 className="day-head-plan">
+              {planById.get(execution.plan_id)?.name ?? "Treino"}
+              {summary ? ` · Semana ${shownWeek} de ${summary.total}` : ""}
+            </h2>
             <ContextMenu label="Ações da execução" actions={[
               ...(execution.status === "active"
                 ? [{ label: "Pausar execução", onClick: () => setExecutionStatus(execution, "paused") }]
@@ -652,19 +706,14 @@ export default function Training() {
             {currentOpenWeek ? ` · semana aberta: ${currentOpenWeek}` : " · todas as semanas fechadas"}
           </p>
 
-          {(() => {
-            const summary = weekSummary(coreDays,
-              data.weeks.filter((w) => w.plan_id === execution.plan_id).length);
-            return (
+          {summary && (
               <>
-                <div className="row-between">
-                  <p className="week-summary">
-                    Você está na Semana {summary.current} de {summary.total}
-                    {" · "}faltam {summary.remaining} semana{summary.remaining === 1 ? "" : "s"}
-                    {summary.endsOn
-                      ? ` · termina na semana de ${fmtDayMonth(summary.endsOn.start)} a ${fmtDayMonth(summary.endsOn.end)}`
-                      : ""}.
-                  </p>
+                <div className="row-between weeks-row">
+                  <button type="button" className="weeks-toggle"
+                    aria-expanded={weeksOpen} onClick={toggleWeeks}>
+                    {weeksOpen ? "Ocultar semanas" : "Semanas"}
+                    <span aria-hidden="true">{weeksOpen ? " ▾" : " ▸"}</span>
+                  </button>
                   <ContextMenu label="Ações da semana" actions={[
                     {
                       label: "Pular semana (pendentes)",
@@ -690,11 +739,21 @@ export default function Training() {
                     },
                   ]} />
                 </div>
-                <WeekGrid cells={summary.cells} selected={shownWeek}
-                  onSelect={(n) => { setWeekNumber(n); setExecDayId(null); }} />
+                {weeksOpen && (
+                  <>
+                    <p className="week-summary">
+                      Você está na Semana {summary.current} de {summary.total}
+                      {" · "}faltam {summary.remaining} semana{summary.remaining === 1 ? "" : "s"}
+                      {summary.endsOn
+                        ? ` · termina na semana de ${fmtDayMonth(summary.endsOn.start)} a ${fmtDayMonth(summary.endsOn.end)}`
+                        : ""}.
+                    </p>
+                    <WeekGrid cells={summary.cells} selected={shownWeek}
+                      onSelect={(n) => { setWeekNumber(n); setExecDayId(null); }} />
+                  </>
+                )}
               </>
-            );
-          })()}
+          )}
 
           <div className="day-tabs" role="tablist" aria-label="Dias da semana">
             {weekDays.map((d) => (
@@ -708,9 +767,9 @@ export default function Training() {
           </div>
 
           {execDay && (
-            <section className="card">
+            <section className="day-section">
               <div className="row-between">
-                <h3>{DAY_LABELS[execDay.day_key]}{planDay?.focus ? ` · ${planDay.focus}` : ""}</h3>
+                <h3 className="day-title">{DAY_LABELS[execDay.day_key].replace("-feira", "")}</h3>
                 <ContextMenu label="Ações do dia" actions={[
                   ...(execDay.status === "pending" && weekUnlocked ? [
                     { label: "Trocar com outro dia…", onClick: () => setSwapWith("") },
@@ -722,8 +781,8 @@ export default function Training() {
                     ? [{ label: "Reabrir dia", onClick: () => reopenDay(execDay) }] : []),
                 ]} />
               </div>
-              <p className="hint">
-                Planejado para {fmtDate(execDay.planned_date)} · {STATUS_LABEL[execDay.status]}
+              <p className="hint day-focus-line">
+                {focusLabel ? `${focusLabel} · ` : ""}{fmtDate(execDay.planned_date)} · {STATUS_LABEL[execDay.status]}
                 {execDay.comment ? ` · “${execDay.comment}”` : ""}
                 {!weekUnlocked && execDay.status === "pending"
                   ? " · semana bloqueada: feche a atual para registrar" : ""}
@@ -853,6 +912,9 @@ export default function Training() {
                                         <rect x="19.4" y="8" width="2.6" height="8" rx="1" />
                                       </svg>
                                     )}
+                                    {item.id === currentItemId && execDay.status === "pending" && (
+                                      <span className="now-badge">Agora</span>
+                                    )}
                                     {record?.status === "done" ? " ✓" : record?.status === "skipped" ? " ⏭ pulado" : record?.status === "in_progress" ? " · em andamento" : ""}
                                   </span>
                                   <span className="item-actions" onClick={(e) => e.stopPropagation()}>
@@ -905,7 +967,7 @@ export default function Training() {
                                 </span>
                                 {display.techniqueInfo && techs.map((t) => (
                                   <TechniqueInfo key={t.techniqueId} name={t.name}
-                                    scopeLabel={SCOPE_LABELS[t.scope]}
+                                    tag={techniqueTagLabel(t)}
                                     description={techniqueById.get(t.techniqueId)?.description ?? null} />
                                 ))}
                                 {(record?.status === "done" || record?.status === "in_progress") && (
@@ -974,7 +1036,6 @@ export default function Training() {
                 }} />
             </section>
           )}
-          <RestTimer />
         </>
       )}
 
@@ -1058,7 +1119,6 @@ export default function Training() {
           </div>
         </div>
       )}
-      {!execution && <RestTimer />}
     </div>
   );
 
@@ -1156,14 +1216,13 @@ function DayComment({ initial, onSave }: {
  * para baixo abre o texto ao clicar (e fecha de novo), sem poluir a
  * tela. Sem descrição cadastrada, mostra só o aviso.
  */
-function TechniqueInfo({ name, scopeLabel, description, detail }: {
-  name: string; scopeLabel: string; description: string | null;
-  detail?: string | null;
+function TechniqueInfo({ name, tag, description }: {
+  name: string; tag: string; description: string | null;
 }) {
   const [open, setOpen] = useState(false);
-  const head = `⚠️ ${name} — ${scopeLabel}${detail ? ` · ${detail}` : ""}`;
+  const head = `⚠️ ${tag}`;
   if (!description) {
-    return <span className="hint">{head}</span>;
+    return <span className="hint technique-tag">{head}</span>;
   }
   return (
     <span className="technique-info">
@@ -1460,11 +1519,8 @@ function ItemEditor({ item, exercise, prescribed, existing, allTechniques,
       )}
       {display.techniqueInfo && prescribed.map((t) => (
         <TechniqueInfo key={t.techniqueId} name={t.name}
-          scopeLabel={SCOPE_LABELS[t.scope]}
-          description={techniqueById.get(t.techniqueId)?.description ?? null}
-          detail={fields.cluster && t.name.toLowerCase() === "cluster"
-            ? `blocos de ${fields.cluster.blockReps} reps · ${fields.cluster.blockRestSec}s entre blocos`
-            : null} />
+          tag={techniqueTagLabel(t)}
+          description={techniqueById.get(t.techniqueId)?.description ?? null} />
       ))}
       {!display.techniqueInfo && fields.cluster && (
         <p className="hint">
