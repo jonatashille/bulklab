@@ -479,6 +479,8 @@ test("lote 1: navegação, cronômetro entre áreas, semanas e em uso", async ({
   await expect(nav.getByRole("button", { name: "Perfil" })).toBeVisible();
   await page.locator(".exercise-card").first().click();
   await expect(dialog).toBeVisible();
+  // A lista encolhe quando o App recebe o aviso da folha aberta.
+  await expect(page.locator(".app-shell.sheet-open")).toHaveCount(1);
   const sheetBox = await page.locator(".modal-sheet").boundingBox();
   expect(sheetBox!.x).toBeGreaterThan(640);
   expect(sheetBox!.width).toBeLessThanOrEqual(560);

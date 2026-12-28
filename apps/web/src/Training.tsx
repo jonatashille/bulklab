@@ -873,12 +873,12 @@ export default function Training() {
   // inferior sumir no celular e o cronômetro descer para a base.
   useEffect(() => {
     window.dispatchEvent(new CustomEvent("bulklab:sheet", {
-      detail: editing !== null || warnStartOther,
+      detail: editing !== null || warnStartOther || historyExercise !== null,
     }));
     return () => {
       window.dispatchEvent(new CustomEvent("bulklab:sheet", { detail: false }));
     };
-  }, [editing, warnStartOther]);
+  }, [editing, warnStartOther, historyExercise]);
 
   // Modal aberto: trava a rolagem da lista atrás; Esc fecha.
   useEffect(() => {
