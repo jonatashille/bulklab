@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test";
 
-// Tema num ícone só no menu ☰ (sol/lua/sol+lua, ciclando a cada
+// Tema num ícone só em Conta e tema (sol/lua/sol+lua, ciclando a cada
 // toque), com Supabase mockado: persistência no aparelho, reação à
 // troca do sistema e tela legível (sem overflow) nos dois temas.
 test("tema: ícone único cicla claro, escuro e sistema", async ({ page }) => {
@@ -38,7 +38,7 @@ test("tema: ícone único cicla claro, escuro e sistema", async ({ page }) => {
 
   // Um ícone só, sem texto Sistema/Claro/Escuro: abre em sistema
   // (sol+lua) e cada toque cicla claro → escuro → sistema.
-  await page.getByRole("button", { name: "Abrir menu" }).click();
+  await page.locator(".area-nav").getByRole("button", { name: "Conta e tema" }).click();
   const toggle = page.locator(".theme-toggle");
   await expect(toggle).toHaveCount(1);
   await expect(toggle).toHaveAttribute("data-theme-preference", "system");
@@ -62,7 +62,7 @@ test("tema: ícone único cicla claro, escuro e sistema", async ({ page }) => {
   await expect(page.getByRole("heading", { name: "Planilhas" })).toBeVisible();
   expect(await theme()).toBe("dark");
   expect(await background()).toBe(darkBg);
-  await page.getByRole("button", { name: "Abrir menu" }).click();
+  await page.locator(".area-nav").getByRole("button", { name: "Conta e tema" }).click();
   await expect(page.locator(".theme-toggle"))
     .toHaveAttribute("data-theme-preference", "dark");
 

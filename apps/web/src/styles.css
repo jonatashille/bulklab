@@ -117,20 +117,6 @@ li.card .ghost { flex: 0 1 auto; }
 .icon-button { background: transparent; color: var(--text); border: 1px solid var(--border);
   width: 42px; height: 42px; padding: 0; border-radius: 12px; font-size: 1.15rem; line-height: 1;
   display: inline-flex; align-items: center; justify-content: center; flex: 0 0 auto; }
-.drawer-overlay { position: fixed; inset: 0; z-index: 30; background: rgba(0,0,0,0.55);
-  border-radius: 0; padding: 0; }
-.drawer { position: fixed; top: 0; left: 0; bottom: 0; z-index: 31; width: min(300px, 84vw);
-  background: var(--surface-2); border-right: 1px solid var(--border); padding: 20px 16px;
-  display: flex; flex-direction: column; gap: 6px; overflow-y: auto; }
-.drawer-head { display: flex; gap: 12px; align-items: center; margin-bottom: 18px; min-width: 0; }
-.drawer-title { margin: 0; font-size: 1.2rem; font-weight: 800; }
-.drawer-item { background: transparent; color: var(--text); text-align: left; font-weight: 600;
-  padding: 13px 14px; border-radius: 12px; font-size: 1rem; }
-.drawer-item.active { background: var(--surface-3); color: var(--accent); }
-.drawer-item:disabled { color: var(--faint); opacity: 1; }
-.drawer-foot { margin-top: auto; border-top: 1px solid var(--border); padding-top: 10px; }
-.drawer-foot .drawer-item { width: 100%; }
-
 .menu-wrap { position: relative; flex: 0 0 auto; }
 .menu { position: fixed; z-index: 25; width: min(260px, calc(100vw - 32px)); background: var(--surface); border: 1px solid var(--border-strong); border-radius: 14px;
   padding: 6px; display: flex; flex-direction: column; box-shadow: 0 14px 34px rgba(0,0,0,0.5); }
@@ -522,4 +508,99 @@ li.card { padding: 8px 8px 8px 16px; }
     border-radius: 20px 0 0 20px; border-bottom: 0;
     padding-bottom: calc(var(--timer-h) + 28px);
   }
+}
+
+/* --- Relógio de descanso novo + Conta e tema como tela
+   (especificação de Jonatas em 28/12/2026, com mockup) --- */
+/* Sem hambúrguer: "Conta e tema" fica na barra inferior também no
+   celular e abre como tela própria, sem relógio por cima. */
+.area-nav-account { display: flex; }
+.account-screen { gap: 8px; }
+.account-head { display: flex; gap: 12px; align-items: center;
+  margin-bottom: 10px; min-width: 0; }
+.account-title { margin: 0; font-size: 1.2rem; font-weight: 800; }
+.account-item { background: transparent; color: var(--text); text-align: left;
+  font-weight: 600; padding: 13px 14px; border-radius: 12px; font-size: 1rem;
+  width: 100%; }
+.account-item:disabled { color: var(--faint); opacity: 1; }
+.account-theme { display: flex; align-items: center; justify-content: space-between;
+  gap: 12px; padding: 6px 14px; font-weight: 600; }
+.account-foot { margin-top: 10px; border-top: 1px solid var(--border);
+  padding-top: 10px; display: flex; flex-direction: column; gap: 4px; }
+
+/* Relógio só na tela do exercício: escondido fora dela, a folha
+   reserva a altura dele (--timer-h) para não cobrir campo algum. */
+.timer[hidden] { display: none; }
+.app-shell { padding-bottom: calc(var(--bottom-nav-h) + 28px); }
+.timer {
+  bottom: 0; gap: 10px;
+  padding: 12px 16px calc(12px + env(safe-area-inset-bottom));
+}
+.timer-progress { height: 6px; border-radius: 999px;
+  background: var(--surface-3); overflow: hidden; }
+.timer-progress-bar { height: 100%; background: var(--accent);
+  border-radius: 999px; transition: width .25s linear; }
+.timer-main { display: flex; align-items: center; gap: 10px;
+  flex-wrap: nowrap; min-width: 0; }
+.timer-title { display: inline-flex; align-items: center; gap: 7px;
+  font-size: 1.08rem; font-weight: 800; white-space: nowrap; min-width: 0; }
+.timer-title svg { color: var(--accent); flex: 0 0 auto; }
+.timer-suggested-wrap { position: relative; display: inline-flex; }
+.timer-suggested { display: inline-flex; align-items: center; gap: 5px;
+  background: var(--surface-3); border: 1px solid var(--border);
+  border-radius: 999px; padding: 4px 8px 4px 11px;
+  font-size: .9rem; font-weight: 700; color: var(--accent);
+  white-space: nowrap; }
+.timer-info-button { background: transparent; border: 0; padding: 0;
+  width: 22px; height: 22px; border-radius: 50%; color: var(--accent);
+  font-size: 1rem; line-height: 1; display: inline-flex;
+  align-items: center; justify-content: center; }
+.timer-info-box { position: absolute; left: 50%; bottom: calc(100% + 8px);
+  transform: translateX(-50%); z-index: 5; white-space: nowrap;
+  background: var(--surface); color: var(--text);
+  border: 1px solid var(--border-strong); border-radius: 10px;
+  padding: 7px 11px; font-size: .88rem; font-weight: 600;
+  box-shadow: 0 10px 26px rgba(0,0,0,0.45); }
+.timer-clock-group { margin-left: auto; display: inline-flex;
+  align-items: center; gap: 8px; flex: 0 0 auto; }
+.timer .timer-clock { font-size: 2.35rem; line-height: 1; text-align: center;
+  min-width: 3.1ch; }
+.timer-adjust { width: 52px; height: 52px; padding: 4px 0; border-radius: 14px;
+  background: var(--surface-3); color: var(--accent);
+  border: 1px solid var(--border-strong);
+  display: flex; flex-direction: column; align-items: center;
+  justify-content: center; gap: 0; line-height: 1.05; flex: 0 0 auto; }
+.timer-adjust span:first-child { font-size: 1.25rem; font-weight: 800; }
+.timer-adjust span:last-child { font-size: .78rem; font-weight: 700; }
+.timer-controls { display: flex; align-items: center; gap: 10px;
+  flex-wrap: nowrap; min-width: 0; }
+.timer-presets { display: inline-flex; gap: 6px; flex-wrap: nowrap; min-width: 0; }
+.timer-preset { min-width: 52px; padding: 9px 10px; font-size: .95rem;
+  font-weight: 700; white-space: nowrap; }
+.timer-preset.selected { background: var(--accent); color: var(--on-accent); }
+.timer-actions { margin-left: auto; display: inline-flex; gap: 8px;
+  align-items: center; flex: 0 0 auto;
+  border-left: 1px solid var(--border); padding-left: 12px; }
+.timer-play, .timer-pause, .timer-stop { width: 46px; height: 46px; }
+.timer-play:disabled { opacity: 1; }
+
+@media (max-width: 480px) {
+  .timer { padding-left: 12px; padding-right: 12px; }
+  .timer-main { gap: 6px; }
+  .timer-title { font-size: 1rem; gap: 5px; }
+  .timer-title svg { width: 19px; height: 19px; }
+  .timer-suggested { padding: 3px 6px 3px 9px; font-size: .85rem; }
+  .timer-clock-group { gap: 5px; }
+  .timer .timer-clock { font-size: 2rem; }
+  .timer-adjust { width: 46px; height: 48px; }
+  .timer-controls { gap: 6px; }
+  .timer-presets { gap: 5px; }
+  .timer-preset { min-width: 46px; padding: 8px 6px; font-size: .9rem; }
+  .timer-actions { gap: 6px; padding-left: 8px; }
+  .timer-play, .timer-pause, .timer-stop { width: 41px; height: 41px; }
+}
+
+@media (min-width: 900px) {
+  .area-nav-account { margin-top: auto; }
+  .timer { bottom: 12px; }
 }

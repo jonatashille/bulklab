@@ -1,14 +1,17 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import {
-  DAY_LABELS, cleanSets, clusterReading, copyPreviousSeries,
+  DAY_LABELS, REST_TIMER_PRESETS, REST_TIMER_STEP_SEC,
+  adjustRemainingSeconds, cleanSets, clusterReading, copyPreviousSeries,
   countedSets, dayAutoCompletes, dayFocusLabel, ensureOtherSidePerSet,
-  initialSets, initialTrainingDay, isExecutionFinished, isRecordComplete,
+  formatRestClock, initialSets, initialTrainingDay, isExecutionFinished,
+  isRecordComplete,
   isRecordConcluded, isWeekUnlocked, ladderShownSteps, ladderTotal,
   lastRecordFor, maxLoad, openWeek, parseWeeksOpenPreference,
   personalRecord, plannedDate, prescriptionLabel, pushWeek,
-  recordSaveStatus, resolveRecordDisplay, seriesNumberForRow,
-  setDividerAfter, setsVolume, skipWeek, swapDays, techniqueAppliesToRow,
+  recordSaveStatus, resolveRecordDisplay, restTimerProgress,
+  seriesNumberForRow, setDividerAfter, setsVolume, skipWeek,
+  suggestedRestSeconds, swapDays, techniqueAppliesToRow,
   techniqueRecordFields, techniqueTagLabel, validateTechniques,
   weekSummary, weeksOpenPreferenceValue, withTechniqueParamDefaults,
   youtubeEmbedUrl,
@@ -111,17 +114,37 @@ const numOrNull = (v: string): number | null => {
   return Number.isFinite(n) ? n : null;
 };
 
-// ---------------- Cronômetro de descanso ----------------
+// ---------------- Relógio de descanso ----------------
+// Especificação de Jonatas em 28/12/2026 (com mockup): sempre
+// visível e fixo na parte inferior da tela do exercício, tempo da
+// planilha carregado e selecionado (faixa nasce no maior), botões
+// 30/60/90/120, ±15s ao lado do relógio, barra de progresso e
+// play/pausa/stop. Fora da tela do exercício ele some (o componente
+// continua montado no App: fechar a folha não mata a contagem nem
+// os apitos agendados).
 
-export function RestTimer() {
+type TimerPhase = "idle" | "running" | "paused" | "finished";
+
+export function RestTimer({ suggestedSeconds, contextKey, visible }: {
+  suggestedSeconds: number | null;
+  contextKey: string | null;
+  visible: boolean;
+}) {
   const rootRef = useRef<HTMLElement | null>(null);
+  const [phase, setPhase] = useState<TimerPhase>("idle");
+  const [selected, setSelected] = useState(60);
+  const [remaining, setRemaining] = useState(60);
+  const [total, setTotal] = useState(60);
   const [endsAt, setEndsAt] = useState<number | null>(null);
-  const [remaining, setRemaining] = useState<number | null>(null);
   const [pausedMs, setPausedMs] = useState<number | null>(null);
-  const [custom, setCustom] = useState("");
+  const [infoOpen, setInfoOpen] = useState(false);
   const wakeRef = useRef<{ release: () => Promise<void> } | null>(null);
   const audioRef = useRef<{ ctx: AudioContext; nodes: OscillatorNode[] } | null>(null);
   const warnedRef = useRef(false);
+  const phaseRef = useRef(phase);
+  phaseRef.current = phase;
+  const appliedContextRef = useRef<string | null>(null);
+  const pendingSuggestedRef = useRef<number | null>(null);
 
   const cancelBeeps = useCallback(() => {
     for (const node of audioRef.current?.nodes ?? []) {
@@ -134,7 +157,8 @@ export function RestTimer() {
   // Apitos agendados no relógio do Web Audio já no toque de iniciar:
   // 1 apito faltando 5s; ao zerar, 2 curtos + 1 longo, volume alto.
   // Agendar (em vez de criar o som no fim) é o que dá chance de tocar
-  // mesmo se a tela bloquear durante o descanso.
+  // mesmo se a tela bloquear durante o descanso. Ajustar com ±15s
+  // reagenda tudo a partir do novo tempo restante.
   const scheduleBeeps = useCallback((seconds: number) => {
     cancelBeeps();
     try {
@@ -181,42 +205,155 @@ export function RestTimer() {
     nav.wakeLock?.request("screen").then((lock) => { wakeRef.current = lock; }).catch(() => undefined);
   }, []);
 
-  const stop = useCallback(() => {
-    setEndsAt(null);
-    setRemaining(null);
-    setPausedMs(null);
-    cancelBeeps();
-    void wakeRef.current?.release().catch(() => undefined);
+  const releaseWakeLock = useCallback((delayMs = 0) => {
+    const lock = wakeRef.current;
     wakeRef.current = null;
-  }, [cancelBeeps]);
+    if (!lock) return;
+    if (delayMs > 0) {
+      window.setTimeout(() => void lock.release().catch(() => undefined), delayMs);
+    } else {
+      void lock.release().catch(() => undefined);
+    }
+  }, []);
 
-  const start = useCallback((seconds: number) => {
+  const begin = useCallback((seconds: number, totalSec: number) => {
     if (seconds <= 0) return;
     warnedRef.current = seconds <= 5;
     setPausedMs(null);
     setEndsAt(Date.now() + seconds * 1000);
     setRemaining(Math.ceil(seconds));
+    setTotal(totalSec);
+    setPhase("running");
     scheduleBeeps(seconds);
     acquireWakeLock();
   }, [scheduleBeeps, acquireWakeLock]);
 
+  const finish = useCallback(() => {
+    if (pendingSuggestedRef.current !== null) {
+      setSelected(pendingSuggestedRef.current);
+      pendingSuggestedRef.current = null;
+    }
+    setRemaining(0);
+    setEndsAt(null);
+    setPausedMs(null);
+    setPhase("finished");
+    navigator.vibrate?.([300, 100, 300, 100, 600]);
+    // Só libera a tela depois da sequência final (2 curtos + 1
+    // longo ≈ 1,2s): liberar no zero deixava o sistema apagar/
+    // suspender o áudio antes dos apitos do fim.
+    releaseWakeLock(2000);
+  }, [releaseWakeLock]);
+
+  // Abrir um exercício carrega o tempo da planilha já selecionado.
+  // Reabrir o mesmo exercício não desfaz uma seleção manual; com a
+  // contagem correndo/pausada, o descanso em andamento não é
+  // interrompido — o tempo do novo exercício vale ao parar/zerar.
+  useEffect(() => {
+    if (!contextKey) {
+      setInfoOpen(false);
+      return;
+    }
+    if (appliedContextRef.current === contextKey) return;
+    appliedContextRef.current = contextKey;
+    setInfoOpen(false);
+    const seconds = suggestedSeconds ?? 60;
+    if (phaseRef.current === "idle" || phaseRef.current === "finished") {
+      pendingSuggestedRef.current = null;
+      setSelected(seconds);
+      setRemaining(seconds);
+      setTotal(seconds);
+      setPhase("idle");
+    } else {
+      pendingSuggestedRef.current = seconds;
+    }
+  }, [contextKey, suggestedSeconds]);
+
+  // Selecionar outro tempo atualiza o relógio: parado/pausado troca
+  // o restante; correndo, recomeça a contagem no novo tempo.
+  const selectPreset = (seconds: number) => {
+    pendingSuggestedRef.current = null;
+    setSelected(seconds);
+    setInfoOpen(false);
+    if (phase === "running") {
+      begin(seconds, seconds);
+    } else if (phase === "paused") {
+      setPausedMs(seconds * 1000);
+      setRemaining(seconds);
+      setTotal(seconds);
+    } else {
+      cancelBeeps();
+      setRemaining(seconds);
+      setTotal(seconds);
+      setPhase("idle");
+    }
+  };
+
+  // ±15s: ajusta o restante sem ficar negativo. Correndo, reagenda
+  // os apitos (5s e zero) para o novo fim; subtrair até zerar
+  // encerra o descanso com a sequência final.
+  const adjust = (deltaSec: number) => {
+    if (phase === "running" && endsAt !== null) {
+      const leftMs = endsAt - Date.now() + deltaSec * 1000;
+      if (leftMs <= 0) {
+        scheduleBeeps(0);
+        finish();
+        return;
+      }
+      warnedRef.current = leftMs <= 5000;
+      setEndsAt(Date.now() + leftMs);
+      setRemaining(Math.ceil(leftMs / 1000));
+      setTotal((current) => Math.max(current, Math.ceil(leftMs / 1000)));
+      scheduleBeeps(leftMs / 1000);
+    } else if (phase === "paused" && pausedMs !== null) {
+      const leftMs = Math.max(0, pausedMs + deltaSec * 1000);
+      setPausedMs(leftMs);
+      setRemaining(Math.ceil(leftMs / 1000));
+      setTotal((current) => Math.max(current, Math.ceil(leftMs / 1000)));
+    } else {
+      const next = adjustRemainingSeconds(remaining, deltaSec);
+      setRemaining(next);
+      setTotal((current) => Math.max(current, next));
+      if (phase === "finished" && next > 0) setPhase("idle");
+    }
+  };
+
+  const play = () => {
+    if (phase === "paused" && pausedMs !== null) {
+      begin(pausedMs / 1000, total);
+    } else if (phase !== "running") {
+      if (remaining > 0) begin(remaining, total);
+      else begin(selected, selected);
+    }
+  };
+
   // Pausar cancela os apitos agendados e solta a tela; retomar
   // reagenda os apitos (5s e zero) a partir do tempo que restava.
-  const pause = useCallback(() => {
+  // Pausado, o ícone continua pause (destacado) — tocar retoma.
+  const pause = () => {
+    if (phase === "paused") { play(); return; }
     if (endsAt === null) return;
     const leftMs = Math.max(0, endsAt - Date.now());
     setPausedMs(leftMs);
     setRemaining(Math.ceil(leftMs / 1000));
     setEndsAt(null);
+    setPhase("paused");
     cancelBeeps();
-    void wakeRef.current?.release().catch(() => undefined);
-    wakeRef.current = null;
-  }, [endsAt, cancelBeeps]);
+    releaseWakeLock();
+  };
 
-  const resume = useCallback(() => {
-    if (pausedMs === null) return;
-    start(pausedMs / 1000);
-  }, [pausedMs, start]);
+  // Stop interrompe e restaura o tempo selecionado.
+  const stop = () => {
+    const seconds = pendingSuggestedRef.current ?? selected;
+    pendingSuggestedRef.current = null;
+    setSelected(seconds);
+    setEndsAt(null);
+    setPausedMs(null);
+    setRemaining(seconds);
+    setTotal(seconds);
+    setPhase("idle");
+    cancelBeeps();
+    releaseWakeLock();
+  };
 
   // Se a tela apagar e voltar durante o descanso, retoma o Wake Lock.
   useEffect(() => {
@@ -236,74 +373,110 @@ export function RestTimer() {
         warnedRef.current = true;
         navigator.vibrate?.(200);
       }
-      if (left <= 0) {
-        setRemaining(0);
-        setEndsAt(null);
-        setPausedMs(null);
-        navigator.vibrate?.([300, 100, 300, 100, 600]);
-        // Só libera a tela depois da sequência final (2 curtos + 1
-        // longo ≈ 1,2s): liberar no zero deixava o sistema apagar/
-        // suspender o áudio antes dos apitos do fim.
-        const lock = wakeRef.current;
-        wakeRef.current = null;
-        window.setTimeout(() => void lock?.release().catch(() => undefined), 2000);
-      } else {
-        setRemaining(left);
-      }
+      if (left <= 0) finish();
+      else setRemaining(left);
     };
     tick();
     const id = window.setInterval(tick, 250);
     return () => window.clearInterval(id);
-  }, [endsAt]);
+  }, [endsAt, finish]);
 
-  // A lista e a folha reservam a altura atual do cronômetro
-  // (--timer-h): ele nunca cobre card nem campo, parado ou correndo.
+  // A folha reserva a altura atual do relógio (--timer-h): ele nunca
+  // cobre campo de série/reps/carga. Escondido, a reserva é zero.
   useEffect(() => {
     const el = rootRef.current;
     if (!el) return;
     const publish = () => document.documentElement.style
-      .setProperty("--timer-h", `${el.offsetHeight}px`);
+      .setProperty("--timer-h", visible ? `${el.offsetHeight}px` : "0px");
     publish();
     const observer = new ResizeObserver(publish);
     observer.observe(el);
     return () => observer.disconnect();
-  }, []);
+  }, [visible]);
 
-  const running = endsAt !== null || pausedMs !== null;
-  const mmss = remaining === null ? "--:--"
-    : `${Math.floor(remaining / 60)}:${String(remaining % 60).padStart(2, "0")}`;
+  // Tempo sugerido fora dos botões fixos (ex.: 45s) entra como opção
+  // própria selecionada, sem arredondar o que a planilha prescreveu.
+  const options = [...REST_TIMER_PRESETS];
+  if (suggestedSeconds !== null && !options.includes(suggestedSeconds)) {
+    options.push(suggestedSeconds);
+    options.sort((a, b) => a - b);
+  }
+  const progress = restTimerProgress(remaining, total);
+
   return (
-    <section ref={rootRef}
-      className={running ? "card timer timer-running" : "card timer timer-idle"}
-      data-timer-state={running ? "running" : "idle"}
-      aria-label="Cronômetro de descanso">
-      <div className="timer-head">
-        <span className="timer-clock" role="timer">{mmss}</span>
+    <section ref={rootRef} hidden={!visible}
+      className={`card timer timer-${phase}`}
+      data-timer-state={phase}
+      aria-label="Relógio de descanso">
+      <div className="timer-progress" aria-hidden="true">
+        <div className="timer-progress-bar" style={{ width: `${progress * 100}%` }} />
       </div>
-      <div className="timer-shortcuts">
-        {[30, 60, 90].map((s) => (
-          <button key={s} type="button" className="chip" onClick={() => start(s)}>{s}s</button>
-        ))}
-        <span className="row timer-custom">
-          <input type="number" min={1} placeholder="segundos" aria-label="Tempo ajustável em segundos"
-            value={custom} onChange={(e) => setCustom(e.target.value)} />
-          {/* Play, pausa e stop juntos embaixo. Pausado, o pause
-              continua pause (só destacado) — tocar de novo retoma. */}
+      <div className="timer-main">
+        <div className="timer-title">
+          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+            strokeWidth="1.9" strokeLinecap="round" aria-hidden="true">
+            <path d="M10 2.5h4M12 2.5v3" />
+            <circle cx="12" cy="13.5" r="8" />
+            <path d="M12 9.5v4l2.8 1.8" />
+          </svg>
+          <span>Descanso</span>
+          {suggestedSeconds !== null && (
+            <span className="timer-suggested-wrap">
+              <span className="timer-suggested">
+                {suggestedSeconds} s
+                <button type="button" className="timer-info-button"
+                  aria-label="Sobre o tempo sugerido"
+                  aria-expanded={infoOpen}
+                  onClick={() => setInfoOpen((open) => !open)}>ⓘ</button>
+              </span>
+              {infoOpen && (
+                <span className="timer-info-box" role="status">Tempo da planilha</span>
+              )}
+            </span>
+          )}
+        </div>
+        <div className="timer-clock-group">
+          <button type="button" className="timer-adjust"
+            aria-label={`Diminuir ${REST_TIMER_STEP_SEC} segundos`}
+            onClick={() => adjust(-REST_TIMER_STEP_SEC)}>
+            <span aria-hidden="true">−</span>
+            <span aria-hidden="true">{REST_TIMER_STEP_SEC}s</span>
+          </button>
+          <span className="timer-clock" role="timer">{formatRestClock(remaining)}</span>
+          <button type="button" className="timer-adjust"
+            aria-label={`Aumentar ${REST_TIMER_STEP_SEC} segundos`}
+            onClick={() => adjust(REST_TIMER_STEP_SEC)}>
+            <span aria-hidden="true">+</span>
+            <span aria-hidden="true">{REST_TIMER_STEP_SEC}s</span>
+          </button>
+        </div>
+      </div>
+      <div className="timer-controls">
+        <div className="timer-presets" role="group" aria-label="Tempo de descanso">
+          {options.map((seconds) => (
+            <button key={seconds} type="button"
+              className={selected === seconds
+                ? "chip timer-preset selected" : "chip timer-preset"}
+              aria-pressed={selected === seconds}
+              onClick={() => selectPreset(seconds)}>{seconds}s</button>
+          ))}
+        </div>
+        <div className="timer-actions">
           <button type="button" className="timer-play"
-            aria-label="Iniciar tempo"
-            title="Iniciar"
-            onClick={() => (pausedMs !== null ? resume() : start(numOrNull(custom) ?? 0))}>
+            aria-label="Iniciar tempo" title="Iniciar"
+            disabled={phase === "running"}
+            onClick={play}>
             <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
               <path d="M7 4.5v15l13-7.5-13-7.5Z" />
             </svg>
           </button>
           <button type="button"
-            className={pausedMs !== null ? "timer-pause active" : "timer-pause"}
-            aria-label={pausedMs !== null ? "Retomar tempo" : "Pausar tempo"}
-            aria-pressed={pausedMs !== null}
-            title={pausedMs !== null ? "Retomar" : "Pausar"}
-            disabled={endsAt === null && pausedMs === null}
-            onClick={() => (pausedMs !== null ? resume() : pause())}>
+            className={phase === "paused" ? "timer-pause active" : "timer-pause"}
+            aria-label={phase === "paused" ? "Retomar tempo" : "Pausar tempo"}
+            aria-pressed={phase === "paused"}
+            title={phase === "paused" ? "Retomar" : "Pausar"}
+            disabled={phase !== "running" && phase !== "paused"}
+            onClick={pause}>
             <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
               <rect x="6" y="4.5" width="4" height="15" rx="1" />
               <rect x="14" y="4.5" width="4" height="15" rx="1" />
@@ -311,13 +484,13 @@ export function RestTimer() {
           </button>
           <button type="button" className="timer-stop"
             aria-label="Parar" title="Parar"
-            disabled={endsAt === null && pausedMs === null}
+            disabled={phase === "idle" && remaining === selected && pendingSuggestedRef.current === null}
             onClick={stop}>
             <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
               <rect x="5.5" y="5.5" width="13" height="13" rx="2" />
             </svg>
           </button>
-        </span>
+        </div>
       </div>
     </section>
   );
@@ -493,6 +666,37 @@ export default function Training() {
     () => data.items.filter((i) => i.day_id === planDay?.id).sort((a, b) => a.position - b.position),
     [data.items, planDay],
   );
+  // Relógio de descanso: só na tela do exercício (folha aberta).
+  // Avisa o App qual exercício está aberto e o tempo sugerido pela
+  // planilha (faixa nasce no maior; bi/tri-set usa o descanso do
+  // conjunto). Fechar a folha avisa null e o relógio some, sem
+  // matar uma contagem em andamento.
+  useEffect(() => {
+    const groupItems = editing
+      ? dayItems.filter((i) => editing.includes(i.id)) : [];
+    const groupRest = groupItems
+      .map((item) => suggestedRestSeconds({ groupRestSec: item.group_rest_sec }))
+      .find((seconds) => seconds !== null) ?? null;
+    const candidates = groupRest !== null ? [groupRest] : groupItems
+      .map((item) => suggestedRestSeconds({
+        restMin: item.rest_min, restMax: item.rest_max,
+      }))
+      .filter((seconds): seconds is number => seconds !== null);
+    window.dispatchEvent(new CustomEvent("bulklab:exercise-timer", {
+      detail: groupItems.length > 0 ? {
+        key: groupItems.map((i) => i.id).join(","),
+        suggestedSeconds: candidates.length > 0 ? Math.max(...candidates) : null,
+      } : null,
+    }));
+    return () => {
+      window.dispatchEvent(new CustomEvent("bulklab:exercise-timer", { detail: null }));
+    };
+    // Só a abertura/fechamento da folha importa: salvar um registro
+    // com a folha aberta não pode recarregar o tempo sugerido por
+    // cima de uma seleção manual.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [editing]);
+
   const dayRecords = data.records.filter((r) => r.execution_day_id === execDay?.id);
   const recordOf = (itemId: string) => dayRecords.find((r) => r.plan_item_id === itemId) ?? null;
   const dayOwn = data.execOwn.filter((o) => o.execution_day_id === execDay?.id)

@@ -233,31 +233,99 @@ test("treino: execução, registro com drop, semana seguinte e offline", async (
   await page.getByRole("dialog").getByRole("button", { name: "Descrição da técnica Drop-Set" }).click();
   await expect(page.getByRole("dialog").getByText("Queda sem pausa.")).toBeVisible();
   await expect(page.getByRole("button", { name: "+ Aquecimento" })).toHaveCount(0);
-  // Cronômetro sem botão do exercício/tempo proposto: só 30/60/90 e
-  // o campo livre, parte de baixo centralizada.
-  await expect(page.locator(".timer").getByRole("button", { name: /Supino Reto:/ })).toHaveCount(0);
-  await expect(page.locator(".timer").getByRole("button", { name: "30s", exact: true })).toBeVisible();
-  await expect(page.locator(".timer").getByRole("button", { name: "90s", exact: true })).toBeVisible();
-  await expect(page.locator(".timer").getByRole("button", { name: "120s", exact: true })).toHaveCount(0);
-  await expect(page.getByText(/Técnicas feitas/)).toHaveCount(0);
-  // Descanso desligado na configuração: divisor entre as séries é só
-  // a linha, sem texto e sem "descanso sugerido".
-  await expect(page.getByRole("dialog").locator(".set-divider")).toHaveCount(1);
-  await expect(page.getByRole("dialog").getByText(/descanso/)).toHaveCount(0);
-  // Cronômetro continua visível com o modal aberto, sem os textos
-  // "Descanso"/"início manual" e com o relógio centralizado e maior.
-  await expect(page.locator(".timer")).toBeVisible();
-  await expect(page.locator(".timer").getByText("Descanso", { exact: true })).toHaveCount(0);
-  await expect(page.locator(".timer").getByText("início manual")).toHaveCount(0);
-  const clock = page.getByRole("timer");
-  const clockBox = await clock.boundingBox();
-  const timerBox2 = await page.locator(".timer").boundingBox();
-  expect(Math.abs((clockBox!.x + clockBox!.width / 2)
-    - (timerBox2!.x + timerBox2!.width / 2))).toBeLessThanOrEqual(2);
-  // Parado, o cronômetro é compacto (relógio menor); correndo, cresce.
-  expect(parseFloat(await clock.evaluate((el) => getComputedStyle(el).fontSize)))
-    .toBeLessThan(32);
-  await expect(page.locator(".timer")).toHaveAttribute("data-timer-state", "idle");
+  // Relógio de descanso novo (28/12/2026): tempo da planilha
+  // carregado e selecionado — faixa 60–90s nasce no maior, 90s —
+  // botões 30/60/90/120, sem campo livre, ⓘ "Tempo da planilha".
+  const timer = page.locator(".timer");
+  await expect(timer).toBeVisible();
+  await expect(timer.getByText("Descanso", { exact: true })).toBeVisible();
+  await expect(timer.locator(".timer-suggested")).toContainText("90 s");
+  await expect(page.getByRole("timer")).toHaveText("01:30");
+  for (const preset of ["30s", "60s", "90s", "120s"]) {
+    await expect(timer.getByRole("button", { name: preset, exact: true })).toBeVisible();
+  }
+  await expect(timer.getByRole("button", { name: "90s", exact: true }))
+    .toHaveAttribute("aria-pressed", "true");
+  await expect(timer.getByRole("button", { name: "60s", exact: true }))
+    .toHaveAttribute("aria-pressed", "false");
+  await expect(page.getByLabel("Tempo ajustável em segundos")).toHaveCount(0);
+  await timer.getByRole("button", { name: "Sobre o tempo sugerido" }).click();
+  await expect(timer.getByText("Tempo da planilha", { exact: true })).toBeVisible();
+  await timer.getByRole("button", { name: "Sobre o tempo sugerido" }).click();
+  await expect(timer.getByText("Tempo da planilha", { exact: true })).toHaveCount(0);
+  // Selecionar outro tempo atualiza o relógio, um só selecionado.
+  await timer.getByRole("button", { name: "60s", exact: true }).click();
+  await expect(page.getByRole("timer")).toHaveText("01:00");
+  await expect(timer.getByRole("button", { name: "60s", exact: true }))
+    .toHaveAttribute("aria-pressed", "true");
+  await expect(timer.getByRole("button", { name: "90s", exact: true }))
+    .toHaveAttribute("aria-pressed", "false");
+  // ±15s ao lado do relógio, sem ficar negativo.
+  await timer.getByRole("button", { name: "Aumentar 15 segundos" }).click();
+  await expect(page.getByRole("timer")).toHaveText("01:15");
+  await timer.getByRole("button", { name: "Diminuir 15 segundos" }).click();
+  await expect(page.getByRole("timer")).toHaveText("01:00");
+  // Relógio grande e legível; play/pausa/stop juntos embaixo.
+  expect(parseFloat(await page.getByRole("timer")
+    .evaluate((el) => getComputedStyle(el).fontSize))).toBeGreaterThanOrEqual(32);
+  const playBox = await page.getByRole("button", { name: "Iniciar tempo" }).boundingBox();
+  const pauseBox = await page.getByRole("button", { name: "Pausar tempo" }).boundingBox();
+  const stopBox = await page.getByRole("button", { name: "Parar" }).boundingBox();
+  expect(Math.abs(playBox!.y - pauseBox!.y)).toBeLessThanOrEqual(2);
+  expect(Math.abs(pauseBox!.y - stopBox!.y)).toBeLessThanOrEqual(2);
+  expect(stopBox!.x).toBeGreaterThan(pauseBox!.x);
+  // Play inicia; barra de progresso diminui; pausa congela (ícone
+  // continua pause, destacado); retomar segue; stop restaura o
+  // tempo selecionado.
+  await page.getByRole("button", { name: "Iniciar tempo" }).click();
+  await expect(timer).toHaveAttribute("data-timer-state", "running");
+  await page.waitForTimeout(1300);
+  const progressWidth = await timer.locator(".timer-progress-bar")
+    .evaluate((el) => parseFloat((el as HTMLElement).style.width));
+  expect(progressWidth).toBeLessThan(100);
+  expect(progressWidth).toBeGreaterThan(0);
+  await page.getByRole("button", { name: "Pausar tempo" }).click();
+  const resumeButton = page.getByRole("button", { name: "Retomar tempo" });
+  await expect(resumeButton).toHaveClass(/active/);
+  await expect(resumeButton).toHaveAttribute("aria-pressed", "true");
+  expect(await resumeButton.locator("svg rect").count()).toBe(2);
+  expect(await resumeButton.locator("svg path").count()).toBe(0);
+  const pausedClock = await page.getByRole("timer").textContent();
+  await page.waitForTimeout(1300);
+  await expect(page.getByRole("timer")).toHaveText(pausedClock!);
+  await resumeButton.click();
+  await page.waitForTimeout(1300);
+  await expect(page.getByRole("timer")).not.toHaveText(pausedClock!);
+  await page.getByRole("button", { name: "Parar" }).click();
+  await expect(timer).toHaveAttribute("data-timer-state", "idle");
+  await expect(page.getByRole("timer")).toHaveText("01:00");
+  // Padrão de apitos agendado: 1 faltando 5s; ao zerar, 2 curtos +
+  // 1 longo. ±15s correndo reagenda para o novo fim.
+  await page.evaluate(() => {
+    (window as unknown as { __beeps: unknown[] }).__beeps = [];
+  });
+  await timer.getByRole("button", { name: "30s", exact: true }).click();
+  await page.getByRole("button", { name: "Iniciar tempo" }).click();
+  await timer.getByRole("button", { name: "Diminuir 15 segundos" }).click();
+  await expect(page.getByRole("timer")).toHaveText(/00:1[45]/);
+  const beeps = (await page.evaluate(() =>
+    (window as unknown as { __beeps: { start: number; stop: number; frequency: number }[] }).__beeps))
+    .filter((b) => b.frequency >= 600 && b.stop !== null); // fora keep-alive e cancelamentos
+  // Último agendamento (depois do −15s): aviso aos 10s, fim aos 15s.
+  const lastBeeps = beeps.slice(-4);
+  expect(lastBeeps.map((b) => b.frequency)).toEqual([660, 880, 880, 880]);
+  const offsets = lastBeeps.map((b) => Math.round((b.start - 100) * 100) / 100);
+  expect(offsets[0]).toBeGreaterThan(9);
+  expect(offsets[0]).toBeLessThan(11);
+  expect(offsets[1]).toBeGreaterThan(14);
+  expect(offsets[1]).toBeLessThan(16);
+  const durations = lastBeeps.map((b) => Math.round((b.stop - b.start) * 100) / 100);
+  expect(durations[0]).toBeCloseTo(0.25, 1); // aviso dos 5s
+  expect(durations[1]).toBeCloseTo(0.2, 1); // curto
+  expect(durations[2]).toBeCloseTo(0.2, 1); // curto
+  expect(durations[3]).toBeGreaterThan(0.6); // longo
+  await page.getByRole("button", { name: "Parar" }).click();
+  await expect(page.getByRole("timer")).toHaveText("00:30");
   await page.getByLabel("Repetições da série 1").fill("10");
   await page.getByLabel("Carga da série 1").fill("80");
   await page.getByLabel("Repetições da série 2").fill("8");
@@ -277,67 +345,12 @@ test("treino: execução, registro com drop, semana seguinte e offline", async (
   await expect(page.getByText("Comentário do dia salvo.")).toBeVisible();
   await expect(page.getByText(/volume 1\.800 kg|volume 1800 kg/)).toBeVisible();
 
-  // Cronômetro fixo na base da viewport (tela larga: 12px de respiro,
-  // coluna de navegação à esquerda), sem conteúdo vazando por baixo.
-  const timerBox = await page.locator(".timer").boundingBox();
-  const viewport = page.viewportSize()!;
-  expect(timerBox).not.toBeNull();
-  expect(Math.abs(timerBox!.y + timerBox!.height - (viewport.height - 12))).toBeLessThanOrEqual(1);
-  const navBox = await page.locator(".area-nav").boundingBox();
-  expect(navBox!.x).toBe(0);
-  expect(navBox!.width).toBe(220);
-  expect(await page.locator(".timer").evaluate((el) => getComputedStyle(el).position)).toBe("fixed");
-
-  // Aeróbico prescrito e cronômetro.
+  // Fora da tela do exercício o relógio some: na lista do dia ele
+  // não fica sobre tudo. Sem menu hambúrguer.
+  await expect(page.locator(".timer")).toBeHidden();
+  await expect(page.getByRole("button", { name: "Abrir menu" })).toHaveCount(0);
   await page.getByRole("button", { name: "Marcar feito" }).click();
   await expect(page.getByText(/Bike.*feito/)).toBeVisible();
-  await page.getByRole("button", { name: "60s", exact: true }).click();
-  await expect(page.getByRole("timer")).toHaveText(/1:00|0:59/);
-  await expect(page.locator(".timer")).toHaveAttribute("data-timer-state", "running");
-  expect(parseFloat(await page.getByRole("timer")
-    .evaluate((el) => getComputedStyle(el).fontSize))).toBeGreaterThanOrEqual(32);
-  // Play, pausa e stop juntos na parte de baixo do cronômetro.
-  const playBox = await page.getByRole("button", { name: "Iniciar tempo" }).boundingBox();
-  const pauseBox = await page.getByRole("button", { name: "Pausar tempo" }).boundingBox();
-  const stopBox = await page.getByRole("button", { name: "Parar" }).boundingBox();
-  expect(Math.abs(playBox!.y - pauseBox!.y)).toBeLessThanOrEqual(2);
-  expect(Math.abs(pauseBox!.y - stopBox!.y)).toBeLessThanOrEqual(2);
-  expect(stopBox!.x).toBeGreaterThan(pauseBox!.x);
-  // Pausa ⏸ congela a contagem; pausado, o ícone continua pause
-  // (dois risquinhos, destacado), sem virar um segundo play.
-  await page.getByRole("button", { name: "Pausar tempo" }).click();
-  const resumeButton = page.getByRole("button", { name: "Retomar tempo" });
-  await expect(resumeButton).toHaveClass(/active/);
-  await expect(resumeButton).toHaveAttribute("aria-pressed", "true");
-  expect(await resumeButton.locator("svg rect").count()).toBe(2);
-  expect(await resumeButton.locator("svg path").count()).toBe(0);
-  const pausedClock = await page.getByRole("timer").textContent();
-  await page.waitForTimeout(1300);
-  await expect(page.getByRole("timer")).toHaveText(pausedClock!);
-  await resumeButton.click();
-  await page.waitForTimeout(1300);
-  await expect(page.getByRole("timer")).not.toHaveText(pausedClock!);
-  await page.getByRole("button", { name: "Parar" }).click();
-
-  // Padrão de apitos: 1 faltando 5s; ao zerar, 2 curtos + 1 longo.
-  await page.evaluate(() => {
-    (window as unknown as { __beeps: unknown[] }).__beeps = [];
-  });
-  await page.getByLabel("Tempo ajustável em segundos").fill("6");
-  // Play ▶ em ícone, sem o texto "Iniciar tempo" na tela.
-  await expect(page.getByText("Iniciar tempo", { exact: true })).toHaveCount(0);
-  await page.getByRole("button", { name: "Iniciar tempo" }).click();
-  const beeps = (await page.evaluate(() =>
-    (window as unknown as { __beeps: { start: number; stop: number; frequency: number }[] }).__beeps))
-    .filter((b) => b.frequency >= 600); // fora o keep-alive silencioso
-  expect(beeps.map((b) => b.frequency)).toEqual([660, 880, 880, 880]);
-  expect(beeps.map((b) => Math.round((b.start - 100) * 100) / 100)).toEqual([1, 6, 6.25, 6.5]);
-  const durations = beeps.map((b) => Math.round((b.stop - b.start) * 100) / 100);
-  expect(durations[0]).toBeCloseTo(0.25, 1); // aviso dos 5s
-  expect(durations[1]).toBeCloseTo(0.2, 1); // curto
-  expect(durations[2]).toBeCloseTo(0.2, 1); // curto
-  expect(durations[3]).toBeGreaterThan(0.6); // longo
-  await page.getByRole("button", { name: "Parar" }).click();
 
   // Dia já concluído sozinho liberou a semana 2; comentário gravado.
   expect(tables.execution_days.some((d) => d.comment === "Treino forte hoje")).toBe(true);

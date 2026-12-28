@@ -90,14 +90,23 @@ test("celular: planilhas, montador, edição de item e catálogo sem overflow", 
   await expect(page.getByRole("heading", { name: "Planilhas" })).toBeVisible();
   await expectNoHorizontalOverflow(page, "lista de planilhas");
 
-  await page.getByRole("button", { name: "Abrir menu" }).click();
-  await expect(page.locator(".drawer").getByRole("button", { name: "Planilhas", exact: true })).toBeVisible();
-  await expect(page.locator(".drawer").getByRole("button", { name: "Catálogo", exact: true })).toBeVisible();
-  // Barra inferior sempre visível no celular, com as três áreas.
+  // Sem menu hambúrguer: "Conta e tema" na barra inferior abre como
+  // tela própria, sem relógio por cima e com Sair acessível.
+  await expect(page.getByRole("button", { name: "Abrir menu" })).toHaveCount(0);
+  await expect(page.locator(".timer")).toBeHidden();
+  await page.locator(".area-nav").getByRole("button", { name: "Conta e tema" }).click();
+  await expect(page.getByRole("heading", { name: "Conta e tema", exact: true })).toBeVisible();
+  await expect(page.locator(".account-screen")).toContainText(email);
+  await expect(page.locator(".timer")).toBeHidden();
+  await expect(page.getByRole("button", { name: "Sair", exact: true })).toBeVisible();
+  await expect(page.locator(".theme-toggle")).toBeVisible();
+  // Barra inferior sempre visível no celular, com as três áreas e
+  // Conta e tema.
   await expect(page.locator(".area-nav")).toBeVisible();
   await expect(page.locator(".area-nav").getByRole("button", { name: "Treino", exact: true })).toBeVisible();
-  await expectNoHorizontalOverflow(page, "menu lateral");
-  await page.locator(".drawer").getByRole("button", { name: "Planilhas", exact: true }).click();
+  await expectNoHorizontalOverflow(page, "conta e tema");
+  await page.locator(".area-nav").getByRole("button", { name: "Planilhas", exact: true }).click();
+  await expect(page.getByRole("heading", { name: "Planilhas" })).toBeVisible();
 
   await page.getByRole("button", { name: "+ Nova planilha" }).click();
   await expect(page.getByLabel("Nome da planilha")).toBeVisible();
@@ -233,26 +242,19 @@ test("celular: registro com queda compacto, sem overflow, e PWA instalável", as
   });
   expect(cardGap).toBeGreaterThanOrEqual(10);
 
-  // Cronômetro fixo acima da barra inferior (64px) no celular,
-  // sem cobrir o último card.
-  const timerBox = await page.locator(".timer").boundingBox();
-  expect(timerBox).not.toBeNull();
-  expect(Math.abs(timerBox!.y + timerBox!.height - (844 - 64))).toBeLessThanOrEqual(1);
+  // Fora da tela do exercício o relógio some: na lista do dia só a
+  // barra inferior fica na base, sem cobrir o último card.
+  await expect(page.locator(".timer")).toBeHidden();
   const navBox = await page.locator(".area-nav").boundingBox();
   expect(Math.abs(navBox!.y + navBox!.height - 844)).toBeLessThanOrEqual(1);
-
-  // Rolando até o fim da lista, o cronômetro continua fixo no rodapé
-  // da viewport (não sobe junto com a página) e o último card não fica
-  // escondido atrás dele.
   await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight));
   await page.waitForTimeout(300);
-  const scrolledTimer = await page.locator(".timer").boundingBox();
-  expect(Math.abs(scrolledTimer!.y + scrolledTimer!.height - (844 - 64))).toBeLessThanOrEqual(1);
+  await expect(page.locator(".timer")).toBeHidden();
   const lastCardBottom = await page.evaluate(() => {
     const cards = [...document.querySelectorAll<HTMLElement>(".exercise-card")];
     return cards[cards.length - 1].getBoundingClientRect().bottom;
   });
-  expect(lastCardBottom).toBeLessThanOrEqual(scrolledTimer!.y + 1);
+  expect(lastCardBottom).toBeLessThanOrEqual(navBox!.y + 1);
   await page.evaluate(() => window.scrollTo(0, 0));
 
   // Tocar no card abre o registro em modal; sem ícone grande de lápis.
@@ -263,11 +265,15 @@ test("celular: registro com queda compacto, sem overflow, e PWA instalável", as
   await page.locator(".exercise-card").first().click();
   await expect(page.getByRole("dialog")).toBeVisible();
   await expect(page.getByLabel("Repetições da queda 1 da série 1")).toBeVisible();
-  // Com a folha aberta, a barra inferior some e o cronômetro
-  // desce para a base, visível acima do modal.
+  // Com a folha aberta, a barra inferior some e o relógio de
+  // descanso aparece fixo na base, visível acima do modal, com o
+  // tempo da planilha (60–90s nasce no maior) já selecionado.
   await expect(page.locator(".area-nav")).toBeHidden();
   const modalTimer = await page.locator(".timer").boundingBox();
   expect(Math.abs(modalTimer!.y + modalTimer!.height - 844)).toBeLessThanOrEqual(1);
+  await expect(page.getByRole("timer")).toHaveText("01:30");
+  await expect(page.locator(".timer").getByRole("button", { name: "90s", exact: true }))
+    .toHaveAttribute("aria-pressed", "true");
 
   // Campos compactos: altura de input normal, nunca quadradão.
   const heights = await page.evaluate(() =>
@@ -291,6 +297,7 @@ test("celular: registro com queda compacto, sem overflow, e PWA instalável", as
   // Fechar o modal volta exatamente para o mesmo lugar da lista.
   await page.getByRole("button", { name: "Fechar registro" }).click();
   await expect(page.getByRole("dialog")).toHaveCount(0);
+  await expect(page.locator(".timer")).toBeHidden();
   await page.waitForTimeout(200);
   const scrollAfter = await page.evaluate(() => window.scrollY);
   expect(Math.abs(scrollAfter - scrollBefore)).toBeLessThanOrEqual(2);

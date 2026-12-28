@@ -31,18 +31,31 @@ type InstallPrompt = Event & {
 
 export default function App() {
   const [state, setState] = useState<State>({ kind: "loading" });
-  const [area, setArea] = useState<"catalog" | "plans" | "training">(initialArea);
+  const [area, setArea] = useState<"catalog" | "plans" | "training" | "account">(initialArea);
   const navigatedRef = useRef(false);
-  const [menuOpen, setMenuOpen] = useState(false);
   const [sheetOpen, setSheetOpen] = useState(false);
+  // Exercício aberto na folha de registro (relógio de descanso):
+  // fora da tela do exercício o relógio some, inclusive em
+  // "Conta e tema". Quem avisa é a tela de Treino.
+  const [exerciseTimer, setExerciseTimer] = useState<{
+    key: string; suggestedSeconds: number | null;
+  } | null>(null);
 
   // Folha de registro aberta: a barra inferior some no celular e o
   // cronômetro desce para a base. Quem avisa é a tela de Treino.
   useEffect(() => {
     const onSheet = (event: Event) =>
       setSheetOpen(Boolean((event as CustomEvent<boolean>).detail));
+    const onExerciseTimer = (event: Event) =>
+      setExerciseTimer(
+        (event as CustomEvent<{ key: string; suggestedSeconds: number | null } | null>)
+          .detail);
     window.addEventListener("bulklab:sheet", onSheet);
-    return () => window.removeEventListener("bulklab:sheet", onSheet);
+    window.addEventListener("bulklab:exercise-timer", onExerciseTimer);
+    return () => {
+      window.removeEventListener("bulklab:sheet", onSheet);
+      window.removeEventListener("bulklab:exercise-timer", onExerciseTimer);
+    };
   }, []);
   const [theme, setTheme] = useState<ThemePreference>(loadThemePreference);
   const themeRef = useRef(theme);
@@ -58,7 +71,7 @@ export default function App() {
   useEffect(() => watchSystemTheme(() => themeRef.current), []);
   const [installPrompt, setInstallPrompt] = useState<InstallPrompt | null>(null);
 
-  // Convite de instalação do PWA: só aparece no menu quando o
+  // Convite de instalação do PWA: só aparece em Conta e tema quando o
   // navegador oferece instalar (e some depois de instalado).
   useEffect(() => {
     const onPrompt = (event: Event) => {
@@ -79,7 +92,6 @@ export default function App() {
     await installPrompt.prompt();
     const choice = await installPrompt.userChoice;
     if (choice.outcome === "accepted") setInstallPrompt(null);
-    setMenuOpen(false);
   };
 
   useEffect(() => {
@@ -133,7 +145,7 @@ export default function App() {
   };
 
   if (state.kind === "signed-in") {
-    const go = (next: "catalog" | "plans" | "training") => { navigatedRef.current = true; setArea(next); setMenuOpen(false); };
+    const go = (next: "catalog" | "plans" | "training" | "account") => { navigatedRef.current = true; setArea(next); };
     const areas = [
       { key: "training" as const, label: "Treino" },
       { key: "plans" as const, label: "Planilhas" },
@@ -142,50 +154,48 @@ export default function App() {
     return (
       <main className={sheetOpen ? "catalog app-shell sheet-open" : "catalog app-shell"}>
         <header className="app-header">
-          <button type="button" className="icon-button" aria-label="Abrir menu"
-            aria-expanded={menuOpen} onClick={() => setMenuOpen(true)}>☰</button>
-          <h1>{area === "plans" ? "Planilhas" : area === "training" ? "Treino" : "Catálogo"}</h1>
+          <h1>{area === "plans" ? "Planilhas"
+            : area === "training" ? "Treino"
+            : area === "account" ? "Conta e tema" : "Catálogo"}</h1>
           <img className="logo-mini" src="/logo.png" alt="" />
         </header>
-        {menuOpen && (
-          <>
-            <button type="button" className="drawer-overlay" aria-label="Fechar menu"
-              onClick={() => setMenuOpen(false)} />
-            <nav className="drawer" aria-label="Funções do app">
-              <div className="drawer-head">
-                <img className="logo-small" src="/logo.png" alt="BulkLab" />
-                <div>
-                  <p className="drawer-title">BulkLab</p>
-                  <p className="hint">{state.email}</p>
-                </div>
-              </div>
-              <button type="button" className={area === "plans" ? "drawer-item active" : "drawer-item"}
-                onClick={() => go("plans")}>Planilhas</button>
-              <button type="button" className={area === "catalog" ? "drawer-item active" : "drawer-item"}
-                onClick={() => go("catalog")}>Catálogo</button>
-              <button type="button" className={area === "training" ? "drawer-item active" : "drawer-item"}
-                onClick={() => go("training")}>Treino</button>
-              <button type="button" className="drawer-item" disabled>Histórico · em breve</button>
-              <ThemePicker value={theme} onChange={chooseTheme} />
-              <div className="drawer-foot">
-                {installPrompt && (
-                  <button type="button" className="drawer-item" onClick={() => void install()}>
-                    ⬇ Instalar app
-                  </button>
-                )}
-                <button type="button" className="drawer-item" onClick={() => void signOut()}>Sair</button>
-              </div>
-            </nav>
-          </>
-        )}
         <div className="app-content">
           {area === "plans"
             ? <Plans onGoTraining={() => go("training")} />
-            : area === "training" ? <Training /> : <Catalog embedded />}
+            : area === "training" ? <Training />
+            : area === "account" ? (
+              <section className="card account-screen" aria-label="Conta e tema">
+                <div className="account-head">
+                  <img className="logo-small" src="/logo.png" alt="BulkLab" />
+                  <div>
+                    <p className="account-title">BulkLab</p>
+                    <p className="hint">{state.email}</p>
+                  </div>
+                </div>
+                <button type="button" className="account-item" disabled>
+                  Histórico · em breve
+                </button>
+                <div className="account-theme">
+                  <span>Tema</span>
+                  <ThemePicker value={theme} onChange={chooseTheme} />
+                </div>
+                <div className="account-foot">
+                  {installPrompt && (
+                    <button type="button" className="account-item"
+                      onClick={() => void install()}>
+                      ⬇ Instalar app
+                    </button>
+                  )}
+                  <button type="button" className="account-item"
+                    onClick={() => void signOut()}>Sair</button>
+                </div>
+              </section>
+            ) : <Catalog embedded />}
         </div>
         {/* Barra inferior no celular; coluna fixa em tela larga.
-            Trocar de área não desmonta o cronômetro (ele mora aqui,
-            fora das telas): contagem e apitos sobrevivem. */}
+            O relógio mora aqui, fora das telas: fechar a folha ou
+            trocar de área esconde, mas não desmonta — contagem e
+            apitos agendados sobrevivem. */}
         <nav className="area-nav" aria-label="Áreas do app">
           <div className="area-nav-brand">
             <img className="logo-small" src="/logo.png" alt="" />
@@ -200,8 +210,12 @@ export default function App() {
               <span>{item.label}</span>
             </button>
           ))}
-          <button type="button" className="area-nav-item area-nav-account"
-            onClick={() => setMenuOpen(true)}>
+          <button type="button"
+            className={area === "account"
+              ? "area-nav-item area-nav-account active"
+              : "area-nav-item area-nav-account"}
+            aria-current={area === "account" ? "page" : undefined}
+            onClick={() => go("account")}>
             <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor"
               strokeWidth="1.8" strokeLinecap="round" aria-hidden="true">
               <circle cx="12" cy="8" r="4" />
@@ -210,7 +224,10 @@ export default function App() {
             <span>Conta e tema</span>
           </button>
         </nav>
-        <RestTimer />
+        <RestTimer
+          suggestedSeconds={exerciseTimer?.suggestedSeconds ?? null}
+          contextKey={exerciseTimer?.key ?? null}
+          visible={area === "training" && exerciseTimer !== null} />
       </main>
     );
   }

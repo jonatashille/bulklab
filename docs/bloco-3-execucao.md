@@ -430,3 +430,54 @@ Fora deste lote, para discutir depois: campos pré-preenchidos em
 cinza, atalho do descanso prescrito/±15s no cronômetro, Salvar
 escondido (o botão Salvar continua visível), logo nova, descrição
 da técnica fora do card e "Nova planilha" no fim da lista.
+
+## Relógio de descanso novo (28/12/2026)
+
+Jonatas especificou o relógio com mockup, substituindo decisões
+anteriores (o item 1 da lista das 21h de 27/12 — só 30/60/90 +
+campo livre, sem atalho do exercício — e o item 5 do lote 1):
+o atalho do tempo prescrito volta, o campo de segundos livre sai
+e o ±15s entra.
+
+1. **Só na tela do exercício**: relógio sempre visível e fixo na
+   parte inferior da folha de registro, mesmo rolando, sem cobrir
+   campos de séries/reps/carga (a folha reserva `--timer-h`).
+   Fora dela some — lista do dia, Planilhas, Catálogo e
+   "Conta e tema". O componente continua montado no App: fechar a
+   folha ou trocar de área esconde, mas não mata contagem nem
+   apitos agendados; reabrir o exercício mostra o restante.
+2. **Tempo da planilha carregado e selecionado**: faixa nasce no
+   maior tempo (60–90s → 90s); só o mínimo preenchido vale como
+   tempo único; bi/tri-set usa o descanso do conjunto. Ao lado de
+   "Descanso", o tempo sugerido (ex.: "90 s") e o ícone ⓘ, que
+   abre um box só com "Tempo da planilha". Sugerido fora dos
+   botões fixos (ex.: 45s) entra como opção própria selecionada,
+   sem arredondar a prescrição. Sem prescrição, nasce em 60s.
+   Reabrir o mesmo exercício não desfaz seleção manual; abrir
+   outro com a contagem correndo não interrompe o descanso — o
+   tempo novo vale ao parar/zerar.
+3. **Botões 30s/60s/90s/120s**, um só selecionado com destaque
+   verde do padrão; selecionar outro atualiza o relógio (correndo,
+   recomeça a contagem no novo tempo).
+4. **MM:SS grande e legível**, barra de progresso verde diminuindo
+   conforme o descanso passa.
+5. **−15s/+15s** imediatamente à esquerda e à direita do relógio;
+   o restante nunca fica negativo. Ajustar correndo reagenda os
+   apitos para o novo fim; subtrair até zerar encerra com a
+   sequência final.
+6. **Play** inicia/retoma, **Pause** pausa mantendo o restante
+   (ícone continua pause, destacado — tocar retoma), **Stop**
+   interrompe e restaura o tempo selecionado.
+7. **Apitos como estavam**: 1 faltando 5s; ao zerar, 2 curtos +
+   1 longo em volume alto, parando sozinho. Mesma mecânica que
+   funciona no aparelho: agendados no Web Audio ao iniciar,
+   keep-alive silencioso e Wake Lock até depois do último apito.
+8. **Sem menu hambúrguer**: "Conta e tema" fica na barra inferior
+   (celular) e na coluna (tela larga) e abre como tela própria,
+   sem relógio por cima — tema, instalar o PWA e Sair acessíveis.
+   A gaveta lateral saiu.
+9. Regras puras em `packages/core/src/rest-timer.ts`
+   (`suggestedRestSeconds`, `adjustRemainingSeconds`,
+   `restTimerProgress`, `formatRestClock`), cobertura 100%;
+   Playwright cobre relógio novo, ⓘ, ±15s reagendando apitos,
+   Conta e tema sem relógio e sem hambúrguer.

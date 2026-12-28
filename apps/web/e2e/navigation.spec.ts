@@ -1,8 +1,10 @@
 import { expect, test } from "@playwright/test";
 
 // Lote 1 da interface (28/12/2026) com Supabase mockado: barra
-// inferior no celular e coluna fixa em tela larga, cronômetro
-// sobrevivendo à troca de área, grade de semanas recolhível com
+// inferior no celular e coluna fixa em tela larga, relógio de
+// descanso só na tela do exercício (contagem sobrevivendo a fechar
+// a folha/trocar de área), Conta e tema como tela sem relógio nem
+// hambúrguer, grade de semanas recolhível com
 // preferência salva, selo "Agora" + halter, ⚠️ mantido, planilha
 // em uso primeiro e folha de registro à direita em tela larga.
 test.use({ viewport: { width: 390, height: 844 } });
@@ -97,8 +99,8 @@ test("lote 1: navegação, cronômetro entre áreas, semanas e em uso", async ({
   await page.route("**/rest/v1/rpc/import_seed_plans", (route) =>
     route.fulfill({ body: "0", contentType: "application/json" }));
 
-  // Mock de Web Audio para conferir que trocar de área não cancela
-  // os apitos agendados.
+  // Mock de Web Audio para conferir que fechar a folha/trocar de
+  // área não cancela os apitos agendados.
   await page.addInitScript(() => {
     const w = window as unknown as { __beeps: unknown[] };
     w.__beeps = [];
@@ -170,22 +172,48 @@ test("lote 1: navegação, cronômetro entre áreas, semanas e em uso", async ({
   await expect(page.getByRole("button", { name: /Semanas/ })).toBeVisible();
   await expect(page.getByRole("button", { name: "Semana 1, atual" })).toHaveCount(0);
 
-  // Cronômetro compacto parado, maior correndo, só 30/60/90 + livre.
-  await expect(page.locator(".timer")).toHaveAttribute("data-timer-state", "idle");
-  await expect(page.locator(".timer").getByRole("button", { name: "30s", exact: true })).toBeVisible();
-  await expect(page.locator(".timer").getByRole("button", { name: "60s", exact: true })).toBeVisible();
-  await expect(page.locator(".timer").getByRole("button", { name: "90s", exact: true })).toBeVisible();
-  await page.getByRole("button", { name: "60s", exact: true }).click();
-  await expect(page.getByRole("timer")).toHaveText(/1:00|0:59/);
-  await expect(page.locator(".timer")).toHaveAttribute("data-timer-state", "running");
+  // Relógio de descanso novo: fora da tela do exercício ele some
+  // (lista do dia, Planilhas, Catálogo, Conta e tema) e não há
+  // menu hambúrguer.
+  await expect(page.locator(".timer")).toBeHidden();
+  await expect(page.getByRole("button", { name: "Abrir menu" })).toHaveCount(0);
+  await expect(nav.getByRole("button", { name: "Conta e tema" })).toBeVisible();
+
+  // Na tela do exercício: tempo da planilha carregado e selecionado
+  // (faixa 60–90s nasce no maior), botões 30/60/90/120, ⓘ e ±15s.
+  await page.locator(".exercise-card").first().click();
+  const dialogTimer = page.getByRole("dialog", { name: /Registrar Supino Reto/ });
+  await expect(dialogTimer).toBeVisible();
+  const timer = page.locator(".timer");
+  await expect(timer).toBeVisible();
+  await expect(timer.getByText("Descanso", { exact: true })).toBeVisible();
+  await expect(timer.locator(".timer-suggested")).toContainText("90 s");
+  await expect(page.getByRole("timer")).toHaveText("01:30");
+  await expect(timer.getByRole("button", { name: "90s", exact: true }))
+    .toHaveAttribute("aria-pressed", "true");
+  await expect(timer.getByRole("button", { name: "120s", exact: true })).toBeVisible();
+  await expect(page.getByLabel("Tempo ajustável em segundos")).toHaveCount(0);
+  await timer.getByRole("button", { name: "Sobre o tempo sugerido" }).click();
+  await expect(timer.getByText("Tempo da planilha", { exact: true })).toBeVisible();
+  await timer.getByRole("button", { name: "60s", exact: true }).click();
+  await expect(page.getByRole("timer")).toHaveText("01:00");
+  await timer.getByRole("button", { name: "Aumentar 15 segundos" }).click();
+  await expect(page.getByRole("timer")).toHaveText("01:15");
+  await timer.getByRole("button", { name: "Diminuir 15 segundos" }).click();
+  await expect(page.getByRole("timer")).toHaveText("01:00");
+  await page.getByRole("button", { name: "Iniciar tempo" }).click();
+  await expect(timer).toHaveAttribute("data-timer-state", "running");
   const beepsBefore = await page.evaluate(() =>
     (window as unknown as { __beeps: unknown[] }).__beeps.length);
 
-  // Trocar de área NÃO mata o cronômetro: contagem e apitos seguem.
+  // Fechar a folha esconde o relógio, mas a contagem e os apitos
+  // agendados sobrevivem; trocar de área também não mata nada.
+  await page.getByRole("button", { name: "Fechar registro" }).click();
+  await expect(dialogTimer).toHaveCount(0);
+  await expect(timer).toBeHidden();
   await nav.getByRole("button", { name: "Planilhas", exact: true }).click();
   await expect(page.getByRole("heading", { name: "Planilhas", exact: true })).toBeVisible();
-  await expect(page.locator(".timer")).toBeVisible();
-  await expect(page.getByRole("timer")).toHaveText(/0:5\d/);
+  await expect(timer).toBeHidden();
   // Planilha em uso primeiro na lista, marcada, com atalho.
   const firstPlan = page.locator("li.card").first();
   await expect(firstPlan).toContainText("Planilha B");
@@ -193,15 +221,30 @@ test("lote 1: navegação, cronômetro entre áreas, semanas e em uso", async ({
   await expect(firstPlan.getByRole("button", { name: "Ir ao treino" })).toBeVisible();
   await nav.getByRole("button", { name: "Catálogo", exact: true }).click();
   await expect(page.getByRole("heading", { name: "Catálogo", exact: true })).toBeVisible();
-  await expect(page.locator(".timer")).toBeVisible();
-  await expect(page.getByRole("timer")).toHaveText(/0:5\d/);
+  await expect(timer).toBeHidden();
+  // Conta e tema como tela própria: sem relógio por cima, tema,
+  // sair acessíveis.
+  await nav.getByRole("button", { name: "Conta e tema" }).click();
+  await expect(page.getByRole("heading", { name: "Conta e tema", exact: true })).toBeVisible();
+  await expect(timer).toBeHidden();
+  await expect(page.locator(".account-screen")).toContainText(email);
+  await expect(page.locator(".theme-toggle")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Sair", exact: true })).toBeVisible();
   const beepsAfter = await page.evaluate(() =>
     (window as unknown as { __beeps: unknown[] }).__beeps.length);
   expect(beepsAfter).toBe(beepsBefore);
+  // Voltar ao exercício: o relógio reaparece com a contagem andando.
   await nav.getByRole("button", { name: "Treino", exact: true }).click();
-  await expect(page.getByRole("timer")).toHaveText(/0:5\d/);
+  await page.locator(".exercise-card").first().click();
+  await expect(dialogTimer).toBeVisible();
+  await expect(timer).toBeVisible();
+  await expect(timer).toHaveAttribute("data-timer-state", "running");
+  await expect(page.getByRole("timer")).toHaveText(/00:5\d/);
   await page.getByRole("button", { name: "Parar" }).click();
-  await expect(page.locator(".timer")).toHaveAttribute("data-timer-state", "idle");
+  await expect(timer).toHaveAttribute("data-timer-state", "idle");
+  await expect(page.getByRole("timer")).toHaveText("01:00");
+  await page.getByRole("button", { name: "Fechar registro" }).click();
+  await expect(dialogTimer).toHaveCount(0);
 
   // Atalho "Ir ao treino" da planilha em uso.
   await nav.getByRole("button", { name: "Planilhas", exact: true }).click();
@@ -209,10 +252,10 @@ test("lote 1: navegação, cronômetro entre áreas, semanas e em uso", async ({
     .getByRole("button", { name: "Ir ao treino" }).click();
   await expect(page.getByRole("heading", { name: "Treino", exact: true })).toBeVisible();
 
-  // Folha no celular: barra some, cronômetro na base, Salvar visível,
+  // Folha no celular: barra some, relógio na base, Salvar visível,
   // ⚠️ na etiqueta e na série onde a técnica vale.
   await page.locator(".exercise-card").first().click();
-  const dialog = page.getByRole("dialog", { name: /Registrar Supino Reto/ });
+  const dialog = dialogTimer;
   await expect(dialog).toBeVisible();
   await expect(nav).toBeHidden();
   const sheetTimer = await page.locator(".timer").boundingBox();
