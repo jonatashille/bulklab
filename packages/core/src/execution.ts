@@ -1,5 +1,6 @@
 // Bloco 3: regras puras da execução e do registro.
 // A tela e o banco usam estas regras; nada aqui depende de rede.
+import { techniqueAppliesToSet, type TechniqueScope } from "./plans.js";
 
 export type ExecutionStatus = "active" | "paused" | "completed";
 export type DayStatus = "pending" | "completed" | "incomplete" | "skipped";
@@ -378,6 +379,53 @@ export function copyPreviousSeries(sets: RecordedSet[], targetIndex: number): Re
     };
   }
   return out;
+}
+
+/**
+ * Número da série a que uma linha do registro pertence, para decidir
+ * onde a técnica vale: série normal é o seu ordinal; série extra vem
+ * depois das prescritas (total de normais + ordinal da extra); outro
+ * lado pertence à série (normal ou extra) logo acima dele.
+ * Aquecimento e outro lado órfão (sem série acima) não têm número.
+ */
+export function seriesNumberForRow(kinds: SetKind[], index: number): number | null {
+  const kind = kinds[index];
+  if (kind === "warmup") return null;
+  if (kind === "normal") {
+    return kinds.slice(0, index + 1).filter((k) => k === "normal").length;
+  }
+  if (kind === "extra") {
+    const totalNormal = kinds.filter((k) => k === "normal").length;
+    return totalNormal + kinds.slice(0, index + 1).filter((k) => k === "extra").length;
+  }
+  for (let i = index - 1; i >= 0; i -= 1) {
+    if (kinds[i] === "normal" || kinds[i] === "extra") {
+      return seriesNumberForRow(kinds, i);
+    }
+  }
+  return null;
+}
+
+/**
+ * A técnica vale nesta linha do registro? Série prescrita e seu outro
+ * lado seguem o escopo prescrito. Série extra (e o outro lado dela) é
+ * outra série feita do mesmo jeito: técnica do exercício inteiro ou
+ * da última série vale nela também — leitura do Cluster, escada,
+ * quedas e ⚠️ acompanham a extra. Técnica de uma série específica só
+ * vale na extra se o número dela for o prescrito. Aquecimento nunca.
+ */
+export function techniqueAppliesToRow(
+  technique: { scope: TechniqueScope; setIndex: number | null },
+  kind: SetKind,
+  seriesNumber: number | null,
+  totalSets: number,
+): boolean {
+  if (kind === "warmup" || seriesNumber === null) return false;
+  if (seriesNumber > totalSets) {
+    return technique.scope === "exercise" || technique.scope === "last_set"
+      || technique.setIndex === seriesNumber;
+  }
+  return techniqueAppliesToSet(technique, seriesNumber, totalSets);
 }
 
 /**

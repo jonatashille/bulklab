@@ -416,6 +416,9 @@ test("treino: execução, registro com drop, semana seguinte e offline", async (
   // Copiar série anterior: um botão só, embaixo da série completa,
   // copiando os dois lados de uma vez (não linha a linha).
   await expect(page.getByRole("button", { name: "Copiar série anterior" })).toHaveCount(1);
+  await expect(page.getByRole("button", { name: "Copiar série anterior" }))
+    .toHaveText("Copiar anterior");
+  await expect(page.locator(".copy-previous svg")).toHaveCount(1);
   await page.getByLabel("Repetições da série 1").fill("10");
   await page.getByLabel("Carga da série 1").fill("20");
   await page.getByLabel("Repetições da outro lado da série 1").fill("10");
@@ -439,7 +442,16 @@ test("treino: execução, registro com drop, semana seguinte e offline", async (
   const copyBox = await page.getByRole("button", { name: "Copiar série anterior" }).boundingBox();
   const repsBox = await page.getByLabel("Repetições da série 2").boundingBox();
   expect(Math.abs(copyBox!.x - repsBox!.x)).toBeLessThanOrEqual(2);
+  // Série extra herda as quedas prescritas (drop da última série vale
+  // nela e no outro lado dela), com ⚠️ no rótulo.
+  await page.getByRole("button", { name: "+ Extra" }).click();
+  await expect(page.getByLabel("Repetições da queda 1 da extra")).toBeVisible();
+  await expect(page.getByLabel("Repetições da queda 1 da outro lado da série 3")).toBeVisible();
+  const extraLabels = await page.locator(".set-block .set-label").allTextContents();
+  expect(extraLabels.map((t) => t.trim().replace(/\s+/g, " "))).toContain("Extra ⚠️");
   await page.getByRole("button", { name: "Fechar", exact: true }).click();
+  await page.getByRole("alertdialog", { name: "Salvar alterações?" })
+    .getByRole("button", { name: "Fechar sem salvar" }).click();
 
   // Escada da Tensão Progressiva: degraus prescritos montados, marca
   // até onde foi, parcial do próximo e total calculado; + Degrau
@@ -451,6 +463,10 @@ test("treino: execução, registro com drop, semana seguinte e offline", async (
   await page.getByLabel("Reps parciais do próximo degrau da série 1").fill("2");
   await expect(page.getByText(/Escada até o degrau 3 de 4 prescritos · parcial 2 · total 8 reps/)).toBeVisible();
   await page.getByLabel("Carga da série 1").fill("20");
+  // Série extra herda a escada: degraus montados nela também.
+  await page.getByRole("button", { name: "+ Extra" }).click();
+  await expect(page.getByRole("button", { name: "Degrau 4 da extra" })).toBeVisible();
+  await page.getByRole("button", { name: "Remover extra" }).click();
   await page.getByRole("button", { name: "Salvar Rosca Direta" }).click();
   const ladderSaved = tables.execution_records[tables.execution_records.length - 1] as {
     status: string; sets: { reps: number; ladder?: { step: number; partial: number } }[];
@@ -474,6 +490,16 @@ test("treino: execução, registro com drop, semana seguinte e offline", async (
   await page.getByLabel("Repetições da série 2").fill("15");
   await expect(page.locator(".cluster-reading")).toHaveCount(3);
   await expect(page.locator(".cluster-reading").nth(2)).toHaveText("= 5 blocos de 3");
+  // Série extra herda o Cluster: ⚠️ no rótulo e leitura curta nela
+  // e no outro lado dela.
+  await page.getByRole("button", { name: "+ Extra" }).click();
+  await page.getByLabel("Repetições da extra").fill("10");
+  await page.getByLabel("Repetições da outro lado da série 3").fill("12");
+  await expect(page.locator(".cluster-reading")).toHaveCount(5);
+  await expect(page.locator(".cluster-reading").nth(3)).toHaveText("= 3 blocos de 3 + 1");
+  await expect(page.locator(".cluster-reading").nth(4)).toHaveText("= 4 blocos de 3");
+  const clusterLabels = await page.locator(".set-block .set-label").allTextContents();
+  expect(clusterLabels.map((t) => t.trim().replace(/\s+/g, " "))).toContain("Extra ⚠️");
   await page.getByRole("button", { name: "Fechar", exact: true }).click();
   await page.getByRole("alertdialog", { name: "Salvar alterações?" })
     .getByRole("button", { name: "Fechar sem salvar" }).click();

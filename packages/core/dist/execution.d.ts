@@ -1,3 +1,4 @@
+import { type TechniqueScope } from "./plans.js";
 export type ExecutionStatus = "active" | "paused" | "completed";
 export type DayStatus = "pending" | "completed" | "incomplete" | "skipped";
 export type SetKind = "normal" | "warmup" | "extra" | "other_side";
@@ -147,6 +148,26 @@ export declare function ensureOtherSidePerSet(sets: RecordedSet[]): RecordedSet[
  */
 export declare function copyPreviousSeries(sets: RecordedSet[], targetIndex: number): RecordedSet[];
 /**
+ * Número da série a que uma linha do registro pertence, para decidir
+ * onde a técnica vale: série normal é o seu ordinal; série extra vem
+ * depois das prescritas (total de normais + ordinal da extra); outro
+ * lado pertence à série (normal ou extra) logo acima dele.
+ * Aquecimento e outro lado órfão (sem série acima) não têm número.
+ */
+export declare function seriesNumberForRow(kinds: SetKind[], index: number): number | null;
+/**
+ * A técnica vale nesta linha do registro? Série prescrita e seu outro
+ * lado seguem o escopo prescrito. Série extra (e o outro lado dela) é
+ * outra série feita do mesmo jeito: técnica do exercício inteiro ou
+ * da última série vale nela também — leitura do Cluster, escada,
+ * quedas e ⚠️ acompanham a extra. Técnica de uma série específica só
+ * vale na extra se o número dela for o prescrito. Aquecimento nunca.
+ */
+export declare function techniqueAppliesToRow(technique: {
+    scope: TechniqueScope;
+    setIndex: number | null;
+}, kind: SetKind, seriesNumber: number | null, totalSets: number): boolean;
+/**
  * Divisor entre dois blocos do registro: entre um lado e o outro do
  * unilateral não há descanso nem linha ("none") — descanso entre lados
  * só se um dia for explícito na prescrição. Entre séries, divisor com
@@ -207,11 +228,15 @@ export interface ClusterReading {
     /** Reps no bloco em que quebrou (0 = fechou exato). */
     remainder: number;
     label: string;
+    /** Leitura curta para embaixo da série: "= 5 blocos de 3 + 1". */
+    shortLabel: string;
 }
 /**
  * Leitura do total de reps em blocos de Cluster: 16 reps em blocos de
  * 3 = "5 blocos de 3 + 1 onde quebrou"; fechando exato, sem o resto.
- * Total ausente/não positivo ou bloco menor que 1 não tem leitura.
+ * A leitura curta ("= 5 blocos de 3 + 1") vai embaixo de cada série,
+ * sem repetir a parte fixa da técnica. Total ausente/não positivo ou
+ * bloco menor que 1 não tem leitura.
  */
 export declare function clusterReading(totalReps: number | null, blockReps: number): ClusterReading | null;
 export interface SyncOp {

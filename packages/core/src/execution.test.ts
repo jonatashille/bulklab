@@ -5,7 +5,8 @@ import {
   isExecutionFinished, isRecordComplete, isRecordConcluded, isWeekClosed, isWeekUnlocked,
   ladderMetric, ladderShownSteps, ladderTotal, lastRecordFor, maxLoad,
   nextOp, openWeek, personalRecord, plannedDate, pushWeek, recordSaveStatus,
-  setDividerAfter, setsVolume, skipWeek, swapDays, techniqueComboKey, weekSummary,
+  seriesNumberForRow, setDividerAfter, setsVolume, skipWeek, swapDays,
+  techniqueAppliesToRow, techniqueComboKey, weekSummary,
   type ExecutionDayLike, type RecordedSet, type SyncOp,
 } from "./execution.js";
 
@@ -527,5 +528,37 @@ describe("leitura de Cluster", () => {
     expect(clusterReading(16, 0)).toBeNull();
     expect(clusterReading(16, -1)).toBeNull();
     expect(clusterReading(16, Number.NaN)).toBeNull();
+  });
+});
+
+describe("técnica na série extra", () => {
+  const kinds = ["warmup", "normal", "other_side", "normal", "other_side",
+    "extra", "other_side", "extra"] as const;
+  it("número da série de cada linha, extra depois das prescritas", () => {
+    expect(kinds.map((_, i) => seriesNumberForRow([...kinds], i)))
+      .toEqual([null, 1, 1, 2, 2, 3, 3, 4]);
+    expect(seriesNumberForRow(["other_side"], 0)).toBeNull();
+  });
+  it("extra e outro lado dela herdam técnica do exercício e da última série", () => {
+    const exercise = { scope: "exercise" as const, setIndex: null };
+    const last = { scope: "last_set" as const, setIndex: null };
+    expect(techniqueAppliesToRow(exercise, "extra", 3, 2)).toBe(true);
+    expect(techniqueAppliesToRow(exercise, "other_side", 3, 2)).toBe(true);
+    expect(techniqueAppliesToRow(last, "extra", 3, 2)).toBe(true);
+    expect(techniqueAppliesToRow(last, "other_side", 3, 2)).toBe(true);
+  });
+  it("técnica de série específica só vale na extra de mesmo número", () => {
+    expect(techniqueAppliesToRow({ scope: "set", setIndex: 2 }, "extra", 3, 2)).toBe(false);
+    expect(techniqueAppliesToRow({ scope: "set", setIndex: 3 }, "extra", 3, 2)).toBe(true);
+  });
+  it("série prescrita segue o escopo; aquecimento e órfão nunca", () => {
+    const last = { scope: "last_set" as const, setIndex: null };
+    expect(techniqueAppliesToRow(last, "normal", 1, 2)).toBe(false);
+    expect(techniqueAppliesToRow(last, "normal", 2, 2)).toBe(true);
+    expect(techniqueAppliesToRow(last, "other_side", 2, 2)).toBe(true);
+    expect(techniqueAppliesToRow(
+      { scope: "exercise", setIndex: null }, "warmup", null, 2)).toBe(false);
+    expect(techniqueAppliesToRow(
+      { scope: "exercise", setIndex: null }, "other_side", null, 2)).toBe(false);
   });
 });

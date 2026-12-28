@@ -367,3 +367,17 @@ Dois erros encontrados por Jonatas testando o deploy da lista das 21h:
    Esc/tocar fora da pergunta) volta ao registro sem fechar nada. Saiu
    a mensagem no rodapé que só trocava os botões e parecia não fazer
    nada ao tocar no ✕.
+3. **Série extra herda a técnica**: a leitura do Cluster não aparecia
+   na linha Extra (só nas séries prescritas e no outro lado dela).
+   A extra é outra série feita do mesmo jeito: técnica do exercício
+   inteiro ou da última série vale nela e no outro lado dela —
+   leitura do Cluster, escada da Tensão Progressiva, quedas
+   prescritas de drop-set/rest e ⚠️ no rótulo (inclusive no resumo
+   do card). Técnica de uma série específica só vale na extra de
+   mesmo número; aquecimento nunca. Regras puras
+   `seriesNumberForRow` e `techniqueAppliesToRow` no core, com
+   testes; a extra já nasce com as quedas que valem nela.
+4. **Botão de copiar mais clean**: "Copiar série anterior" virou
+   ícone de copiar (duas folhas, monocromático) + "Copiar anterior",
+   mantendo o alinhamento à esquerda com o campo de reps. O nome
+   acessível e o tooltip continuam "Copiar série anterior".

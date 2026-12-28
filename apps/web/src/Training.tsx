@@ -7,8 +7,8 @@ import {
   isRecordConcluded, isWeekUnlocked, ladderShownSteps, ladderTotal,
   lastRecordFor, maxLoad, openWeek, personalRecord, plannedDate,
   prescriptionLabel, pushWeek, recordSaveStatus, resolveRecordDisplay,
-  setDividerAfter, setsVolume, skipWeek, swapDays, techniqueAppliesToSet,
-  techniqueRecordFields, weekSummary,
+  seriesNumberForRow, setDividerAfter, setsVolume, skipWeek, swapDays,
+  techniqueAppliesToRow, techniqueRecordFields, weekSummary,
   validateTechniques, withTechniqueParamDefaults, youtubeEmbedUrl,
   type DayStatus, type ExecutionStatus, type PrescribedTechnique,
   type RecordDisplayOverrides, type RecordedSet, type RecordStatus,
@@ -912,11 +912,11 @@ export default function Training() {
                                   <span className="hint">
                                     {(() => {
                                       const totalNormal = record.sets.filter((x) => x.kind === "normal").length;
-                                      let normalNumber = 0;
-                                      return record.sets.map((set) => {
-                                        if (set.kind === "normal") normalNumber += 1;
-                                        const warn = display.techniqueInfo && set.kind === "normal"
-                                          && techs.some((t) => techniqueAppliesToSet(t, normalNumber, totalNormal));
+                                      const kinds = record.sets.map((x) => x.kind);
+                                      return record.sets.map((set, setIndex) => {
+                                        const warn = display.techniqueInfo
+                                          && techs.some((t) => techniqueAppliesToRow(
+                                            t, set.kind, seriesNumberForRow(kinds, setIndex), totalNormal));
                                         return `${warn ? "⚠️ " : ""}${set.kind === "warmup" ? "aq. " : set.kind === "other_side" ? "outro lado " : set.kind === "extra" ? "extra " : ""}${set.reps ?? "-"}${set.loadKg !== null ? `×${set.loadKg}kg` : ""}${set.drops.map((d) => ` → ${d.reps ?? "-"}×${d.loadKg ?? "-"}kg${d.pauseSec ? ` (pausa ${d.pauseSec}s)` : ""}`).join("")}`;
                                       }).join(" · ");
                                     })()}
@@ -1343,14 +1343,10 @@ function ItemEditor({ item, exercise, prescribed, existing, allTechniques,
     const withDrops = (rows: RecordedSet[]): RecordedSet[] => {
       if (!dropSpec || dropSpec.count <= 0) return rows;
       const totalNormal = rows.filter((x) => x.kind === "normal").length;
-      let normal = 0;
-      return rows.map((row) => {
-        if (row.kind === "normal") normal += 1;
-        if (row.kind !== "normal" && row.kind !== "other_side") return row;
-        const seriesNumber = row.kind === "other_side" ? normal : normal;
-        const applies = dropSpec.scope === "exercise"
-          || (dropSpec.scope === "last_set" && seriesNumber === totalNormal)
-          || (dropSpec.scope === "set" && seriesNumber === dropSpec.setIndex);
+      const kinds = rows.map((x) => x.kind);
+      return rows.map((row, rowIndex) => {
+        const applies = techniqueAppliesToRow(
+          dropSpec, row.kind, seriesNumberForRow(kinds, rowIndex), totalNormal);
         if (!applies || row.drops.length > 0) return row;
         return {
           ...row,
@@ -1515,11 +1511,10 @@ function ItemEditor({ item, exercise, prescribed, existing, allTechniques,
       {sets.map((set, index) => {
         const normalTotal = sets.filter((x) => x.kind === "normal").length;
         const normalNumber = sets.slice(0, index + 1).filter((x) => x.kind === "normal").length;
-        const seriesNumber = set.kind === "other_side"
-          ? sets.slice(0, index).filter((x) => x.kind === "normal").length
-          : normalNumber;
-        const setTechniques = (set.kind === "normal" || set.kind === "other_side") && display.techniqueInfo
-          ? prescribed.filter((t) => techniqueAppliesToSet(t, seriesNumber, normalTotal))
+        const seriesNumber = seriesNumberForRow(sets.map((x) => x.kind), index)
+          ?? normalNumber;
+        const setTechniques = display.techniqueInfo
+          ? prescribed.filter((t) => techniqueAppliesToRow(t, set.kind, seriesNumber, normalTotal))
           : [];
         const rowName = set.kind === "warmup" ? "aquecimento" : set.kind === "extra" ? "extra"
           : set.kind === "other_side" ? `outro lado da série ${seriesNumber}` : `série ${normalNumber}`;
@@ -1544,18 +1539,18 @@ function ItemEditor({ item, exercise, prescribed, existing, allTechniques,
           .filter((x) => x.kind === "normal" || x.kind === "extra").length;
         const hasPreviousSeries = set.kind === "other_side"
           ? seriesStartsBefore >= 2 : seriesStartsBefore >= 1;
-        const ladderTech = fields.ladder && (set.kind === "normal" || set.kind === "other_side")
+        const ladderTech = fields.ladder
           && prescribed.some((t) => t.name.toLowerCase().includes("tensão progressiva")
-            && techniqueAppliesToSet(t, seriesNumber, normalTotal))
+            && techniqueAppliesToRow(t, set.kind, seriesNumber, normalTotal))
           ? fields.ladder : null;
         const ladder = set.ladder ?? { step: 0, partial: 0 };
         const shownSteps = ladderTech
           ? Math.max(ladderShownSteps(ladderTech.prescribedStep, ladder.step),
               ladderShown[index] ?? 0)
           : 0;
-        const clusterTech = fields.cluster && (set.kind === "normal" || set.kind === "other_side")
+        const clusterTech = fields.cluster
           && prescribed.some((t) => t.name.toLowerCase() === "cluster"
-            && techniqueAppliesToSet(t, seriesNumber, normalTotal))
+            && techniqueAppliesToRow(t, set.kind, seriesNumber, normalTotal))
           ? fields.cluster : null;
         const reading = clusterTech ? clusterReading(set.reps, clusterTech.blockReps) : null;
         const restText = divider === "rest" && display.restHint && (item.rest_min || item.rest_max)
@@ -1661,9 +1656,16 @@ function ItemEditor({ item, exercise, prescribed, existing, allTechniques,
           )}
           <div className={bodyweight ? "chips copy-row bodyweight" : "chips copy-row"}>
             {display.copyPrevious && isSeriesEnd && hasPreviousSeries && (
-              <button type="button" className="chip"
+              <button type="button" className="chip copy-previous"
+                aria-label="Copiar série anterior" title="Copiar série anterior"
                 onClick={() => setSets(copyPreviousSeries(sets, index))}>
-                Copiar série anterior
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none"
+                  stroke="currentColor" strokeWidth="2" strokeLinecap="round"
+                  strokeLinejoin="round" aria-hidden="true">
+                  <rect x="9" y="9" width="12" height="12" rx="2" />
+                  <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1" />
+                </svg>
+                Copiar anterior
               </button>
             )}
             {display.drops && (
@@ -1691,11 +1693,22 @@ function ItemEditor({ item, exercise, prescribed, existing, allTechniques,
           )}
           {display.extraSet && (
             <button type="button" className="chip"
-              onClick={() => setSets([...sets,
-                { kind: "extra", reps: null, loadKg: null, drops: [] },
-                ...(display.otherSide
-                  ? [{ kind: "other_side" as const, reps: null, loadKg: null, drops: [] }] : []),
-              ])}>
+              onClick={() => {
+                const totalNormal = sets.filter((x) => x.kind === "normal").length;
+                const extraNumber = totalNormal
+                  + sets.filter((x) => x.kind === "extra").length + 1;
+                const extraDrops = fields.drops && techniqueAppliesToRow(
+                  fields.drops, "extra", extraNumber, totalNormal)
+                  ? Array.from({ length: fields.drops.count }, () => ({
+                    reps: null, loadKg: null, pauseSec: fields.drops!.pauseSec,
+                  })) : [];
+                setSets([...sets,
+                  { kind: "extra", reps: null, loadKg: null, drops: extraDrops },
+                  ...(display.otherSide
+                    ? [{ kind: "other_side" as const, reps: null, loadKg: null,
+                      drops: extraDrops.map((d) => ({ ...d })) }] : []),
+                ]);
+              }}>
               + Extra
             </button>
           )}

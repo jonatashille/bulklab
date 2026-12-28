@@ -234,7 +234,7 @@ export function renumberWeeks<T extends { weekNumber: number }>(weeks: T[]): T[]
  * só a última. Usado para o ⚠️ na linha da série no registro.
  */
 export function techniqueAppliesToSet(
-  technique: PrescribedTechnique,
+  technique: Pick<PrescribedTechnique, "scope" | "setIndex">,
   setNumber: number,
   totalSets: number,
 ): boolean {

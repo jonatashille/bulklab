@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { addDays, cleanSets, clusterReading, copyPreviousSeries, countedSets, dayAutoCompletes, dequeueOp, enqueueOp, ensureOtherSidePerSet, initialSets, initialTrainingDay, isExecutionFinished, isRecordComplete, isRecordConcluded, isWeekClosed, isWeekUnlocked, ladderMetric, ladderShownSteps, ladderTotal, lastRecordFor, maxLoad, nextOp, openWeek, personalRecord, plannedDate, pushWeek, recordSaveStatus, setDividerAfter, setsVolume, skipWeek, swapDays, techniqueComboKey, weekSummary, } from "./execution.js";
+import { addDays, cleanSets, clusterReading, copyPreviousSeries, countedSets, dayAutoCompletes, dequeueOp, enqueueOp, ensureOtherSidePerSet, initialSets, initialTrainingDay, isExecutionFinished, isRecordComplete, isRecordConcluded, isWeekClosed, isWeekUnlocked, ladderMetric, ladderShownSteps, ladderTotal, lastRecordFor, maxLoad, nextOp, openWeek, personalRecord, plannedDate, pushWeek, recordSaveStatus, seriesNumberForRow, setDividerAfter, setsVolume, skipWeek, swapDays, techniqueAppliesToRow, techniqueComboKey, weekSummary, } from "./execution.js";
 const day = (id, weekNumber, status, planned = "2026-12-28") => ({ id, weekNumber, dayKey: "seg", plannedDate: planned, status });
 const set = (partial) => ({ kind: "normal", reps: null, loadKg: null, drops: [], ...partial });
 describe("datas planejadas", () => {
@@ -460,16 +460,16 @@ describe("escada da Tensão Progressiva", () => {
 });
 describe("leitura de Cluster", () => {
     it("blocos inteiros mais onde quebrou", () => {
-        expect(clusterReading(16, 3)).toEqual({ blocks: 5, remainder: 1, label: "5 blocos de 3 + 1 onde quebrou" });
-        expect(clusterReading(17, 3)).toEqual({ blocks: 5, remainder: 2, label: "5 blocos de 3 + 2 onde quebrou" });
+        expect(clusterReading(16, 3)).toEqual({ blocks: 5, remainder: 1, label: "5 blocos de 3 + 1 onde quebrou", shortLabel: "= 5 blocos de 3 + 1" });
+        expect(clusterReading(17, 3)).toEqual({ blocks: 5, remainder: 2, label: "5 blocos de 3 + 2 onde quebrou", shortLabel: "= 5 blocos de 3 + 2" });
     });
     it("fechando exato, sem resto; singular com 1 bloco", () => {
-        expect(clusterReading(15, 3)).toEqual({ blocks: 5, remainder: 0, label: "5 blocos de 3" });
-        expect(clusterReading(3, 3)).toEqual({ blocks: 1, remainder: 0, label: "1 bloco de 3" });
-        expect(clusterReading(4, 3)).toEqual({ blocks: 1, remainder: 1, label: "1 bloco de 3 + 1 onde quebrou" });
+        expect(clusterReading(15, 3)).toEqual({ blocks: 5, remainder: 0, label: "5 blocos de 3", shortLabel: "= 5 blocos de 3" });
+        expect(clusterReading(3, 3)).toEqual({ blocks: 1, remainder: 0, label: "1 bloco de 3", shortLabel: "= 1 bloco de 3" });
+        expect(clusterReading(4, 3)).toEqual({ blocks: 1, remainder: 1, label: "1 bloco de 3 + 1 onde quebrou", shortLabel: "= 1 bloco de 3 + 1" });
     });
     it("sem fechar o primeiro bloco", () => {
-        expect(clusterReading(2, 3)).toEqual({ blocks: 0, remainder: 2, label: "0 blocos de 3 + 2 onde quebrou" });
+        expect(clusterReading(2, 3)).toEqual({ blocks: 0, remainder: 2, label: "0 blocos de 3 + 2 onde quebrou", shortLabel: "= 0 blocos de 3 + 2" });
     });
     it("inválido não tem leitura", () => {
         expect(clusterReading(null, 3)).toBeNull();
@@ -479,5 +479,34 @@ describe("leitura de Cluster", () => {
         expect(clusterReading(16, 0)).toBeNull();
         expect(clusterReading(16, -1)).toBeNull();
         expect(clusterReading(16, Number.NaN)).toBeNull();
+    });
+});
+describe("técnica na série extra", () => {
+    const kinds = ["warmup", "normal", "other_side", "normal", "other_side",
+        "extra", "other_side", "extra"];
+    it("número da série de cada linha, extra depois das prescritas", () => {
+        expect(kinds.map((_, i) => seriesNumberForRow([...kinds], i)))
+            .toEqual([null, 1, 1, 2, 2, 3, 3, 4]);
+        expect(seriesNumberForRow(["other_side"], 0)).toBeNull();
+    });
+    it("extra e outro lado dela herdam técnica do exercício e da última série", () => {
+        const exercise = { scope: "exercise", setIndex: null };
+        const last = { scope: "last_set", setIndex: null };
+        expect(techniqueAppliesToRow(exercise, "extra", 3, 2)).toBe(true);
+        expect(techniqueAppliesToRow(exercise, "other_side", 3, 2)).toBe(true);
+        expect(techniqueAppliesToRow(last, "extra", 3, 2)).toBe(true);
+        expect(techniqueAppliesToRow(last, "other_side", 3, 2)).toBe(true);
+    });
+    it("técnica de série específica só vale na extra de mesmo número", () => {
+        expect(techniqueAppliesToRow({ scope: "set", setIndex: 2 }, "extra", 3, 2)).toBe(false);
+        expect(techniqueAppliesToRow({ scope: "set", setIndex: 3 }, "extra", 3, 2)).toBe(true);
+    });
+    it("série prescrita segue o escopo; aquecimento e órfão nunca", () => {
+        const last = { scope: "last_set", setIndex: null };
+        expect(techniqueAppliesToRow(last, "normal", 1, 2)).toBe(false);
+        expect(techniqueAppliesToRow(last, "normal", 2, 2)).toBe(true);
+        expect(techniqueAppliesToRow(last, "other_side", 2, 2)).toBe(true);
+        expect(techniqueAppliesToRow({ scope: "exercise", setIndex: null }, "warmup", null, 2)).toBe(false);
+        expect(techniqueAppliesToRow({ scope: "exercise", setIndex: null }, "other_side", null, 2)).toBe(false);
     });
 });

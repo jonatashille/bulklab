@@ -91,4 +91,4 @@ export declare function renumberWeeks<T extends {
  * inteiro (todas), uma série (só a de número `setIndex`, 1-based) ou
  * só a última. Usado para o ⚠️ na linha da série no registro.
  */
-export declare function techniqueAppliesToSet(technique: PrescribedTechnique, setNumber: number, totalSets: number): boolean;
+export declare function techniqueAppliesToSet(technique: Pick<PrescribedTechnique, "scope" | "setIndex">, setNumber: number, totalSets: number): boolean;

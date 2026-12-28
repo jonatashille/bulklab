@@ -1,5 +1,6 @@
 // Bloco 3: regras puras da execução e do registro.
 // A tela e o banco usam estas regras; nada aqui depende de rede.
+import { techniqueAppliesToSet } from "./plans.js";
 export const DAY_ORDER = ["dom", "seg", "ter", "qua", "qui", "sex", "sab"];
 function parseDate(iso) {
     const [y, m, d] = iso.split("-").map(Number);
@@ -297,6 +298,48 @@ export function copyPreviousSeries(sets, targetIndex) {
     return out;
 }
 /**
+ * Número da série a que uma linha do registro pertence, para decidir
+ * onde a técnica vale: série normal é o seu ordinal; série extra vem
+ * depois das prescritas (total de normais + ordinal da extra); outro
+ * lado pertence à série (normal ou extra) logo acima dele.
+ * Aquecimento e outro lado órfão (sem série acima) não têm número.
+ */
+export function seriesNumberForRow(kinds, index) {
+    const kind = kinds[index];
+    if (kind === "warmup")
+        return null;
+    if (kind === "normal") {
+        return kinds.slice(0, index + 1).filter((k) => k === "normal").length;
+    }
+    if (kind === "extra") {
+        const totalNormal = kinds.filter((k) => k === "normal").length;
+        return totalNormal + kinds.slice(0, index + 1).filter((k) => k === "extra").length;
+    }
+    for (let i = index - 1; i >= 0; i -= 1) {
+        if (kinds[i] === "normal" || kinds[i] === "extra") {
+            return seriesNumberForRow(kinds, i);
+        }
+    }
+    return null;
+}
+/**
+ * A técnica vale nesta linha do registro? Série prescrita e seu outro
+ * lado seguem o escopo prescrito. Série extra (e o outro lado dela) é
+ * outra série feita do mesmo jeito: técnica do exercício inteiro ou
+ * da última série vale nela também — leitura do Cluster, escada,
+ * quedas e ⚠️ acompanham a extra. Técnica de uma série específica só
+ * vale na extra se o número dela for o prescrito. Aquecimento nunca.
+ */
+export function techniqueAppliesToRow(technique, kind, seriesNumber, totalSets) {
+    if (kind === "warmup" || seriesNumber === null)
+        return false;
+    if (seriesNumber > totalSets) {
+        return technique.scope === "exercise" || technique.scope === "last_set"
+            || technique.setIndex === seriesNumber;
+    }
+    return techniqueAppliesToSet(technique, seriesNumber, totalSets);
+}
+/**
  * Divisor entre dois blocos do registro: entre um lado e o outro do
  * unilateral não há descanso nem linha ("none") — descanso entre lados
  * só se um dia for explícito na prescrição. Entre séries, divisor com
@@ -396,7 +439,9 @@ export function ladderShownSteps(prescribedStep, doneStep) {
 /**
  * Leitura do total de reps em blocos de Cluster: 16 reps em blocos de
  * 3 = "5 blocos de 3 + 1 onde quebrou"; fechando exato, sem o resto.
- * Total ausente/não positivo ou bloco menor que 1 não tem leitura.
+ * A leitura curta ("= 5 blocos de 3 + 1") vai embaixo de cada série,
+ * sem repetir a parte fixa da técnica. Total ausente/não positivo ou
+ * bloco menor que 1 não tem leitura.
  */
 export function clusterReading(totalReps, blockReps) {
     if (totalReps === null || !Number.isFinite(totalReps) || totalReps <= 0)
@@ -409,6 +454,7 @@ export function clusterReading(totalReps, blockReps) {
     return {
         blocks, remainder,
         label: remainder > 0 ? `${base} + ${remainder} onde quebrou` : base,
+        shortLabel: remainder > 0 ? `= ${base} + ${remainder}` : `= ${base}`,
     };
 }
 /**
