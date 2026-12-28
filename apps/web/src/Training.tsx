@@ -504,9 +504,11 @@ export default function Training() {
     const y = scrollBeforeModal.current;
     scrollBeforeModal.current = null;
     if (y !== null) requestAnimationFrame(() => {
-      const scroller = document.querySelector("main.catalog");
-      if (scroller) scroller.scrollTop = y;
-      else window.scrollTo(0, y);
+      requestAnimationFrame(() => {
+        const scroller = document.querySelector("main.catalog");
+        if (scroller) scroller.scrollTop = y;
+        else window.scrollTo(0, y);
+      });
     });
   }, []);
 
@@ -699,6 +701,69 @@ export default function Training() {
   })?.id ?? null;
 
 
+  // No topo da lista, um cartão cortado pela borda do cronômetro some
+  // até caber inteiro. Rolando, a lista volta a usar a altura toda acima dele.
+  useEffect(() => {
+    let frame = 0;
+    const clearFit = (main: HTMLElement) => {
+      if (main.classList.contains("list-fit")) main.classList.remove("list-fit");
+      if (main.style.getPropertyValue("--list-fit")) main.style.removeProperty("--list-fit");
+    };
+    const fit = () => {
+      const main = document.querySelector<HTMLElement>("main.catalog");
+      const timer = document.querySelector<HTMLElement>(".timer");
+      if (!main) return;
+      if (!timer || !document.body.classList.contains("has-timer") || main.scrollTop > 2) {
+        clearFit(main);
+        return;
+      }
+      const mainTop = main.getBoundingClientRect().top;
+      const limit = timer.getBoundingClientRect().top - 12;
+      let fitBottom: number | null = null;
+      for (const card of main.querySelectorAll<HTMLElement>(".exercise-card")) {
+        const rect = card.getBoundingClientRect();
+        if (rect.top < limit - 1 && rect.bottom > limit + 1) {
+          fitBottom = rect.top - 8;
+          break;
+        }
+      }
+      if (fitBottom === null || fitBottom < mainTop + 180) {
+        clearFit(main);
+        return;
+      }
+      const height = `${Math.round(fitBottom - mainTop)}px`;
+      if (main.style.getPropertyValue("--list-fit") !== height) main.style.setProperty("--list-fit", height);
+      if (!main.classList.contains("list-fit")) main.classList.add("list-fit");
+    };
+    const schedule = () => {
+      if (frame) return;
+      frame = requestAnimationFrame(() => {
+        frame = 0;
+        fit();
+      });
+    };
+    schedule();
+    const main = document.querySelector("main.catalog");
+    main?.addEventListener("scroll", schedule, { passive: true });
+    window.addEventListener("resize", schedule);
+    const resize = new ResizeObserver(schedule);
+    if (main) resize.observe(main);
+    const timer = document.querySelector(".timer");
+    if (timer) resize.observe(timer);
+    const mutations = new MutationObserver(schedule);
+    mutations.observe(document.body, { attributes: true, attributeFilter: ["class"], subtree: false });
+    if (main) mutations.observe(main, { childList: true, subtree: true });
+    return () => {
+      if (frame) cancelAnimationFrame(frame);
+      main?.removeEventListener("scroll", schedule);
+      window.removeEventListener("resize", schedule);
+      resize.disconnect();
+      mutations.disconnect();
+      const current = document.querySelector<HTMLElement>("main.catalog");
+      if (current) clearFit(current);
+    };
+  }, [loading, execDayId, weeksOpen, message, editing, choosingPlan]);
+
   if (loading && data.plans.length === 0) return <p>Carregando treino…</p>;
 
   const availablePlans = data.plans.filter((p) => p.availability === "available");
@@ -808,21 +873,23 @@ export default function Training() {
             </div>
           )}
 
-          <div className="day-tabs" role="tablist" aria-label="Dias da semana">
-            {weekDays.map((d) => (
-              <button key={d.id} type="button" role="tab"
-                aria-selected={execDay?.id === d.id}
-                className={execDay?.id === d.id ? "day-tab active" : "day-tab"}
-                onClick={() => { setExecDayId(d.id); setEditing(null); }}>
-                {DAY_SHORT[d.day_key]}{d.status === "completed" ? " ✓" : d.status === "skipped" ? " ⏭" : d.status === "incomplete" ? " ◐" : ""}
-              </button>
-            ))}
-          </div>
+          <div className="day-nav">
+            <div className="day-tabs" role="tablist" aria-label="Dias da semana">
+              {weekDays.map((d) => (
+                <button key={d.id} type="button" role="tab"
+                  aria-selected={execDay?.id === d.id}
+                  className={execDay?.id === d.id ? "day-tab active" : "day-tab"}
+                  onClick={() => { setExecDayId(d.id); setEditing(null); }}>
+                  {DAY_SHORT[d.day_key]}{d.status === "completed" ? " ✓" : d.status === "skipped" ? " ⏭" : d.status === "incomplete" ? " ◐" : ""}
+                </button>
+              ))}
+            </div>
 
-          <button type="button" className="weeks-toggle" aria-expanded={weeksOpen}
-            onClick={() => setWeeksOpen(!weeksOpen)}>
-            {weeksOpen ? "Ocultar semanas" : "Semanas"}
-          </button>
+            <button type="button" className="weeks-toggle" aria-expanded={weeksOpen}
+              onClick={() => setWeeksOpen(!weeksOpen)}>
+              {weeksOpen ? "Ocultar semanas" : "Semanas"}
+            </button>
+          </div>
           {weeksOpen && (() => {
             const summary = weekSummary(coreDays,
               data.weeks.filter((w) => w.plan_id === execution.plan_id).length);
@@ -1002,17 +1069,19 @@ export default function Training() {
                                     ]} />
                                   </span>
                                 </div>
-                                <span className="hint">
-                                  {prescriptionLabel({
-                                    sets: item.sets, repsLabel: item.reps_label,
-                                    restMin: item.rest_min, restMax: item.rest_max,
-                                  })}
-                                  {item.variation ? ` · ${item.variation}` : ""}
-                                  {pr !== null ? ` · máxima ${pr} kg` : ""}
-                                </span>
-                                {techs.length > 0 && (
-                                  <span className="tech-chip">{techs.map((t) => t.name).join(" · ")}</span>
-                                )}
+                                <div className="exercise-meta">
+                                  <span className="hint">
+                                    {prescriptionLabel({
+                                      sets: item.sets, repsLabel: item.reps_label,
+                                      restMin: item.rest_min, restMax: item.rest_max,
+                                    })}
+                                    {item.variation ? ` · ${item.variation}` : ""}
+                                    {pr !== null ? ` · máxima ${pr} kg` : ""}
+                                  </span>
+                                  {techs.length > 0 && (
+                                    <span className="tech-chip">{techs.map((t) => t.name).join(" · ")}</span>
+                                  )}
+                                </div>
                                 {(record?.status === "done" || record?.status === "in_progress") && (
                                   <span className="hint">
                                     {(() => {

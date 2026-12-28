@@ -66,7 +66,7 @@ Cada exercício continua num cartão com número, nome, prescrição e, quando j
 
 O bi-set e o tri-set viram um cartão só. O cartão diz a regra do grupo, por exemplo “Bi-set · sem descanso entre os dois · 90s depois”, com os exercícios na ordem do treino. Na segunda da Boost PRO Ombro, Dumbell Press Inclinado (45º) e Crucifixo Inclinado ficam nesse único cartão. Crucifixo Inclinado não aparece de novo num cartão separado embaixo. Um toque abre o grupo inteiro. O menu de cada exercício, com pular e apagar registro, continua no cartão.
 
-Comentário do dia, aeróbico e alongamento continuam no fim da lista. A área rolável do treino termina acima do cronômetro, no celular e na tela larga. O que aparece da lista fica acima do cronômetro. Um cartão mais alto que o espaço livre pode ser rolado até ficar inteiro acima do cronômetro, e o fim da lista também para acima dele.
+Comentário do dia, aeróbico e alongamento continuam no fim da lista. A área rolável do treino termina acima do cronômetro, no celular e na tela larga. Na abertura, a lista para no último cartão que cabe inteiro: o cronômetro não corta um cartão pela metade. Na segunda da Boost PRO Ombro, a abertura mostra o cartão inteiro do bi-set, com Dumbell Press Inclinado (45º) e Crucifixo Inclinado, e o cartão inteiro do Crossover, acima do cronômetro. O restante da lista rola e também para acima dele. Com o cronômetro na tela, as abas dos dias e o botão Semanas ficam na mesma linha.
 
 ## Registro
 
@@ -86,7 +86,7 @@ Os campos nascem preenchidos e ainda não confirmados, em cinza:
 
 A queda fica na linha de baixo, alinhada com reps e carga. O outro lado do unilateral continua embaixo de cada série, com o rótulo “Outro lado”. Entre séries continua a linha de descanso, com o texto quando a planilha pede essa dica.
 
-Há um botão principal só: “Concluir” seguido do nome do exercício, ou “Concluir bi-set” / “Concluir tri-set”. Esse botão salva o grupo inteiro de uma vez. Fechar continua disponível como ação secundária. A pergunta ao fechar com campos alterados sem salvar continua. A folha de registro termina acima do cronômetro, no celular e na tela larga. Ao rolar até o fim, Concluir bi-set fica inteiro acima do cronômetro. O segundo exercício do bi-set também fica acima do cronômetro quando a folha é rolada até ele.
+Há um botão principal só: “Concluir” seguido do nome do exercício, ou “Concluir bi-set” / “Concluir tri-set”. Esse botão salva o grupo inteiro de uma vez. Fechar continua disponível como ação secundária. A pergunta ao fechar com campos alterados sem salvar continua. A folha de registro termina acima do cronômetro, no celular e na tela larga. No celular, a abertura do bi-set mostra a linha “passar direto para crucifixo inclinado” e o começo do segundo exercício, sem o cronômetro em cima. Na tela larga, a folha também termina acima do cronômetro. Rolar a folha alcança o segundo exercício e o botão Concluir bi-set, e os dois ficam acima do cronômetro.
 
 No bi-set, entre um exercício e o outro aparece “passar direto para” e o nome do próximo. A mesma folha registra o par.
 
@@ -100,7 +100,7 @@ Parado, o cronômetro ficou compacto. O relógio mostra o descanso prescrito do 
 
 Com o tempo correndo, o relógio cresce. Ficam menos 15 segundos, pausa, mais 15 segundos e parar. A legenda diz o descanso da planilha. Apito, vibração e manter a tela acesa continuam.
 
-No celular o cronômetro fica acima da barra inferior. Com a folha aberta, desce para a base. Na tela larga acompanha a largura do conteúdo e, com o registro aberto, fica junto da folha à direita. A lista e a folha reservam a altura atual do cronômetro, inclusive quando ele cresce com o tempo correndo ou quando a folha muda a posição dele. Assim o cronômetro parado não cobre o cartão do bi-set nem a linha de série que está à vista.
+No celular o cronômetro fica acima da barra inferior. Com a folha aberta, desce para a base. Na tela larga acompanha a largura do conteúdo e, com o registro aberto, fica junto da folha à direita. A lista e a folha reservam a altura atual do cronômetro, inclusive quando ele cresce com o tempo correndo ou quando a folha muda a posição dele. O cronômetro parado fica abaixo da lista e abaixo da folha, sem cobrir cartão, campo ou a linha de passagem do bi-set. Se o próximo cartão não cabe inteiro acima do cronômetro, a lista da abertura termina no cartão anterior, completo.
 
 ## O que ficou diferente da proposta
 

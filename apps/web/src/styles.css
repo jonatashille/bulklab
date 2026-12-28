@@ -427,6 +427,58 @@ body.has-timer .modal-sheet {
   max-height: 100%;
   padding-bottom: 20px;
 }
+/* Com o cronômetro na tela, o dia cabe acima dele: o bi-set inteiro fica visível. */
+body.has-timer main.catalog { gap: 8px; padding-top: 6px; }
+body.has-timer main.catalog.list-fit {
+  height: var(--list-fit);
+  max-height: var(--list-fit);
+}
+body.has-timer .app-header { padding: 4px 0; }
+body.has-timer .plans.training { gap: 8px; padding-bottom: 8px; }
+body.has-timer .workout-heading h2 { font-size: 1.32rem; }
+body.has-timer .day-tab { padding: 7px 4px; }
+body.has-timer .weeks-toggle { padding: 5px 12px; }
+body.has-timer .day-board { gap: 8px; }
+.day-nav { display: flex; flex-direction: column; align-items: stretch; gap: 8px; min-width: 0; }
+body.has-timer .day-nav { flex-direction: row; align-items: center; gap: 8px; }
+body.has-timer .day-nav .day-tabs { flex: 1 1 auto; flex-wrap: nowrap; min-width: 0; }
+body.has-timer .day-nav .day-tab { min-width: 0; padding: 6px 2px; }
+body.has-timer .day-nav .weeks-toggle { flex: 0 0 auto; white-space: nowrap; }
+body.has-timer .exercise-cards { gap: 10px; }
+body.has-timer .exercise-card { padding: 8px 10px 8px; gap: 4px; }
+body.has-timer .grouped-card .exercise-entry + .exercise-entry { padding-top: 6px; }
+body.has-timer .item-head .item-name { padding-top: 2px; }
+.exercise-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; min-width: 0; }
+body.has-timer .exercise-meta .hint { font-size: 0.84rem; line-height: 1.3; }
+body.has-timer .modal-sheet { gap: 8px; padding-top: 10px; }
+body.has-timer .modal-sheet .set-block { padding-top: 6px; gap: 4px; }
+body.has-timer .modal-sheet .set-row { gap: 6px; }
+body.has-timer .modal-sheet .set-input { height: 40px; font-size: 1rem; }
+body.has-timer .modal-sheet h4 { margin: 0; }
+body.has-timer .plans.training > .hint { margin: 0; font-size: 0.82rem; line-height: 1.3; }
+body.has-timer .workout-top .icon-button,
+body.has-timer .workout-heading .icon-button { width: 32px; height: 32px; }
+body.has-timer .timer:not(.timer-resting) { padding-top: 6px; padding-bottom: 6px; gap: 4px; }
+body.has-timer .timer:not(.timer-resting) .timer-clock { font-size: 1.2rem; }
+body.has-timer .timer-shortcuts .chip { padding: 6px 10px; }
+body.has-timer .timer-shortcuts input { height: 32px; }
+body.has-timer .timer-play { width: 38px; height: 32px; }
+@media (max-width: 899px) {
+  body.has-timer main.catalog { padding-top: 2px; gap: 6px; }
+  body.has-timer .plans.training { gap: 6px; }
+  body.has-timer .workout-heading h2 { font-size: 1.22rem; }
+  body.has-timer .exercise-card { padding: 6px 10px; gap: 3px; }
+  body.has-timer .grouped-card .exercise-entry + .exercise-entry { padding-top: 4px; }
+}
+@media (min-width: 900px) {
+  body.has-timer:not(.sheet-open) .timer:not(.timer-resting) {
+    flex-direction: row;
+    flex-wrap: nowrap;
+    align-items: center;
+    justify-content: center;
+    gap: 12px;
+  }
+}
 .catalog { padding-bottom: calc(88px + env(safe-area-inset-bottom)); max-width: 860px; }
 .app-header { justify-content: space-between; }
 .app-header .brand-lockup { margin-right: auto; }
