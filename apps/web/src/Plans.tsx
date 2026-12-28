@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import {
-  DAY_LABELS, EXERCISE_RECORD_FIELDS, PLAN_RECORD_FIELDS,
+  DAY_LABELS, displayDayFocus, EXERCISE_RECORD_FIELDS, PLAN_RECORD_FIELDS,
   RECORD_FIELD_LABELS, SCOPE_LABELS, defaultPlanRecordDisplay,
   exerciseRecordDisplayOverrides, filterExercises, muscleGroups,
   planRecordDisplayOverrides, planWarnings, prescriptionLabel,
@@ -49,7 +49,7 @@ async function fetchAll<T>(table: string): Promise<T[]> {
   return rows;
 }
 
-export default function Plans() {
+export default function Plans({ onOpenTraining }: { onOpenTraining?: () => void }) {
   const [plans, setPlans] = useState<Plan[]>([]);
   const [weeks, setWeeks] = useState<Week[]>([]);
   const [days, setDays] = useState<Day[]>([]);
@@ -76,6 +76,7 @@ export default function Plans() {
   const [ownKind, setOwnKind] = useState("aerobico");
   const [ownMinutes, setOwnMinutes] = useState("");
   const [dupTargetWeek, setDupTargetWeek] = useState<number>(1);
+  const [activePlanId, setActivePlanId] = useState<string | null>(null);
 
   const reload = useCallback(async () => {
     if (!supabase) return;
@@ -91,7 +92,20 @@ export default function Plans() {
         fetchAll<Record<string, unknown>>("exercises"), fetchAll<Technique>("techniques"),
         fetchAll<{ exercise_id: number; alias: string }>("exercise_aliases"),
       ]);
-      setPlans(p.sort((a, b) => a.name.localeCompare(b.name, "pt-BR")));
+      let currentPlan: string | null = null;
+      try {
+        const executions = await Promise.race([
+          fetchAll<{ plan_id: string; status: string }>("executions"),
+          new Promise<never>((_, reject) => setTimeout(() => reject(new Error("timeout")), 2500)),
+        ]);
+        currentPlan = executions.find((row) => row.status === "active")?.plan_id ?? null;
+      } catch { /* a lista abre mesmo sem saber qual planilha está em uso */ }
+      setActivePlanId(currentPlan);
+      setPlans(p.sort((a, b) => {
+        if (a.id === currentPlan) return -1;
+        if (b.id === currentPlan) return 1;
+        return a.name.localeCompare(b.name, "pt-BR");
+      }));
       setWeeks(w); setDays(d); setItems(i); setItemTechs(it); setOwnItems(o);
       const aliasMap = new Map<number, string[]>();
       for (const a of aliases) aliasMap.set(a.exercise_id, [...(aliasMap.get(a.exercise_id) ?? []), a.alias]);
@@ -332,10 +346,39 @@ export default function Plans() {
   if (!plan) {
     return (
       <section className="plans">
-        <button className="primary-action" onClick={() => setShowCreate(!showCreate)}>
-          {showCreate ? "Fechar" : "+ Nova planilha"}
-        </button>
         {message && <p className="hint">{message}</p>}
+        {plans.length === 0 && <p>Nenhuma planilha ainda. Monte a primeira do zero.</p>}
+        <ul className="items">
+          {plans.map((p) => {
+            const pw = weeks.filter((w) => w.plan_id === p.id);
+            const pd = days.filter((d) => d.plan_id === p.id);
+            const pi = items.filter((i) => i.plan_id === p.id);
+            const inUse = p.id === activePlanId;
+            return (
+              <li key={p.id} className={inUse ? "card plan-in-use" : "card"}>
+                <button className="item" onClick={() => openPlan(p)}>
+                  <span className="item-name">{p.name}{inUse ? " · em uso" : ""}</span>
+                  <span className="hint">
+                    {p.availability === "unavailable"
+                      ? "indisponível"
+                      : `${pw.length} semana(s) · ${pd.length} dia(s) · ${pi.length} exercício(s) prescrito(s)`}
+                    {p.readonly ? " · somente leitura" : p.draft ? " · rascunho" : " · pronta"}
+                  </span>
+                </button>
+                {inUse && onOpenTraining && (
+                  <button type="button" className="ghost" onClick={onOpenTraining}>Ir ao treino</button>
+                )}
+                {p.availability !== "unavailable" && (
+                  <ContextMenu label={`Ações de ${p.name}`}
+                    actions={[{ label: "Clonar", onClick: () => void clone(p) }]} />
+                )}
+              </li>
+            );
+          })}
+        </ul>
+        <button type="button" className="ghost new-plan" onClick={() => setShowCreate(!showCreate)}>
+          {showCreate ? "Fechar" : "Nova planilha"}
+        </button>
         {showCreate && (
           <div className="card form">
             <label>Nome da planilha
@@ -356,31 +399,6 @@ export default function Plans() {
             <button onClick={() => void createPlan()}>Criar rascunho</button>
           </div>
         )}
-        {plans.length === 0 && <p>Nenhuma planilha ainda. Monte a primeira do zero.</p>}
-        <ul className="items">
-          {plans.map((p) => {
-            const pw = weeks.filter((w) => w.plan_id === p.id);
-            const pd = days.filter((d) => d.plan_id === p.id);
-            const pi = items.filter((i) => i.plan_id === p.id);
-            return (
-              <li key={p.id} className="card">
-                <button className="item" onClick={() => openPlan(p)}>
-                  <span className="item-name">{p.name}</span>
-                  <span className="hint">
-                    {p.availability === "unavailable"
-                      ? "indisponível"
-                      : `${pw.length} semana(s) · ${pd.length} dia(s) · ${pi.length} exercício(s) prescrito(s)`}
-                    {p.readonly ? " · somente leitura" : p.draft ? " · rascunho" : " · pronta"}
-                  </span>
-                </button>
-                {p.availability !== "unavailable" && (
-                  <ContextMenu label={`Ações de ${p.name}`}
-                    actions={[{ label: "Clonar", onClick: () => void clone(p) }]} />
-                )}
-              </li>
-            );
-          })}
-        </ul>
       </section>
     );
   }
@@ -488,7 +506,11 @@ export default function Plans() {
           </div>
           {day && (
             <div className="card">
-              <h3>{DAY_LABELS[day.day_key]}{day.focus ? ` — ${day.focus}` : ""}</h3>
+              <h3>{DAY_LABELS[day.day_key]}{(() => {
+                const focus = displayDayFocus(day.focus, dayItems.map((item) =>
+                  exercises.find((exercise) => exercise.id === item.exercise_id)?.muscleGroup ?? ""));
+                return focus ? ` — ${focus}` : "";
+              })()}</h3>
               {editable && (
                 <Collapsible title="Opções do dia">
                   <div className="form">

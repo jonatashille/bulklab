@@ -1,14 +1,14 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import {
-  DAY_LABELS, SCOPE_LABELS, cleanSets, clusterReading, copyPreviousSeries,
-  countedSets, dayAutoCompletes, ensureOtherSidePerSet, initialSets,
+  DAY_LABELS, cleanSets, clusterReading, copyPreviousSeries,
+  countedSets, dayAutoCompletes, displayDayFocus, ensureOtherSidePerSet, initialSets,
   initialTrainingDay, isExecutionFinished, isRecordComplete,
   isRecordConcluded, isWeekUnlocked, ladderShownSteps, ladderTotal,
-  lastRecordFor, maxLoad, openWeek, personalRecord, plannedDate,
+  lastRecordFor, maxLoad, openWeek, parsePrescribedReps, personalRecord, plannedDate,
   prescriptionLabel, pushWeek, recordSaveStatus, resolveRecordDisplay,
-  seriesNumberForRow, setDividerAfter, setsVolume, skipWeek, swapDays,
-  techniqueAppliesToRow, techniqueRecordFields, weekSummary,
+  seriesNumberForRow, setDividerAfter, setsVolume, shortDayLabel, skipWeek, swapDays,
+  techniqueAppliesToRow, techniqueRecordFields, techniqueShortLabel, weekSummary,
   validateTechniques, withTechniqueParamDefaults, youtubeEmbedUrl,
   type DayStatus, type ExecutionStatus, type PrescribedTechnique,
   type RecordDisplayOverrides, type RecordedSet, type RecordStatus,
@@ -81,6 +81,24 @@ const STATUS_LABEL: Record<DayStatus, string> = {
   pending: "pendente", completed: "concluído", incomplete: "incompleto", skipped: "pulado",
 };
 
+function restSeconds(item: Item | undefined): number | null {
+  if (!item) return null;
+  const sec = item.rest_max ?? item.rest_min;
+  return sec && sec > 0 ? sec : null;
+}
+
+function groupCaption(items: Item[]): string {
+  const first = items[0];
+  const last = items[items.length - 1];
+  const kind = first.group_kind === "tri-set" ? "Tri-set" : "Bi-set";
+  const between = first.rest_max ?? first.rest_min ?? 0;
+  const after = last.rest_max ?? last.rest_min ?? first.group_rest_sec;
+  const betweenText = between > 0
+    ? `${between}s entre os exercícios`
+    : items.length > 2 ? "sem descanso entre eles" : "sem descanso entre os dois";
+  return `${kind} · ${betweenText}${after ? ` · ${after}s depois` : ""}`;
+}
+
 function todayIso(): string {
   const now = new Date();
   return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
@@ -111,7 +129,15 @@ const numOrNull = (v: string): number | null => {
 
 // ---------------- Cronômetro de descanso ----------------
 
-export function RestTimer() {
+export function RestTimer({
+  prescribedSec = null,
+  pauseSec = null,
+  betweenSec = null,
+}: {
+  prescribedSec?: number | null;
+  pauseSec?: number | null;
+  betweenSec?: number | null;
+} = {}) {
   const [endsAt, setEndsAt] = useState<number | null>(null);
   const [remaining, setRemaining] = useState<number | null>(null);
   const [pausedMs, setPausedMs] = useState<number | null>(null);
@@ -215,6 +241,19 @@ export function RestTimer() {
     start(pausedMs / 1000);
   }, [pausedMs, start]);
 
+  const adjust = useCallback((delta: number) => {
+    if (endsAt !== null) {
+      const left = Math.max(1, Math.ceil((endsAt - Date.now()) / 1000) + delta);
+      start(left);
+      return;
+    }
+    if (pausedMs !== null) {
+      const left = Math.max(1000, pausedMs + delta * 1000);
+      setPausedMs(left);
+      setRemaining(Math.ceil(left / 1000));
+    }
+  }, [endsAt, pausedMs, start]);
+
   // Se a tela apagar e voltar durante o descanso, retoma o Wake Lock.
   useEffect(() => {
     if (endsAt === null) return;
@@ -253,52 +292,79 @@ export function RestTimer() {
     return () => window.clearInterval(id);
   }, [endsAt]);
 
-  const mmss = remaining === null ? "--:--"
-    : `${Math.floor(remaining / 60)}:${String(remaining % 60).padStart(2, "0")}`;
+  const resting = endsAt !== null || pausedMs !== null;
+  const idleSec = pauseSec && pauseSec > 0 ? pauseSec : prescribedSec;
+  const shown = remaining ?? idleSec;
+  const mmss = shown === null || shown === undefined ? "--:--"
+    : `${Math.floor(shown / 60)}:${String(shown % 60).padStart(2, "0")}`;
+  const primary = pauseSec && pauseSec > 0
+    ? { sec: pauseSec, label: `${pauseSec}s pausa` }
+    : prescribedSec && prescribedSec > 0
+      ? { sec: prescribedSec, label: `${prescribedSec}s` }
+      : null;
   return (
-    <section className="card timer" aria-label="Cronômetro de descanso">
-      <div className="timer-head">
-        <span className="timer-clock" role="timer">{mmss}</span>
-      </div>
-      <div className="timer-shortcuts">
-        {[30, 60, 90].map((s) => (
-          <button key={s} type="button" className="chip" onClick={() => start(s)}>{s}s</button>
-        ))}
-        <span className="row timer-custom">
-          <input type="number" min={1} placeholder="segundos" aria-label="Tempo ajustável em segundos"
-            value={custom} onChange={(e) => setCustom(e.target.value)} />
-          {/* Play, pausa e stop juntos embaixo. Pausado, o pause
-              continua pause (só destacado) — tocar de novo retoma. */}
-          <button type="button" className="timer-play"
-            aria-label="Iniciar tempo"
-            title="Iniciar"
-            onClick={() => (pausedMs !== null ? resume() : start(numOrNull(custom) ?? 0))}>
-            <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
-              <path d="M7 4.5v15l13-7.5-13-7.5Z" />
-            </svg>
-          </button>
-          <button type="button"
-            className={pausedMs !== null ? "timer-pause active" : "timer-pause"}
-            aria-label={pausedMs !== null ? "Retomar tempo" : "Pausar tempo"}
-            aria-pressed={pausedMs !== null}
-            title={pausedMs !== null ? "Retomar" : "Pausar"}
-            disabled={endsAt === null && pausedMs === null}
-            onClick={() => (pausedMs !== null ? resume() : pause())}>
-            <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
-              <rect x="6" y="4.5" width="4" height="15" rx="1" />
-              <rect x="14" y="4.5" width="4" height="15" rx="1" />
-            </svg>
-          </button>
-          <button type="button" className="timer-stop"
-            aria-label="Parar" title="Parar"
-            disabled={endsAt === null && pausedMs === null}
-            onClick={stop}>
-            <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
-              <rect x="5.5" y="5.5" width="13" height="13" rx="2" />
-            </svg>
-          </button>
-        </span>
-      </div>
+    <section className={resting ? "card timer timer-resting" : "card timer"} aria-label="Cronômetro de descanso">
+      {resting ? (
+        <>
+          <div className="timer-head">
+            <span className="timer-clock" role="timer">{mmss}</span>
+            <div className="timer-adjust">
+              <button type="button" className="chip" onClick={() => adjust(-15)} aria-label="Menos 15 segundos">−15s</button>
+              <button type="button"
+                className={pausedMs !== null ? "timer-pause active" : "timer-pause"}
+                aria-label={pausedMs !== null ? "Retomar tempo" : "Pausar tempo"}
+                aria-pressed={pausedMs !== null}
+                title={pausedMs !== null ? "Retomar" : "Pausar"}
+                onClick={() => (pausedMs !== null ? resume() : pause())}>
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                  <rect x="6" y="4.5" width="4" height="15" rx="1" />
+                  <rect x="14" y="4.5" width="4" height="15" rx="1" />
+                </svg>
+              </button>
+              <button type="button" className="chip" onClick={() => adjust(15)} aria-label="Mais 15 segundos">+15s</button>
+              <button type="button" className="timer-stop"
+                aria-label="Parar" title="Parar"
+                onClick={stop}>
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                  <rect x="5.5" y="5.5" width="13" height="13" rx="2" />
+                </svg>
+              </button>
+            </div>
+            {prescribedSec ? (
+              <p className="hint timer-caption">Descanso da planilha · {prescribedSec}s</p>
+            ) : null}
+          </div>
+        </>
+      ) : (
+        <>
+          <div className="timer-idle">
+            <span className="timer-clock" role="timer">{mmss}</span>
+            {primary && (
+              <button type="button" className="chip active" onClick={() => start(primary.sec)}>{primary.label}</button>
+            )}
+            <button type="button" className="timer-play"
+              aria-label="Iniciar tempo"
+              title="Iniciar"
+              onClick={() => start(numOrNull(custom) ?? primary?.sec ?? 0)}>
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                <path d="M7 4.5v15l13-7.5-13-7.5Z" />
+              </svg>
+            </button>
+          </div>
+          <div className="timer-shortcuts">
+            {betweenSec !== null && betweenSec !== undefined && betweenSec !== primary?.sec && (
+              betweenSec > 0
+                ? <button type="button" className="chip" onClick={() => start(betweenSec)}>{betweenSec}s entre</button>
+                : <span className="hint timer-between">0s entre</span>
+            )}
+            {[30, 60, 90].filter((s) => s !== primary?.sec).map((s) => (
+              <button key={s} type="button" className="chip" onClick={() => start(s)}>{s}s</button>
+            ))}
+            <input type="number" min={1} placeholder="segundos" aria-label="Tempo ajustável em segundos"
+              value={custom} onChange={(e) => setCustom(e.target.value)} />
+          </div>
+        </>
+      )}
     </section>
   );
 }
@@ -326,6 +392,7 @@ export default function Training() {
   const [swapWith, setSwapWith] = useState<string | null>(null);
   const [closeMode, setCloseMode] = useState<DayStatus | null>(null);
   const [closeComment, setCloseComment] = useState("");
+  const [weeksOpen, setWeeksOpen] = useState(false);
   const scrollBeforeModal = useRef<number | null>(null);
   const editorRequestClose = useRef<(() => void) | null>(null);
 
@@ -407,6 +474,7 @@ export default function Training() {
     if (!editing) return;
     const previous = document.body.style.overflow;
     document.body.style.overflow = "hidden";
+    document.body.classList.add("sheet-open");
     const esc = (event: KeyboardEvent) => {
       if (event.key === "Escape") {
         if (editorRequestClose.current) editorRequestClose.current();
@@ -416,6 +484,7 @@ export default function Training() {
     document.addEventListener("keydown", esc);
     return () => {
       document.body.style.overflow = previous;
+      document.body.classList.remove("sheet-open");
       document.removeEventListener("keydown", esc);
     };
   }, [editing, closeEditor]);
@@ -595,7 +664,7 @@ export default function Training() {
   const otherExecutions = data.executions.filter((e) => e.id !== execution?.id);
 
   return (
-    <div className="plans training">
+    <div className={editing ? "plans training sheet-open" : "plans training"}>
       {(offline || pending > 0) && (
         <p className="hint" role="status">
           {offline ? "Sem rede: mostrando o cache do aparelho. " : ""}
@@ -628,8 +697,12 @@ export default function Training() {
 
       {execution && !choosingPlan && (
         <>
-          <div className="row-between">
-            <h2>{planById.get(execution.plan_id)?.name ?? "Treino"}</h2>
+          <div className="row-between workout-top">
+            <p className="hint workout-kicker">
+              {planById.get(execution.plan_id)?.name ?? "Treino"}
+              {" · Semana "}{shownWeek} de {data.weeks.filter((w) => w.plan_id === execution.plan_id).length}
+              {execution.status === "paused" ? " · pausada" : execution.status === "completed" ? " · concluída" : ""}
+            </p>
             <ContextMenu label="Ações da execução" actions={[
               ...(execution.status === "active"
                 ? [{ label: "Pausar execução", onClick: () => setExecutionStatus(execution, "paused") }]
@@ -640,61 +713,59 @@ export default function Training() {
                 if (execution.status === "active") setWarnStartOther(true);
                 else setChoosingPlan(true);
               } },
+              {
+                label: "Pular semana (pendentes)",
+                onClick: () => {
+                  const next = skipWeek(coreDays, shownWeek).map((cd) => {
+                    const orig = execDays.find((d) => d.id === cd.id)!;
+                    return cd.status !== orig.status
+                      ? { ...orig, status: cd.status, closed_at: new Date().toISOString() } : orig;
+                  });
+                  updateDays(next, `Semana ${shownWeek} pulada nos treinos pendentes.`);
+                  afterDayChange(next);
+                },
+              },
+              {
+                label: "Empurrar semana (+7 dias)",
+                onClick: () => {
+                  const next = pushWeek(coreDays, shownWeek).map((cd) => {
+                    const orig = execDays.find((d) => d.id === cd.id)!;
+                    return { ...orig, planned_date: cd.plannedDate };
+                  });
+                  updateDays(next, `Semana ${shownWeek} empurrada em 7 dias.`);
+                },
+              },
               ...otherExecutions.map((e) => ({
                 label: `Abrir: ${planById.get(e.plan_id)?.name ?? "planilha"} (${e.status === "active" ? "ativa" : e.status === "paused" ? "pausada" : "concluída"})`,
                 onClick: () => { setExecId(e.id); setWeekNumber(null); setExecDayId(null); },
               })),
             ]} />
           </div>
-          <p className="hint">
-            {execution.status === "active" ? "Execução ativa" : execution.status === "paused" ? "Execução pausada" : "Execução concluída"}
-            {" · início em "}{fmtDate(execution.started_on)}
-            {currentOpenWeek ? ` · semana aberta: ${currentOpenWeek}` : " · todas as semanas fechadas"}
-          </p>
-
-          {(() => {
-            const summary = weekSummary(coreDays,
-              data.weeks.filter((w) => w.plan_id === execution.plan_id).length);
-            return (
-              <>
-                <div className="row-between">
-                  <p className="week-summary">
-                    Você está na Semana {summary.current} de {summary.total}
-                    {" · "}faltam {summary.remaining} semana{summary.remaining === 1 ? "" : "s"}
-                    {summary.endsOn
-                      ? ` · termina na semana de ${fmtDayMonth(summary.endsOn.start)} a ${fmtDayMonth(summary.endsOn.end)}`
-                      : ""}.
-                  </p>
-                  <ContextMenu label="Ações da semana" actions={[
-                    {
-                      label: "Pular semana (pendentes)",
-                      onClick: () => {
-                        const next = skipWeek(coreDays, shownWeek).map((cd) => {
-                          const orig = execDays.find((d) => d.id === cd.id)!;
-                          return cd.status !== orig.status
-                            ? { ...orig, status: cd.status, closed_at: new Date().toISOString() } : orig;
-                        });
-                        updateDays(next, `Semana ${shownWeek} pulada nos treinos pendentes.`);
-                        afterDayChange(next);
-                      },
-                    },
-                    {
-                      label: "Empurrar semana (+7 dias)",
-                      onClick: () => {
-                        const next = pushWeek(coreDays, shownWeek).map((cd) => {
-                          const orig = execDays.find((d) => d.id === cd.id)!;
-                          return { ...orig, planned_date: cd.plannedDate };
-                        });
-                        updateDays(next, `Semana ${shownWeek} empurrada em 7 dias.`);
-                      },
-                    },
-                  ]} />
-                </div>
-                <WeekGrid cells={summary.cells} selected={shownWeek}
-                  onSelect={(n) => { setWeekNumber(n); setExecDayId(null); }} />
-              </>
-            );
-          })()}
+          {execDay && (
+            <div className="workout-heading row-between">
+              <div>
+                <h2>{shortDayLabel(execDay.day_key)}</h2>
+                <p className="hint">
+                  {(() => {
+                    const focus = displayDayFocus(planDay?.focus ?? "", dayItems.map((item) =>
+                      exerciseById.get(item.exercise_id)?.muscle_group ?? ""));
+                    return [focus, fmtDayMonth(execDay.planned_date)].filter(Boolean).join(" · ");
+                  })()}
+                  {execDay.status !== "pending" ? ` · ${STATUS_LABEL[execDay.status]}` : ""}
+                </p>
+              </div>
+              <ContextMenu label="Ações do dia" actions={[
+                ...(execDay.status === "pending" && weekUnlocked ? [
+                  { label: "Trocar com outro dia…", onClick: () => setSwapWith("") },
+                  { label: "Encerrar concluído", onClick: () => { setCloseMode("completed"); setCloseComment(execDay.comment); } },
+                  { label: "Encerrar incompleto", onClick: () => { setCloseMode("incomplete"); setCloseComment(execDay.comment); } },
+                  { label: "Pular dia", onClick: () => { setCloseMode("skipped"); setCloseComment(execDay.comment); } },
+                ] : []),
+                ...(execDay.status !== "pending"
+                  ? [{ label: "Reabrir dia", onClick: () => reopenDay(execDay) }] : []),
+              ]} />
+            </div>
+          )}
 
           <div className="day-tabs" role="tablist" aria-label="Dias da semana">
             {weekDays.map((d) => (
@@ -707,34 +778,41 @@ export default function Training() {
             ))}
           </div>
 
+          <button type="button" className="weeks-toggle" aria-expanded={weeksOpen}
+            onClick={() => setWeeksOpen(!weeksOpen)}>
+            {weeksOpen ? "Ocultar semanas" : "Semanas"}
+          </button>
+          {weeksOpen && (() => {
+            const summary = weekSummary(coreDays,
+              data.weeks.filter((w) => w.plan_id === execution.plan_id).length);
+            return (
+              <>
+                <p className="week-summary">
+                  Você está na Semana {summary.current} de {summary.total}
+                  {" · "}faltam {summary.remaining} semana{summary.remaining === 1 ? "" : "s"}
+                  {summary.endsOn
+                    ? ` · termina na semana de ${fmtDayMonth(summary.endsOn.start)} a ${fmtDayMonth(summary.endsOn.end)}`
+                    : ""}.
+                </p>
+                <WeekGrid cells={summary.cells} selected={shownWeek}
+                  onSelect={(n) => { setWeekNumber(n); setExecDayId(null); }} />
+              </>
+            );
+          })()}
+
           {execDay && (
-            <section className="card">
-              <div className="row-between">
-                <h3>{DAY_LABELS[execDay.day_key]}{planDay?.focus ? ` · ${planDay.focus}` : ""}</h3>
-                <ContextMenu label="Ações do dia" actions={[
-                  ...(execDay.status === "pending" && weekUnlocked ? [
-                    { label: "Trocar com outro dia…", onClick: () => setSwapWith("") },
-                    { label: "Encerrar concluído", onClick: () => { setCloseMode("completed"); setCloseComment(execDay.comment); } },
-                    { label: "Encerrar incompleto", onClick: () => { setCloseMode("incomplete"); setCloseComment(execDay.comment); } },
-                    { label: "Pular dia", onClick: () => { setCloseMode("skipped"); setCloseComment(execDay.comment); } },
-                  ] : []),
-                  ...(execDay.status !== "pending"
-                    ? [{ label: "Reabrir dia", onClick: () => reopenDay(execDay) }] : []),
-                ]} />
-              </div>
-              <p className="hint">
-                Planejado para {fmtDate(execDay.planned_date)} · {STATUS_LABEL[execDay.status]}
-                {execDay.comment ? ` · “${execDay.comment}”` : ""}
-                {!weekUnlocked && execDay.status === "pending"
-                  ? " · semana bloqueada: feche a atual para registrar" : ""}
-              </p>
-              <div className="progress" aria-label="Progresso do dia">
+            <section className="day-board">
+              <div className="progress progress-line" aria-label="Progresso do dia">
                 <div className="progress-bar"
                   style={{ width: `${dayItems.length ? (doneCount / dayItems.length) * 100 : 0}%` }} />
               </div>
-              <p className="hint">
-                {doneCount}/{dayItems.length} exercícios · {daySets} séries · volume {dayVolume.toLocaleString("pt-BR")} kg
+              <p className="progress-copy">
+                <span>{doneCount} de {dayItems.length} exercícios</span>
+                <span>{daySets} séries · volume {dayVolume.toLocaleString("pt-BR")} kg</span>
               </p>
+              {(!weekUnlocked && execDay.status === "pending") && (
+                <p className="hint">Semana bloqueada: feche a atual para registrar.</p>
+              )}
 
               {swapWith !== null && (
                 <div className="form" role="dialog" aria-label="Trocar dias">
@@ -815,10 +893,7 @@ export default function Training() {
                             if (weekUnlocked && execDay.status === "pending") openEditor(groupItems);
                           }}>
                           {first.group_key && (
-                            <p className="group-label">
-                              {first.group_kind === "tri-set" ? "Tri-set" : "Bi-set"}
-                              {first.group_rest_sec ? ` · descanso do conjunto ${first.group_rest_sec}s` : ""}
-                            </p>
+                            <p className="group-label">{groupCaption(groupItems)}</p>
                           )}
                           {chunk.entries.map(({ item, index }) => {
                             const exercise = exerciseById.get(item.exercise_id);
@@ -843,20 +918,11 @@ export default function Training() {
                                   <span className="item-name">
                                     {index + 1}. {name}
                                     {item.id === currentItemId && execDay.status === "pending" && (
-                                      <svg className="current-dumbbell" width="20" height="20"
-                                        viewBox="0 0 24 24" fill="currentColor" role="img"
-                                        aria-label="Exercício atual">
-                                        <rect x="2" y="8" width="2.6" height="8" rx="1" />
-                                        <rect x="5.4" y="5.5" width="2.8" height="13" rx="1" />
-                                        <rect x="8.2" y="10.8" width="7.6" height="2.4" />
-                                        <rect x="15.8" y="5.5" width="2.8" height="13" rx="1" />
-                                        <rect x="19.4" y="8" width="2.6" height="8" rx="1" />
-                                      </svg>
+                                      <span className="now-badge">Agora</span>
                                     )}
                                     {record?.status === "done" ? " ✓" : record?.status === "skipped" ? " ⏭ pulado" : record?.status === "in_progress" ? " · em andamento" : ""}
                                   </span>
                                   <span className="item-actions" onClick={(e) => e.stopPropagation()}>
-                                    {canRegister && <span className="card-chevron" aria-hidden="true">›</span>}
                                     <ContextMenu label={`Ações de ${name}`} actions={[
                                       ...(canRegister && (!record || record.status === "in_progress") ? [{
                                         label: "Pular exercício",
@@ -903,21 +969,14 @@ export default function Training() {
                                   {item.variation ? ` · ${item.variation}` : ""}
                                   {pr !== null ? ` · máxima ${pr} kg` : ""}
                                 </span>
-                                {display.techniqueInfo && techs.map((t) => (
-                                  <TechniqueInfo key={t.techniqueId} name={t.name}
-                                    scopeLabel={SCOPE_LABELS[t.scope]}
-                                    description={techniqueById.get(t.techniqueId)?.description ?? null} />
-                                ))}
+                                {techs.length > 0 && (
+                                  <span className="tech-chip">{techs.map((t) => t.name).join(" · ")}</span>
+                                )}
                                 {(record?.status === "done" || record?.status === "in_progress") && (
                                   <span className="hint">
                                     {(() => {
-                                      const totalNormal = record.sets.filter((x) => x.kind === "normal").length;
-                                      const kinds = record.sets.map((x) => x.kind);
-                                      return record.sets.map((set, setIndex) => {
-                                        const warn = display.techniqueInfo
-                                          && techs.some((t) => techniqueAppliesToRow(
-                                            t, set.kind, seriesNumberForRow(kinds, setIndex), totalNormal));
-                                        return `${warn ? "⚠️ " : ""}${set.kind === "warmup" ? "aq. " : set.kind === "other_side" ? "outro lado " : set.kind === "extra" ? "extra " : ""}${set.reps ?? "-"}${set.loadKg !== null ? `×${set.loadKg}kg` : ""}${set.drops.map((d) => ` → ${d.reps ?? "-"}×${d.loadKg ?? "-"}kg${d.pauseSec ? ` (pausa ${d.pauseSec}s)` : ""}`).join("")}`;
+                                      return record.sets.map((set) => {
+                                        return `${set.kind === "warmup" ? "aq. " : set.kind === "other_side" ? "outro lado " : set.kind === "extra" ? "extra " : ""}${set.reps ?? "-"}${set.loadKg !== null ? `×${set.loadKg}kg` : ""}${set.drops.map((d) => ` → ${d.reps ?? "-"}×${d.loadKg ?? "-"}kg${d.pauseSec ? ` (pausa ${d.pauseSec}s)` : ""}`).join("")}`;
                                       }).join(" · ");
                                     })()}
                                     {record.comment ? ` · “${record.comment}”` : ""}
@@ -974,23 +1033,49 @@ export default function Training() {
                 }} />
             </section>
           )}
-          <RestTimer />
+          {(() => {
+            const openItems = editing ? dayItems.filter((item) => editing.includes(item.id)) : [];
+            const focusItem = openItems[openItems.length - 1]
+              ?? dayItems.find((item) => item.id === currentItemId);
+            const pause = openItems.map((item) => techniqueRecordFields(techsOf(item.id)).drops)
+              .find((drops) => drops && drops.pauseSec > 0)?.pauseSec ?? null;
+            const between = openItems.length > 1 ? (openItems[0].rest_max ?? openItems[0].rest_min ?? 0) : null;
+            return (
+              <RestTimer
+                prescribedSec={restSeconds(focusItem)}
+                pauseSec={pause}
+                betweenSec={between}
+              />
+            );
+          })()}
         </>
       )}
 
       {editing && execDay && (() => {
         const groupItems = dayItems.filter((i) => editing.includes(i.id));
         if (groupItems.length === 0) return null;
-        const title = groupItems
-          .map((i) => i.display_name || exerciseById.get(i.exercise_id)?.name || "exercício")
-          .join(" + ");
+        const names = groupItems
+          .map((i) => i.display_name || exerciseById.get(i.exercise_id)?.name || "exercício");
+        const title = names.join(" + ");
+        const grouped = groupItems.length > 1;
+        const firstExercise = exerciseById.get(groupItems[0].exercise_id);
         return (
           <div className="modal-overlay" onClick={() => editorRequestClose.current ? editorRequestClose.current() : closeEditor()}>
             <section className="modal-sheet" role="dialog" aria-modal="true"
               aria-label={`Registrar ${title}`}
               onClick={(e) => e.stopPropagation()}>
               <div className="row-between modal-head">
-                <h3>{title}</h3>
+                <div>
+                  <h3>{grouped ? (groupItems[0].group_kind === "tri-set" ? "Tri-set" : "Bi-set") : names[0]}</h3>
+                  <p className="hint">
+                    {grouped
+                      ? names.join(" + ")
+                      : [firstExercise?.muscle_group, prescriptionLabel({
+                        sets: groupItems[0].sets, repsLabel: groupItems[0].reps_label,
+                        restMin: groupItems[0].rest_min, restMax: groupItems[0].rest_max,
+                      })].filter(Boolean).join(" · ")}
+                  </p>
+                </div>
                 <button type="button" className="icon-button" aria-label="Fechar registro"
                   onClick={() => editorRequestClose.current ? editorRequestClose.current() : closeEditor()}>✕</button>
               </div>
@@ -1161,13 +1246,13 @@ function TechniqueInfo({ name, scopeLabel, description, detail }: {
   detail?: string | null;
 }) {
   const [open, setOpen] = useState(false);
-  const head = `⚠️ ${name} — ${scopeLabel}${detail ? ` · ${detail}` : ""}`;
+  const head = `${name}${scopeLabel ? ` · ${scopeLabel}` : ""}${detail ? ` · ${detail}` : ""}`;
   if (!description) {
-    return <span className="hint">{head}</span>;
+    return <span className="tech-chip">{head}</span>;
   }
   return (
     <span className="technique-info">
-      <button type="button" className="technique-info-head"
+      <button type="button" className="technique-info-head tech-chip"
         aria-expanded={open}
         aria-label={`Descrição da técnica ${name}`}
         onClick={(e) => { e.stopPropagation(); setOpen(!open); }}>
@@ -1259,22 +1344,40 @@ function RecordEditor({ items, exerciseById, techniqueById, allTechniques, techs
     onDone();
   };
 
+  const groupKind = items[0]?.group_kind;
+  const finishLabel = items.length > 2 || groupKind === "tri-set"
+    ? "Concluir tri-set"
+    : items.length > 1 || groupKind === "bi-set"
+      ? "Concluir bi-set"
+      : `Concluir ${items[0]?.display_name || exerciseById.get(items[0]?.exercise_id ?? -1)?.name || "exercício"}`;
+
   return (
     <div className="editor form">
-      {items.map((item) => (
-        <ItemEditor key={item.id} item={item}
-          exercise={exerciseById.get(item.exercise_id)}
-          prescribed={techsOf(item.id)}
-          existing={recordOf(item.id)}
-          allTechniques={allTechniques}
-          techniqueById={techniqueById}
-          allRecords={allRecords}
-          planDisplay={planDisplay}
-          registerApi={(api) => { apis.current.set(item.id, api); }}
-          onSave={(payload) => onSave(item.id, payload)} />
+      {items.length > 1 && (
+        <p className="hint group-rule">{groupCaption(items)}. Um salvamento registra o grupo inteiro.</p>
+      )}
+      {items.map((item, index) => (
+        <div key={item.id} className="group-editor-block">
+          {index > 0 && (
+            <p className="pass-next">
+              passar direto para {(item.display_name || exerciseById.get(item.exercise_id)?.name || "o próximo").toLowerCase()}
+            </p>
+          )}
+          <ItemEditor item={item}
+            exercise={exerciseById.get(item.exercise_id)}
+            prescribed={techsOf(item.id)}
+            existing={recordOf(item.id)}
+            allTechniques={allTechniques}
+            techniqueById={techniqueById}
+            allRecords={allRecords}
+            planDisplay={planDisplay}
+            grouped={items.length > 1}
+            registerApi={(api) => { apis.current.set(item.id, api); }}
+            onSave={(payload) => onSave(item.id, payload)} />
+        </div>
       ))}
-      <div className="row">
-        <button type="button" onClick={() => saveAll(true)}>Concluir registro</button>
+      <div className="finish-bar">
+        <button type="button" onClick={() => saveAll(true)}>{finishLabel}</button>
         <button type="button" className="ghost" onClick={requestClose}>Fechar</button>
       </div>
       {confirmClose && createPortal(
@@ -1304,15 +1407,42 @@ function RecordEditor({ items, exerciseById, techniqueById, allTechniques, techs
         document.body,
       )}
       <p className="hint">
-        Salvar e fechar com série em branco mantém o registro em andamento;
-        tudo preenchido conclui. “Concluir registro” salva e conclui de uma vez.
+        Os números em cinza são a prescrição ou a última carga, ainda não confirmados.
+        Toque ou edite para confirmar. Concluir salva o que está na folha.
       </p>
     </div>
   );
 }
 
+/** Preenche reps pela prescrição e carga pela última vez, sem gravar ainda. */
+function suggestSets(
+  rows: RecordedSet[],
+  repsLabel: string,
+  prescribedSets: number | null,
+  lastSets: RecordedSet[] | null,
+): RecordedSet[] {
+  const parsed = parsePrescribedReps(repsLabel, prescribedSets);
+  let normalIndex = -1;
+  return rows.map((row) => {
+    if (row.kind === "normal" || row.kind === "extra") normalIndex += 1;
+    const slot = Math.max(0, normalIndex);
+    const last = lastSets?.filter((set) => set.kind === row.kind)[slot];
+    const suggestedReps = row.kind === "warmup" ? null : parsed.sets[Math.min(slot, parsed.sets.length - 1)] ?? null;
+    return {
+      ...row,
+      reps: row.reps ?? suggestedReps,
+      loadKg: row.loadKg ?? last?.loadKg ?? null,
+      drops: row.drops.map((drop, dropIndex) => ({
+        ...drop,
+        reps: drop.reps ?? parsed.drops[dropIndex] ?? null,
+        loadKg: drop.loadKg ?? last?.drops[dropIndex]?.loadKg ?? last?.loadKg ?? null,
+      })),
+    };
+  });
+}
+
 function ItemEditor({ item, exercise, prescribed, existing, allTechniques,
-  techniqueById, allRecords, planDisplay, registerApi, onSave }: {
+  techniqueById, allRecords, planDisplay, grouped, registerApi, onSave }: {
   item: Item;
   exercise: Exercise | undefined;
   prescribed: PrescribedTechnique[];
@@ -1321,6 +1451,7 @@ function ItemEditor({ item, exercise, prescribed, existing, allTechniques,
   techniqueById: Map<number, Technique>;
   allRecords: RecordRow[];
   planDisplay: RecordDisplayOverrides | null;
+  grouped: boolean;
   registerApi: (api: ItemEditorApi) => void;
   onSave: (payload: EditorPayload) => void;
 }) {
@@ -1363,17 +1494,28 @@ function ItemEditor({ item, exercise, prescribed, existing, allTechniques,
       const rows = display.otherSide ? ensureOtherSidePerSet(existing.sets) : existing.sets;
       return withDrops(rows);
     }
-    return initialSets({
+    const fresh = initialSets({
       prescribedSets: item.sets,
       drops: dropSpec?.count ?? 0, pauseSec: dropSpec?.pauseSec ?? 0,
       scope: dropSpec?.scope ?? null, setIndex: dropSpec?.setIndex ?? null,
       otherSide: display.otherSide,
     });
+    const ids = prescribed.map((t) => t.techniqueId);
+    const previous = lastRecordFor(
+      allRecords.map((r) => ({
+        exerciseId: r.exercise_id, techniqueIds: r.techniques.map((t) => t.id),
+        recordedOn: r.recorded_on, sets: r.sets,
+      })),
+      item.exercise_id, ids,
+    );
+    return suggestSets(fresh, item.reps_label, item.sets, previous?.sets ?? null);
   });
+  const [suggested] = useState(() => !(existing && existing.sets.length > 0));
+  const [openedSets] = useState(sets);
+  const [confirmed, setConfirmed] = useState<Record<string, boolean>>({});
   const [comment, setComment] = useState(existing?.comment ?? "");
   const [video, setVideo] = useState<string | null>(null);
   const [techQuery, setTechQuery] = useState("");
-  const [savedNote, setSavedNote] = useState<string | null>(null);
   const [ladderShown, setLadderShown] = useState<Record<number, number>>({});
   const bodyweight = exercise?.modality === "peso corporal";
 
@@ -1392,11 +1534,21 @@ function ItemEditor({ item, exercise, prescribed, existing, allTechniques,
     item.exercise_id, techniqueIds,
   );
 
-  const patchSet = (index: number, patch: Partial<RecordedSet>) =>
+  const confirmField = (key: string) =>
+    setConfirmed((current) => current[key] ? current : { ...current, [key]: true });
+  const fieldClass = (key: string, value: number | null) =>
+    suggested && value !== null && !confirmed[key] ? "set-input unconfirmed" : "set-input";
+  const patchSet = (index: number, patch: Partial<RecordedSet>) => {
+    if (patch.reps !== undefined) confirmField(`r-${index}`);
+    if (patch.loadKg !== undefined) confirmField(`l-${index}`);
     setSets(sets.map((s, i) => (i === index ? { ...s, ...patch } : s)));
-  const patchDrop = (index: number, dropIndex: number, patch: Partial<RecordedSet["drops"][number]>) =>
+  };
+  const patchDrop = (index: number, dropIndex: number, patch: Partial<RecordedSet["drops"][number]>) => {
+    if (patch.reps !== undefined) confirmField(`dr-${index}-${dropIndex}`);
+    if (patch.loadKg !== undefined) confirmField(`dl-${index}-${dropIndex}`);
     setSets(sets.map((s, i) => i === index
       ? { ...s, drops: s.drops.map((d, j) => (j === dropIndex ? { ...d, ...patch } : d)) } : s));
+  };
 
   const toggleTechnique = (id: number) =>
     setTechniqueIds(techniqueIds.includes(id)
@@ -1414,7 +1566,25 @@ function ItemEditor({ item, exercise, prescribed, existing, allTechniques,
     : set);
 
   const buildPayload = (conclude: boolean): EditorPayload => {
-    const status = recordSaveStatus(setsWithLadder, bodyweight, conclude);
+    // Sugestão ainda não confirmada só entra quando a pessoa conclui.
+    // Salvar em andamento guarda apenas o que foi tocado ou editado.
+    const kept = setsWithLadder.map((set, index) => {
+      if (conclude || !suggested) return set;
+      const opened = openedSets[index];
+      const keep = (key: string, value: number | null, initial: number | null | undefined) =>
+        confirmed[key] || value !== (initial ?? null) ? value : null;
+      return {
+        ...set,
+        reps: keep(`r-${index}`, set.reps, opened?.reps),
+        loadKg: keep(`l-${index}`, set.loadKg, opened?.loadKg),
+        drops: set.drops.map((drop, dropIndex) => ({
+          ...drop,
+          reps: keep(`dr-${index}-${dropIndex}`, drop.reps, opened?.drops[dropIndex]?.reps),
+          loadKg: keep(`dl-${index}-${dropIndex}`, drop.loadKg, opened?.drops[dropIndex]?.loadKg),
+        })),
+      };
+    });
+    const status = recordSaveStatus(kept, bodyweight, conclude);
     return {
       status,
       techniques: techniqueIds.map((id) => {
@@ -1424,7 +1594,7 @@ function ItemEditor({ item, exercise, prescribed, existing, allTechniques,
       }),
       // Concluído limpa as linhas em branco; em andamento preserva
       // tudo, para reabrir do mesmo jeito.
-      sets: status === "done" ? cleanSets(setsWithLadder) : setsWithLadder,
+      sets: status === "done" ? cleanSets(kept) : kept,
       comment,
     };
   };
@@ -1438,19 +1608,10 @@ function ItemEditor({ item, exercise, prescribed, existing, allTechniques,
     });
   });
 
-  const save = () => {
-    const payload = buildPayload(false);
-    onSave(payload);
-    setSavedSnapshot(snapshot);
-    setSavedNote(payload.status === "done"
-      ? "Salvo e concluído (tudo preenchido)."
-      : "Salvo em andamento — as séries em branco ficam para depois.");
-  };
-
   const embed = youtubeEmbedUrl(video);
   return (
     <section className="card">
-      <h4>{item.display_name || exercise?.name}</h4>
+      {grouped && <h4>{item.display_name || exercise?.name}</h4>}
       {(bodyweight || (display.personalRecord && pr !== null) || item.note) && (
         <p className="hint">
           {bodyweight ? "peso corporal (métrica por repetições)" : ""}
@@ -1458,17 +1619,23 @@ function ItemEditor({ item, exercise, prescribed, existing, allTechniques,
           {item.note ? ` · ${item.note}` : ""}
         </p>
       )}
-      {display.techniqueInfo && prescribed.map((t) => (
-        <TechniqueInfo key={t.techniqueId} name={t.name}
-          scopeLabel={SCOPE_LABELS[t.scope]}
-          description={techniqueById.get(t.techniqueId)?.description ?? null}
-          detail={fields.cluster && t.name.toLowerCase() === "cluster"
-            ? `blocos de ${fields.cluster.blockReps} reps · ${fields.cluster.blockRestSec}s entre blocos`
-            : null} />
-      ))}
-      {!display.techniqueInfo && fields.cluster && (
+      {prescribed.map((t) => {
+        const ownDrops = techniqueRecordFields([t]).drops;
+        const chip = ownDrops
+          ? techniqueShortLabel(t.name, ownDrops.count, ownDrops.pauseSec, t.scope)
+          : t.name;
+        return (
+          <TechniqueInfo key={t.techniqueId} name={chip}
+            scopeLabel=""
+            description={display.techniqueInfo ? techniqueById.get(t.techniqueId)?.description ?? null : null}
+            detail={fields.cluster && t.name.toLowerCase() === "cluster"
+              ? `blocos de ${fields.cluster.blockReps} reps · ${fields.cluster.blockRestSec}s entre blocos`
+              : null} />
+        );
+      })}
+      {prescribed.length === 0 && fields.cluster && (
         <p className="hint">
-          ⚠️ Cluster — blocos de {fields.cluster.blockReps} reps · {fields.cluster.blockRestSec}s entre blocos
+          Cluster · blocos de {fields.cluster.blockReps} reps · {fields.cluster.blockRestSec}s entre blocos
         </p>
       )}
       <div className="chips">
@@ -1513,9 +1680,6 @@ function ItemEditor({ item, exercise, prescribed, existing, allTechniques,
         const normalNumber = sets.slice(0, index + 1).filter((x) => x.kind === "normal").length;
         const seriesNumber = seriesNumberForRow(sets.map((x) => x.kind), index)
           ?? normalNumber;
-        const setTechniques = display.techniqueInfo
-          ? prescribed.filter((t) => techniqueAppliesToRow(t, set.kind, seriesNumber, normalTotal))
-          : [];
         const rowName = set.kind === "warmup" ? "aquecimento" : set.kind === "extra" ? "extra"
           : set.kind === "other_side" ? `outro lado da série ${seriesNumber}` : `série ${normalNumber}`;
         const rowVisible = set.kind === "normal"
@@ -1562,23 +1726,21 @@ function ItemEditor({ item, exercise, prescribed, existing, allTechniques,
           <div className={bodyweight ? "set-row bodyweight" : "set-row"}>
             <strong className="set-label">
               {set.kind === "warmup" ? "Aquecimento" : set.kind === "extra" ? "Extra"
-                : set.kind === "other_side" ? "↳ Outro lado" : `Série ${normalNumber}`}
-              {setTechniques.length > 0 && (
-                <span className="set-technique-warn" role="img"
-                  aria-label={`Técnica nesta série: ${setTechniques.map((t) => t.name).join(", ")}`}
-                  title={setTechniques.map((t) => t.name).join(", ")}> ⚠️</span>
-              )}
+                : set.kind === "other_side" ? "Outro lado" : `Série ${normalNumber}`}
             </strong>
-            <input type="number" min={0} inputMode="numeric" className="set-input"
+            <input type="number" min={0} inputMode="numeric" className={fieldClass(`r-${index}`, set.reps)}
               aria-label={`Repetições da ${rowName}`}
               readOnly={ladderTech !== null}
               value={ladderTech && ladder.step > 0
                 ? ladderTotal(ladder.step, ladder.partial) : set.reps ?? ""}
+              onFocus={() => confirmField(`r-${index}`)}
               onChange={(e) => patchSet(index, { reps: numOrNull(e.target.value) })} />
             {!bodyweight && (
-              <input type="number" min={0} step="0.5" inputMode="decimal" className="set-input"
+              <input type="number" min={0} step="0.5" inputMode="decimal" className={fieldClass(`l-${index}`, set.loadKg)}
                 aria-label={`Carga da ${rowName}`}
-                value={set.loadKg ?? ""} onChange={(e) => patchSet(index, { loadKg: numOrNull(e.target.value) })} />
+                value={set.loadKg ?? ""}
+                onFocus={() => confirmField(`l-${index}`)}
+                onChange={(e) => patchSet(index, { loadKg: numOrNull(e.target.value) })} />
             )}
             {set.kind === "other_side" ? <span /> : (
               <button type="button" className="set-remove" aria-label={`Remover ${rowName}`}
@@ -1588,16 +1750,18 @@ function ItemEditor({ item, exercise, prescribed, existing, allTechniques,
           {set.drops.map((drop, dropIndex) => (
             <div key={dropIndex} className={bodyweight ? "set-row drop-row bodyweight" : "set-row drop-row"}>
               <span className="set-label hint">
-                ↳ queda {dropIndex + 1}{drop.pauseSec > 0 ? ` (pausa ${drop.pauseSec}s)` : " (sem pausa)"}
+                Queda {dropIndex + 1}{drop.pauseSec > 0 ? ` · pausa ${drop.pauseSec}s` : ""}
               </span>
-              <input type="number" min={0} inputMode="numeric" className="set-input"
+              <input type="number" min={0} inputMode="numeric" className={fieldClass(`dr-${index}-${dropIndex}`, drop.reps)}
                 aria-label={`Repetições da queda ${dropIndex + 1} da ${rowName}`}
                 value={drop.reps ?? ""}
+                onFocus={() => confirmField(`dr-${index}-${dropIndex}`)}
                 onChange={(e) => patchDrop(index, dropIndex, { reps: numOrNull(e.target.value) })} />
               {!bodyweight && (
-                <input type="number" min={0} step="0.5" inputMode="decimal" className="set-input"
+                <input type="number" min={0} step="0.5" inputMode="decimal" className={fieldClass(`dl-${index}-${dropIndex}`, drop.loadKg)}
                   aria-label={`Carga da queda ${dropIndex + 1} da ${rowName}`}
                   value={drop.loadKg ?? ""}
+                  onFocus={() => confirmField(`dl-${index}-${dropIndex}`)}
                   onChange={(e) => patchDrop(index, dropIndex, { loadKg: numOrNull(e.target.value) })} />
               )}
               {display.drops ? (
@@ -1740,10 +1904,7 @@ function ItemEditor({ item, exercise, prescribed, existing, allTechniques,
           <input value={comment} onChange={(e) => setComment(e.target.value)} />
         </label>
       )}
-      <button type="button" disabled={errors.length > 0} onClick={save}>
-        Salvar {item.display_name || exercise?.name}
-      </button>
-      {savedNote && <p className="hint" role="status">{savedNote}</p>}
+      {errors.length > 0 && errors.map((error) => <p key={error} className="missing">{error}</p>)}
       {display.personalRecord && maxLoad(cleanSets(sets)) !== null && (
         <p className="hint">Maior carga deste registro: {maxLoad(cleanSets(sets))} kg</p>
       )}

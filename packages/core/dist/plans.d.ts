@@ -79,6 +79,31 @@ export declare function prescriptionLabel(item: {
     restMin: number | null;
     restMax: number | null;
 }): string;
+/** Dia curto para o cabeçalho do treino: Segunda, Terça, Sábado. */
+export declare function shortDayLabel(dayKey: string): string;
+/** Foco gravado que só repete o dia da planilha original, não o músculo. */
+export declare function isOriginalSheetDayFocus(focus: string): boolean;
+/**
+ * Foco mostrado no dia: usa o texto da planilha quando ele descreve o
+ * treino. Se o texto só diz o dia da planilha original, monta o foco
+ * com os grupos musculares dos exercícios, sem repetir grupo.
+ */
+export declare function displayDayFocus(focus: string, muscleGroups: readonly string[]): string;
+export interface PrescribedRepsParse {
+    /** Reps sugeridas em cada série prescrita. null = sem número claro. */
+    sets: (number | null)[];
+    /** Reps sugeridas de cada bloco depois do +, na ordem do rótulo. */
+    drops: (number | null)[];
+}
+/**
+ * Lê o rótulo de repetições da planilha para sugerir o número de cada
+ * série e de cada queda. Faixa (8-12, 10 a 12) sugere o menor valor.
+ * Lista por série (12/8/8/6) e queda (10+10) respeitam a ordem.
+ * Sem número claro (NO REPS, Falha, cardio), não sugere nada.
+ */
+export declare function parsePrescribedReps(label: string, setCount: number | null): PrescribedRepsParse;
+/** Etiqueta curta da técnica no topo do registro, sem aviso em cada série. */
+export declare function techniqueShortLabel(name: string, drops: number | null, pauseSec: number | null, scope: TechniqueScope | null): string;
 /** Tamanho esperado de um agrupamento bi/tri-set. */
 export declare function groupSize(kind: GroupKind): number;
 export declare function validateGroup(kind: GroupKind, memberCount: number): string[];

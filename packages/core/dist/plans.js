@@ -148,6 +148,123 @@ export function prescriptionLabel(item) {
         parts.push(rest);
     return parts.join(" · ");
 }
+/** Dia curto para o cabeçalho do treino: Segunda, Terça, Sábado. */
+export function shortDayLabel(dayKey) {
+    const full = DAY_LABELS[dayKey] ?? dayKey;
+    return full.replace("-feira", "");
+}
+const ORIGINAL_SHEET_DAY = /^(domingo|segunda-feira|terça-feira|terca-feira|quarta-feira|quinta-feira|sexta-feira|sábado|sabado) na planilha original$/i;
+/** Foco gravado que só repete o dia da planilha original, não o músculo. */
+export function isOriginalSheetDayFocus(focus) {
+    return ORIGINAL_SHEET_DAY.test(focus.trim());
+}
+/**
+ * Foco mostrado no dia: usa o texto da planilha quando ele descreve o
+ * treino. Se o texto só diz o dia da planilha original, monta o foco
+ * com os grupos musculares dos exercícios, sem repetir grupo.
+ */
+export function displayDayFocus(focus, muscleGroups) {
+    const trimmed = focus.trim();
+    if (trimmed && !isOriginalSheetDayFocus(trimmed))
+        return trimmed;
+    const unique = [];
+    for (const group of muscleGroups) {
+        const name = group.trim();
+        if (!name)
+            continue;
+        if (unique.some((seen) => seen.toLowerCase() === name.toLowerCase()))
+            continue;
+        unique.push(name);
+    }
+    if (unique.length === 0)
+        return "";
+    if (unique.length === 1)
+        return unique[0];
+    return `${unique.slice(0, -1).join(", ")} e ${unique[unique.length - 1]}`;
+}
+const NO_REP_LABEL = /^(no\s*reps|falha|max|máx)$/i;
+function leadingReps(token) {
+    const text = token.trim();
+    if (!text || /^f(alha)?\b/i.test(text))
+        return null;
+    const match = text.match(/^(\d+)/);
+    return match ? Number(match[1]) : null;
+}
+/**
+ * Lê o rótulo de repetições da planilha para sugerir o número de cada
+ * série e de cada queda. Faixa (8-12, 10 a 12) sugere o menor valor.
+ * Lista por série (12/8/8/6) e queda (10+10) respeitam a ordem.
+ * Sem número claro (NO REPS, Falha, cardio), não sugere nada.
+ */
+export function parsePrescribedReps(label, setCount) {
+    const count = Math.max(1, setCount ?? 1);
+    const blank = () => ({
+        sets: Array.from({ length: count }, () => null),
+        drops: [],
+    });
+    const raw = label.trim();
+    if (!raw || NO_REP_LABEL.test(raw))
+        return blank();
+    const compact = raw.replace(/\s+/g, " ");
+    if (/(min|vel|passo|trote)/i.test(compact))
+        return blank();
+    if (compact.startsWith("+")) {
+        return {
+            sets: Array.from({ length: count }, () => null),
+            drops: compact.slice(1).split("+").map(leadingReps),
+        };
+    }
+    if (compact.includes("+")) {
+        const parts = compact.split("+").map((part) => part.trim());
+        const main = leadingReps(parts[0]);
+        return {
+            sets: Array.from({ length: count }, () => main),
+            drops: parts.slice(1).map(leadingReps),
+        };
+    }
+    if (compact.includes("/")) {
+        const parts = compact.split("/").map((part) => part.trim()).filter(Boolean);
+        if (parts.length >= 2 && parts.every((part) => /^(\d+|f(alha)?)\b/i.test(part))) {
+            const nums = parts.map(leadingReps);
+            return {
+                sets: Array.from({ length: count }, (_, index) => nums[Math.min(index, nums.length - 1)] ?? null),
+                drops: [],
+            };
+        }
+    }
+    const hyphen = compact.match(/^(\d+(?:\s*-\s*\d+)+)/);
+    if (hyphen) {
+        const nums = hyphen[1].split("-").map((part) => Number(part.trim()));
+        if (nums.length === 2 && count !== 2) {
+            const low = Math.min(nums[0], nums[1]);
+            return { sets: Array.from({ length: count }, () => low), drops: [] };
+        }
+        return {
+            sets: Array.from({ length: count }, (_, index) => nums[Math.min(index, nums.length - 1)]),
+            drops: [],
+        };
+    }
+    const range = compact.match(/^(\d+)\s*a\s*(\d+)\b/i);
+    if (range) {
+        const low = Math.min(Number(range[1]), Number(range[2]));
+        return { sets: Array.from({ length: count }, () => low), drops: [] };
+    }
+    const single = leadingReps(compact);
+    if (single === null)
+        return blank();
+    return { sets: Array.from({ length: count }, () => single), drops: [] };
+}
+/** Etiqueta curta da técnica no topo do registro, sem aviso em cada série. */
+export function techniqueShortLabel(name, drops, pauseSec, scope) {
+    const base = name.trim();
+    if (!drops || drops <= 0)
+        return base;
+    const queda = drops === 1 ? "1 queda" : `${drops} quedas`;
+    const pause = !pauseSec ? "sem pausa" : `pausa de ${pauseSec}s`;
+    const where = scope === "last_set" ? " · só a última série"
+        : scope === "set" ? " · uma série" : "";
+    return `${base} · ${queda} · ${pause}${where}`;
+}
 /** Tamanho esperado de um agrupamento bi/tri-set. */
 export function groupSize(kind) {
     return kind === "bi-set" ? 2 : 3;

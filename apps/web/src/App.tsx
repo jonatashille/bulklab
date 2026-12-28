@@ -5,6 +5,7 @@ import {
 } from "@bulklab/core";
 import { supabase } from "./supabase";
 import Catalog from "./Catalog";
+import { BrandLockup, LogoMark } from "./Logo";
 import Plans from "./Plans";
 import Training from "./Training";
 import { loadCache } from "./sync";
@@ -124,53 +125,77 @@ export default function App() {
 
   if (state.kind === "signed-in") {
     const go = (next: "catalog" | "plans" | "training") => { navigatedRef.current = true; setArea(next); setMenuOpen(false); };
+    const areas = [
+      { id: "training" as const, label: "Treino" },
+      { id: "plans" as const, label: "Planilhas" },
+      { id: "catalog" as const, label: "Catálogo" },
+    ];
     return (
-      <main className="catalog">
-        <header className="app-header">
-          <button type="button" className="icon-button" aria-label="Abrir menu"
-            aria-expanded={menuOpen} onClick={() => setMenuOpen(true)}>☰</button>
-          <h1>{area === "plans" ? "Planilhas" : area === "training" ? "Treino" : "Catálogo"}</h1>
-          <img className="logo-mini" src="/logo.png" alt="" />
-        </header>
-        {menuOpen && (
-          <>
-            <button type="button" className="drawer-overlay" aria-label="Fechar menu"
-              onClick={() => setMenuOpen(false)} />
-            <nav className="drawer" aria-label="Funções do app">
-              <div className="drawer-head">
-                <img className="logo-small" src="/logo.png" alt="BulkLab" />
-                <div>
-                  <p className="drawer-title">BulkLab</p>
-                  <p className="hint">{state.email}</p>
+      <div className="app-shell">
+        <nav className="side-nav" aria-label="Áreas do app">
+          <BrandLockup size={34} />
+          {areas.map((item) => (
+            <button key={item.id} type="button"
+              className={area === item.id ? "side-link active" : "side-link"}
+              aria-current={area === item.id ? "page" : undefined}
+              onClick={() => go(item.id)}>{item.label}</button>
+          ))}
+          <div className="side-foot">
+            <button type="button" className="side-link" onClick={() => setMenuOpen(true)}>Conta e tema</button>
+          </div>
+        </nav>
+        <main className="catalog">
+          <header className="app-header">
+            <BrandLockup size={30} />
+            <h1>{area === "plans" ? "Planilhas" : area === "training" ? "Treino" : "Catálogo"}</h1>
+            <button type="button" className="icon-button" aria-label="Abrir menu"
+              aria-expanded={menuOpen} onClick={() => setMenuOpen(true)}>⋯</button>
+          </header>
+          {menuOpen && (
+            <>
+              <button type="button" className="drawer-overlay" aria-label="Fechar menu"
+                onClick={() => setMenuOpen(false)} />
+              <nav className="drawer" aria-label="Conta e tema">
+                <div className="drawer-head">
+                  <LogoMark size={36} title="BulkLab" />
+                  <div>
+                    <p className="drawer-title">BulkLab</p>
+                    <p className="hint">{state.email}</p>
+                  </div>
                 </div>
-              </div>
-              <button type="button" className={area === "plans" ? "drawer-item active" : "drawer-item"}
-                onClick={() => go("plans")}>Planilhas</button>
-              <button type="button" className={area === "catalog" ? "drawer-item active" : "drawer-item"}
-                onClick={() => go("catalog")}>Catálogo</button>
-              <button type="button" className={area === "training" ? "drawer-item active" : "drawer-item"}
-                onClick={() => go("training")}>Treino</button>
-              <button type="button" className="drawer-item" disabled>Histórico · em breve</button>
-              <ThemePicker value={theme} onChange={chooseTheme} />
-              <div className="drawer-foot">
-                {installPrompt && (
-                  <button type="button" className="drawer-item" onClick={() => void install()}>
-                    ⬇ Instalar app
-                  </button>
-                )}
-                <button type="button" className="drawer-item" onClick={() => void signOut()}>Sair</button>
-              </div>
-            </nav>
-          </>
-        )}
-        {area === "plans" ? <Plans /> : area === "training" ? <Training /> : <Catalog embedded />}
-      </main>
+                <p className="hint">Conta e tema</p>
+                <ThemePicker value={theme} onChange={chooseTheme} />
+                <button type="button" className="drawer-item" disabled>Histórico · em breve</button>
+                <div className="drawer-foot">
+                  {installPrompt && (
+                    <button type="button" className="drawer-item" onClick={() => void install()}>
+                      ⬇ Instalar app
+                    </button>
+                  )}
+                  <button type="button" className="drawer-item" onClick={() => void signOut()}>Sair</button>
+                </div>
+              </nav>
+            </>
+          )}
+          {area === "plans" ? <Plans onOpenTraining={() => go("training")} /> : area === "training" ? <Training /> : <Catalog embedded />}
+        </main>
+        <nav className="bottom-nav" aria-label="Áreas do app">
+          {areas.map((item) => (
+            <button key={item.id} type="button"
+              className={area === item.id ? "bottom-link active" : "bottom-link"}
+              aria-current={area === item.id ? "page" : undefined}
+              onClick={() => go(item.id)}>{item.label}</button>
+          ))}
+        </nav>
+      </div>
     );
   }
 
   return (
     <main className="screen">
-      <img className="logo" src="/logo.png" alt="BulkLab" />
+      <div className="login-brand">
+        <BrandLockup size={56} title="BulkLab" />
+      </div>
       {state.kind === "loading" && <p>Carregando…</p>}
       {state.kind === "signed-out" && (
         <>

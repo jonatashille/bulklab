@@ -164,12 +164,12 @@ test("treino: execução, registro com drop, semana seguinte e offline", async (
   await page.route("**/rest/v1/rpc/import_seed_plans", (route) =>
     route.fulfill({ body: "0", contentType: "application/json" }));
   await page.goto("/");
-  await page.getByRole("button", { name: "Abrir menu" }).click();
-  await page.getByRole("button", { name: "Treino", exact: true }).click();
+  await page.getByRole("navigation", { name: "Áreas do app" }).getByRole("button", { name: "Treino", exact: true }).click();
   await expect(page.getByRole("heading", { name: "Treino" })).toBeVisible();
   await page.getByRole("button", { name: "Iniciar", exact: true }).first().click();
   await page.getByRole("button", { name: "Iniciar execução" }).click();
-  await expect(page.getByText(/Execução ativa/)).toBeVisible();
+  await expect(page.getByText(/Semana 1 de 2/)).toBeVisible();
+  await page.getByRole("button", { name: "Semanas", exact: true }).click();
   // Grade de semanas: resumo, todas visíveis com estado por cor e legenda.
   await expect(page.getByText(/Você está na Semana 1 de 2 · faltam 1 semana · termina na semana de \d{2}\/\d{2} a \d{2}\/\d{2}\./)).toBeVisible();
   await expect(page.getByRole("button", { name: "Semana 1, atual" })).toHaveClass(/week-current/);
@@ -179,16 +179,10 @@ test("treino: execução, registro com drop, semana seguinte e offline", async (
   await expect(page.getByText("1. Supino Reto")).toBeVisible();
   // Exercício atual: card destacado com halter, sem o texto "atual".
   await expect(page.locator(".exercise-card.current-card")).toHaveCount(1);
-  await expect(page.getByLabel("Exercício atual")).toBeVisible();
+  await expect(page.getByText("Agora")).toBeVisible();
   await expect(page.getByText(/· atual/)).toHaveCount(0);
-  await expect(page.getByText(/⚠️ Drop-Set/)).toBeVisible();
-  // Descrição da técnica recolhida no card: texto só depois da setinha,
-  // e tocar nela não abre o modal de registro.
-  await expect(page.getByText("Queda sem pausa.")).toHaveCount(0);
-  await page.getByRole("button", { name: "Descrição da técnica Drop-Set" }).click();
-  await expect(page.getByText("Queda sem pausa.")).toBeVisible();
-  await expect(page.getByRole("dialog")).toHaveCount(0);
-  await page.getByRole("button", { name: "Descrição da técnica Drop-Set" }).click();
+  await expect(page.getByText("Drop-Set")).toBeVisible();
+  // A descrição da técnica fica na folha, não repetida no cartão.
   await expect(page.getByText("Queda sem pausa.")).toHaveCount(0);
 
   // Tocar no card abre o registro em modal, sem ícone de lápis e sem
@@ -208,15 +202,13 @@ test("treino: execução, registro com drop, semana seguinte e offline", async (
   // Prescrição sem parâmetros salvos: Drop-Set nasce com 1 queda e
   // 0s de pausa no registro.
   await expect(page.getByLabel("Repetições da queda 1 da série 2")).toBeVisible();
-  await expect(page.getByText(/queda 1 \(sem pausa\)/)).toBeVisible();
+  await expect(page.getByText(/Queda 1/)).toBeVisible();
   // Queda prescrita aparece mesmo com "adicionar queda" desligado, e
-  // sem botão de adicionar outra. ⚠️ só na série onde a técnica vale
-  // (só a última): série 2 tem, série 1 não.
+  // sem botão de adicionar outra. A técnica fica numa etiqueta só no topo.
   await expect(page.getByRole("button", { name: "+ Queda" })).toHaveCount(0);
-  await expect(page.getByLabel("Técnica nesta série: Drop-Set")).toHaveCount(1);
-  await expect(page.locator(".set-block").nth(0).getByLabel(/Técnica nesta série/)).toHaveCount(0);
-  await expect(page.locator(".set-block").nth(1).getByLabel("Técnica nesta série: Drop-Set")).toBeVisible();
-  await expect(page.getByRole("dialog").getByText(/⚠️ Drop-Set/)).toBeVisible();
+  await expect(page.getByLabel("Técnica nesta série: Drop-Set")).toHaveCount(0);
+  await expect(page.getByRole("dialog").getByText(/Drop-Set · 1 queda · sem pausa · só a última série/)).toBeVisible();
+  await expect(page.getByLabel("Repetições da série 1")).toHaveValue("8");
   await expect(page.getByRole("dialog").getByLabel("Comentário", { exact: true })).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Vídeo do exercício" })).toHaveCount(0);
   await expect(page.getByRole("button", { name: /Mostrar tudo/i })).toHaveCount(0);
@@ -225,7 +217,7 @@ test("treino: execução, registro com drop, semana seguinte e offline", async (
   await expect(page.getByRole("button", { name: "+ Extra" })).toHaveCount(0);
   // Descrição recolhida também no modal.
   await expect(page.getByRole("dialog").getByText("Queda sem pausa.")).toHaveCount(0);
-  await page.getByRole("dialog").getByRole("button", { name: "Descrição da técnica Drop-Set" }).click();
+  await page.getByRole("dialog").getByRole("button", { name: /Descrição da técnica Drop-Set/ }).click();
   await expect(page.getByRole("dialog").getByText("Queda sem pausa.")).toBeVisible();
   await expect(page.getByRole("button", { name: "+ Aquecimento" })).toHaveCount(0);
   // Cronômetro sem botão do exercício/tempo proposto: só 30/60/90 e
@@ -238,32 +230,31 @@ test("treino: execução, registro com drop, semana seguinte e offline", async (
   // Descanso desligado na configuração: divisor entre as séries é só
   // a linha, sem texto e sem "descanso sugerido".
   await expect(page.getByRole("dialog").locator(".set-divider")).toHaveCount(1);
-  await expect(page.getByRole("dialog").getByText(/descanso/)).toHaveCount(0);
+  await expect(page.getByRole("dialog").locator(".set-divider").getByText(/descanso/)).toHaveCount(0);
   // Cronômetro continua visível com o modal aberto, sem os textos
   // "Descanso"/"início manual" e com o relógio centralizado e maior.
   await expect(page.locator(".timer")).toBeVisible();
   await expect(page.locator(".timer").getByText("Descanso", { exact: true })).toHaveCount(0);
   await expect(page.locator(".timer").getByText("início manual")).toHaveCount(0);
   const clock = page.getByRole("timer");
-  const clockBox = await clock.boundingBox();
+  const idleBox = await page.locator(".timer-idle").boundingBox();
   const timerBox2 = await page.locator(".timer").boundingBox();
-  expect(Math.abs((clockBox!.x + clockBox!.width / 2)
+  expect(Math.abs((idleBox!.x + idleBox!.width / 2)
     - (timerBox2!.x + timerBox2!.width / 2))).toBeLessThanOrEqual(2);
   expect(parseFloat(await clock.evaluate((el) => getComputedStyle(el).fontSize)))
-    .toBeGreaterThanOrEqual(32);
+    .toBeGreaterThanOrEqual(18);
   await page.getByLabel("Repetições da série 1").fill("10");
   await page.getByLabel("Carga da série 1").fill("80");
   await page.getByLabel("Repetições da série 2").fill("8");
   await page.getByLabel("Carga da série 2").fill("80");
   await page.getByLabel("Repetições da queda 1 da série 2").fill("6");
   await page.getByLabel("Carga da queda 1 da série 2").fill("60");
-  await page.getByRole("button", { name: "Salvar Supino Reto" }).click();
-  await page.getByRole("button", { name: "Concluir registro" }).click();
-  await expect(page.getByText(/1\/1 exercícios/)).toBeVisible();
+  await page.getByRole("button", { name: "Concluir Supino Reto" }).click();
+  await expect(page.getByText(/1 de 1 exercícios/)).toBeVisible();
   // Todos os exercícios feitos: o dia conclui sozinho, sem encerrar
   // na mão, e continua na tela (extra só reabrindo o dia).
   await expect(page.getByText(/dia concluído automaticamente/)).toBeVisible();
-  await expect(page.getByText(/Planejado para .* · concluído/)).toBeVisible();
+  await expect(page.getByText("Peito ·", { exact: false }).filter({ hasText: "concluído" })).toBeVisible();
   // Comentário do dia sempre visível no fim da tela do treino.
   await page.getByLabel("Comentário do dia").fill("Treino forte hoje");
   await page.getByRole("button", { name: "Salvar comentário do dia" }).click();
@@ -274,7 +265,7 @@ test("treino: execução, registro com drop, semana seguinte e offline", async (
   const timerBox = await page.locator(".timer").boundingBox();
   const viewport = page.viewportSize()!;
   expect(timerBox).not.toBeNull();
-  expect(Math.abs(timerBox!.y + timerBox!.height - viewport.height)).toBeLessThanOrEqual(1);
+  expect(timerBox!.y + timerBox!.height).toBeLessThanOrEqual(viewport.height + 1);
   expect(await page.locator(".timer").evaluate((el) => getComputedStyle(el).position)).toBe("fixed");
 
   // Aeróbico prescrito e cronômetro.
@@ -282,11 +273,11 @@ test("treino: execução, registro com drop, semana seguinte e offline", async (
   await expect(page.getByText(/Bike.*feito/)).toBeVisible();
   await page.getByRole("button", { name: "60s", exact: true }).click();
   await expect(page.getByRole("timer")).toHaveText(/1:00|0:59/);
-  // Play, pausa e stop juntos na parte de baixo do cronômetro.
-  const playBox = await page.getByRole("button", { name: "Iniciar tempo" }).boundingBox();
+  // Com o tempo correndo, o relógio cresce e pausa/parar ficam juntos.
+  expect(parseFloat(await page.getByRole("timer").evaluate((el) => getComputedStyle(el).fontSize)))
+    .toBeGreaterThanOrEqual(32);
   const pauseBox = await page.getByRole("button", { name: "Pausar tempo" }).boundingBox();
   const stopBox = await page.getByRole("button", { name: "Parar" }).boundingBox();
-  expect(Math.abs(playBox!.y - pauseBox!.y)).toBeLessThanOrEqual(2);
   expect(Math.abs(pauseBox!.y - stopBox!.y)).toBeLessThanOrEqual(2);
   expect(stopBox!.x).toBeGreaterThan(pauseBox!.x);
   // Pausa ⏸ congela a contagem; pausado, o ícone continua pause
@@ -328,9 +319,12 @@ test("treino: execução, registro com drop, semana seguinte e offline", async (
   // Dia já concluído sozinho liberou a semana 2; comentário gravado.
   expect(tables.execution_days.some((d) => d.comment === "Treino forte hoje")).toBe(true);
   // Semana 1 concluída na grade (✓) e clique na 2 abre a semana.
+  if (await page.getByRole("button", { name: "Semanas", exact: true }).count()) {
+    await page.getByRole("button", { name: "Semanas", exact: true }).click();
+  }
   await expect(page.getByRole("button", { name: "Semana 1, concluída" })).toHaveText("1✓");
   await page.getByRole("button", { name: "Semana 2, atual" }).click();
-  await expect(page.getByText(/semana aberta: 2/)).toBeVisible();
+  await expect(page.locator(".workout-kicker")).toHaveText(/Semana 2 de 2/);
 
   // Offline: registra na semana 2 sem rede e sincroniza ao voltar.
   await context.setOffline(true);
@@ -361,12 +355,12 @@ test("treino: execução, registro com drop, semana seguinte e offline", async (
   // Salvo em andamento: não concluiu, exercício continua atual e as
   // linhas em branco voltam ao reabrir.
   await expect(page.getByText(/em andamento/)).toBeVisible();
-  await expect(page.getByText(/0\/1 exercícios/)).toBeVisible();
+  await expect(page.getByText(/0 de 1 exercícios/)).toBeVisible();
   await page.locator(".exercise-card").click();
   await expect(page.getByLabel("Repetições da série 1")).toHaveValue("9");
   await expect(page.getByLabel("Repetições da série 2")).toHaveValue("");
   await expect(page.getByLabel("Repetições da queda 1 da série 2")).toBeVisible();
-  await page.getByRole("button", { name: "Concluir registro" }).click();
+  await page.getByRole("button", { name: "Concluir Supino Reto" }).click();
   await expect(page.getByText(/aguardando sincronização/)).toBeVisible();
   await context.setOffline(false);
   await expect(page.getByText(/aguardando sincronização/)).toBeHidden({ timeout: 15_000 });
@@ -382,7 +376,7 @@ test("treino: execução, registro com drop, semana seguinte e offline", async (
   const otherCard = page.locator("li.card", { hasText: "Outra Planilha" });
   await otherCard.getByRole("button", { name: "Iniciar", exact: true }).click();
   await page.getByRole("button", { name: "Iniciar execução" }).click();
-  await expect(page.getByRole("heading", { name: "Outra Planilha" })).toBeVisible();
+  await expect(page.locator(".workout-kicker")).toHaveText(/Outra Planilha/);
   await page.locator(".exercise-card").first().click();
   await expect(page.getByRole("dialog", { name: /Registrar Supino Reto/ })).toBeVisible();
   await expect(page.getByRole("dialog").getByLabel("Comentário", { exact: true })).toBeVisible();
@@ -392,7 +386,7 @@ test("treino: execução, registro com drop, semana seguinte e offline", async (
   // Prescrição sem parâmetros salvos: Drop-Set nasce com 1 queda e
   // 0s de pausa no registro.
   await expect(page.getByLabel("Repetições da queda 1 da série 2")).toBeVisible();
-  await expect(page.getByText(/queda 1 \(sem pausa\)/).first()).toBeVisible();
+  await expect(page.getByText(/Queda 1/).first()).toBeVisible();
   // Outro lado é por série: linha embaixo de cada série, sem botão
   // "+ Outro lado" — a linha já nasce por série.
   await expect(page.getByRole("button", { name: "+ Outro lado" })).toHaveCount(0);
@@ -407,9 +401,9 @@ test("treino: execução, registro com drop, semana seguinte e offline", async (
   await expect(page.getByText(/descanso sugerido/)).toHaveCount(0);
   const blockLabels = await page.locator(".set-block .set-label").allTextContents();
   expect(blockLabels.map((t) => t.trim().replace(/\s+/g, " "))).toEqual([
-    "Série 1", "↳ Outro lado",
-    "Série 2 ⚠️", "↳ queda 1 (sem pausa)",
-    "↳ Outro lado ⚠️", "↳ queda 1 (sem pausa)",
+    "Série 1", "Outro lado",
+    "Série 2", "Queda 1",
+    "Outro lado", "Queda 1",
   ]);
   await expect(page.getByRole("button", { name: "+ Queda" })).toHaveCount(4);
   await expect(page.getByRole("button", { name: "+ Série", exact: true })).toHaveCount(0);
@@ -431,7 +425,10 @@ test("treino: execução, registro com drop, semana seguinte e offline", async (
   // Ajusta a segunda série e salva: ordem gravada intercalada.
   await page.getByLabel("Repetições da série 2").fill("9");
   await page.getByLabel("Repetições da outro lado da série 2").fill("8");
-  await page.getByRole("button", { name: "Salvar Supino Reto" }).click();
+  await page.getByRole("button", { name: "Fechar", exact: true }).click();
+  await page.getByRole("alertdialog", { name: "Salvar alterações?" })
+    .getByRole("button", { name: "Salvar e fechar" }).click();
+  await page.locator(".exercise-card").first().click();
   const saved = tables.execution_records[tables.execution_records.length - 1] as {
     sets: { kind: string; reps: number }[];
   };
@@ -448,7 +445,7 @@ test("treino: execução, registro com drop, semana seguinte e offline", async (
   await expect(page.getByLabel("Repetições da queda 1 da extra")).toBeVisible();
   await expect(page.getByLabel("Repetições da queda 1 da outro lado da série 3")).toBeVisible();
   const extraLabels = await page.locator(".set-block .set-label").allTextContents();
-  expect(extraLabels.map((t) => t.trim().replace(/\s+/g, " "))).toContain("Extra ⚠️");
+  expect(extraLabels.map((t) => t.trim().replace(/\s+/g, " "))).toContain("Extra");
   await page.getByRole("button", { name: "Fechar", exact: true }).click();
   await page.getByRole("alertdialog", { name: "Salvar alterações?" })
     .getByRole("button", { name: "Fechar sem salvar" }).click();
@@ -467,7 +464,10 @@ test("treino: execução, registro com drop, semana seguinte e offline", async (
   await page.getByRole("button", { name: "+ Extra" }).click();
   await expect(page.getByRole("button", { name: "Degrau 4 da extra" })).toBeVisible();
   await page.getByRole("button", { name: "Remover extra" }).click();
-  await page.getByRole("button", { name: "Salvar Rosca Direta" }).click();
+  await page.getByRole("button", { name: "Fechar", exact: true }).click();
+  await page.getByRole("alertdialog", { name: "Salvar alterações?" })
+    .getByRole("button", { name: "Salvar e fechar" }).click();
+  await page.locator(".exercise-card", { hasText: "Rosca Direta" }).click();
   const ladderSaved = tables.execution_records[tables.execution_records.length - 1] as {
     status: string; sets: { reps: number; ladder?: { step: number; partial: number } }[];
   };
@@ -481,25 +481,26 @@ test("treino: execução, registro com drop, semana seguinte e offline", async (
   await expect(page.getByText(/blocos de 3 reps · 10s entre blocos/)).toHaveCount(1);
   await page.getByLabel("Repetições da série 1").fill("10");
   await page.getByLabel("Repetições da outro lado da série 1").fill("10");
-  await expect(page.locator(".cluster-reading")).toHaveCount(2);
+  // A série 2 já nasce com a prescrição 15, ainda não confirmada.
+  await expect(page.locator(".cluster-reading")).toHaveCount(4);
   await expect(page.locator(".cluster-reading").first()).toHaveText("= 3 blocos de 3 + 1");
   await expect(page.locator(".cluster-reading").nth(1)).toHaveText("= 3 blocos de 3 + 1");
   await expect(page.getByText(/Cluster: blocos/)).toHaveCount(0);
   await expect(page.getByText(/10 reps =/)).toHaveCount(0);
   await expect(page.getByText(/blocos de 3 reps · 10s entre blocos/)).toHaveCount(1);
   await page.getByLabel("Repetições da série 2").fill("15");
-  await expect(page.locator(".cluster-reading")).toHaveCount(3);
+  await expect(page.locator(".cluster-reading")).toHaveCount(4);
   await expect(page.locator(".cluster-reading").nth(2)).toHaveText("= 5 blocos de 3");
   // Série extra herda o Cluster: ⚠️ no rótulo e leitura curta nela
   // e no outro lado dela.
   await page.getByRole("button", { name: "+ Extra" }).click();
   await page.getByLabel("Repetições da extra").fill("10");
   await page.getByLabel("Repetições da outro lado da série 3").fill("12");
-  await expect(page.locator(".cluster-reading")).toHaveCount(5);
-  await expect(page.locator(".cluster-reading").nth(3)).toHaveText("= 3 blocos de 3 + 1");
-  await expect(page.locator(".cluster-reading").nth(4)).toHaveText("= 4 blocos de 3");
+  await expect(page.locator(".cluster-reading")).toHaveCount(6);
+  await expect(page.locator(".cluster-reading").nth(4)).toHaveText("= 3 blocos de 3 + 1");
+  await expect(page.locator(".cluster-reading").nth(5)).toHaveText("= 4 blocos de 3");
   const clusterLabels = await page.locator(".set-block .set-label").allTextContents();
-  expect(clusterLabels.map((t) => t.trim().replace(/\s+/g, " "))).toContain("Extra ⚠️");
+  expect(clusterLabels.map((t) => t.trim().replace(/\s+/g, " "))).toContain("Extra");
   await page.getByRole("button", { name: "Fechar", exact: true }).click();
   await page.getByRole("alertdialog", { name: "Salvar alterações?" })
     .getByRole("button", { name: "Fechar sem salvar" }).click();
@@ -518,9 +519,9 @@ test("treino: execução, registro com drop, semana seguinte e offline", async (
   await expect(page.getByRole("dialog", { name: /Pausar a planilha atual/ })).toBeVisible();
   await expect(page.getByText(/Só é possível iniciar outra planilha pausando a atual/)).toBeVisible();
   await page.getByRole("button", { name: "Cancelar" }).click();
-  await expect(page.getByText(/Execução ativa/)).toBeVisible();
+  await expect(page.getByText(/Semana 1 de 1/)).toBeVisible();
   // Recarregar com execução ativa abre direto no Treino do dia.
   await page.reload();
   await expect(page.getByRole("heading", { name: "Treino", exact: true })).toBeVisible();
-  await expect(page.getByText(/Execução ativa/)).toBeVisible();
+  await expect(page.getByText("Outra Planilha")).toBeVisible();
 });

@@ -1,8 +1,9 @@
 import { describe, expect, it } from "vitest";
 import {
-  groupSize, planWarnings, prescriptionLabel, renumberWeeks, restLabel,
+  displayDayFocus, groupSize, isOriginalSheetDayFocus, parsePrescribedReps,
+  planWarnings, prescriptionLabel, renumberWeeks, restLabel, shortDayLabel,
   techniqueAppliesToSet, techniqueParamDefaults, techniqueRecordFields,
-  withTechniqueParamDefaults,
+  techniqueShortLabel, withTechniqueParamDefaults,
   validateGroup, validatePrescription, validateTechniques,
   type PrescribedTechnique,
 } from "./plans.js";
@@ -61,6 +62,47 @@ describe("rótulos e agrupamento", () => {
     expect(restLabel(null, null)).toBeNull();
     expect(prescriptionLabel({ sets: 3, repsLabel: "NO REPS", restMin: 60, restMax: 90 })).toBe("3 série(s) · NO REPS · descanso 60–90s");
     expect(prescriptionLabel({ sets: null, repsLabel: "", restMin: null, restMax: null })).toBe("");
+  });
+  it("dia curto, foco muscular e foco que só repete a planilha original", () => {
+    expect(shortDayLabel("seg")).toBe("Segunda");
+    expect(shortDayLabel("sab")).toBe("Sábado");
+    expect(shortDayLabel("xyz")).toBe("xyz");
+    expect(isOriginalSheetDayFocus("Terça-feira na planilha original")).toBe(true);
+    expect(isOriginalSheetDayFocus("Sábado na planilha original")).toBe(true);
+    expect(isOriginalSheetDayFocus("Peito")).toBe(false);
+    expect(displayDayFocus("Pernas", ["Quadríceps"])).toBe("Pernas");
+    expect(displayDayFocus("Terça-feira na planilha original", ["Peitoral", "Peitoral", "Deltoide", ""])).toBe("Peitoral e Deltoide");
+    expect(displayDayFocus("", ["Peitoral", "Deltoide", "Abdômen"])).toBe("Peitoral, Deltoide e Abdômen");
+    expect(displayDayFocus("Segunda-feira na planilha original", [])).toBe("");
+    expect(displayDayFocus("  ", ["Costas"])).toBe("Costas");
+  });
+  it("lê a prescrição de reps para sugerir série e queda", () => {
+    expect(parsePrescribedReps("12", 4).sets).toEqual([12, 12, 12, 12]);
+    expect(parsePrescribedReps("12/8/8/6", 4).sets).toEqual([12, 8, 8, 6]);
+    expect(parsePrescribedReps("12/8/6", 4).sets).toEqual([12, 8, 6, 6]);
+    expect(parsePrescribedReps("10/10/10/Falha", 4).sets).toEqual([10, 10, 10, null]);
+    expect(parsePrescribedReps("10+10", 3)).toEqual({ sets: [10, 10, 10], drops: [10] });
+    expect(parsePrescribedReps("10 + Falha", 2)).toEqual({ sets: [10, 10], drops: [null] });
+    expect(parsePrescribedReps("4+8+12", 1).drops).toEqual([8, 12]);
+    expect(parsePrescribedReps("8-12", 4).sets).toEqual([8, 8, 8, 8]);
+    expect(parsePrescribedReps("8-12", 2).sets).toEqual([8, 12]);
+    expect(parsePrescribedReps("12-10-8", 3).sets).toEqual([12, 10, 8]);
+    expect(parsePrescribedReps("10 a 12", 2).sets).toEqual([10, 10]);
+    expect(parsePrescribedReps("30s", null).sets).toEqual([30]);
+    expect(parsePrescribedReps("NO REPS", 2).sets).toEqual([null, null]);
+    expect(parsePrescribedReps("Falha", 1).sets).toEqual([null]);
+    expect(parsePrescribedReps("", 2).sets).toEqual([null, null]);
+    expect(parsePrescribedReps("20min", 1).sets).toEqual([null]);
+    expect(parsePrescribedReps("sem numero", 1).sets).toEqual([null]);
+    expect(parsePrescribedReps("10/abc", 2).sets).toEqual([10, 10]);
+    expect(parsePrescribedReps("+10", 1)).toEqual({ sets: [null], drops: [10] });
+  });
+  it("etiqueta curta da técnica", () => {
+    expect(techniqueShortLabel("Falha Concêntrica", null, null, "exercise")).toBe("Falha Concêntrica");
+    expect(techniqueShortLabel("Drop-Set", 0, 0, null)).toBe("Drop-Set");
+    expect(techniqueShortLabel("Drop-Set", 1, 0, "exercise")).toBe("Drop-Set · 1 queda · sem pausa");
+    expect(techniqueShortLabel("Drop-Set", 1, 0, "last_set")).toBe("Drop-Set · 1 queda · sem pausa · só a última série");
+    expect(techniqueShortLabel("Rest-Pause 10s", 2, 10, "set")).toBe("Rest-Pause 10s · 2 quedas · pausa de 10s · uma série");
   });
   it("bi/tri-set e renumeração", () => {
     expect(groupSize("bi-set")).toBe(2);

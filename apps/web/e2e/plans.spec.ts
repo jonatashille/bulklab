@@ -150,7 +150,7 @@ test("planilhas: lista, detalhe, clone e montador", async ({ page }) => {
   expect(savedItem?.record_display).toEqual({ otherSide: true });
 
   await page.getByRole("button", { name: "← Planilhas" }).click();
-  await page.getByRole("button", { name: "+ Nova planilha" }).click();
+  await page.getByRole("button", { name: "Nova planilha" }).click();
   await page.getByLabel("Nome da planilha").fill("Planilha do Montador");
   await page.getByRole("button", { name: "Criar rascunho" }).click();
   await expect(page.getByText("Rascunho criado. Ele salva a cada alteração.")).toBeVisible();

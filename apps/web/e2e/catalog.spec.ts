@@ -72,8 +72,7 @@ test("catálogo busca, filtra e abre detalhe com vídeo", async ({ page }) => {
 
   page.on("response", (r) => { if (r.url().includes("/rest/")) console.log("RESP", r.status(), r.url()); });
   await page.goto("/");
-  await page.getByRole("button", { name: "Abrir menu" }).click();
-  await page.getByRole("button", { name: "Catálogo", exact: true }).click();
+  await page.getByRole("navigation", { name: "Áreas do app" }).getByRole("button", { name: "Catálogo", exact: true }).click();
   await expect(page.getByRole("heading", { name: "Catálogo" })).toBeVisible();
   await expect(page.getByText("Tríceps Testa")).toBeVisible();
   await expect(page.getByText("sem vídeo")).toBeVisible();
