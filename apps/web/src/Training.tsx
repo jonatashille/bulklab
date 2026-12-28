@@ -293,6 +293,43 @@ export function RestTimer({
   }, [endsAt]);
 
   const resting = endsAt !== null || pausedMs !== null;
+  const timerRef = useRef<HTMLElement | null>(null);
+  // A lista e a folha terminam acima do cronômetro, inclusive quando ele muda de altura.
+  useEffect(() => {
+    const el = timerRef.current;
+    if (!el) return;
+    let frame = 0;
+    const publish = () => {
+      const top = el.getBoundingClientRect().top;
+      const clearance = Math.max(0, Math.ceil(window.innerHeight - top + 12));
+      const next = `${clearance}px`;
+      if (document.documentElement.style.getPropertyValue("--timer-clearance") !== next) {
+        document.documentElement.style.setProperty("--timer-clearance", next);
+      }
+      if (!document.body.classList.contains("has-timer")) document.body.classList.add("has-timer");
+    };
+    const schedule = () => {
+      if (frame) return;
+      frame = requestAnimationFrame(() => {
+        frame = 0;
+        publish();
+      });
+    };
+    publish();
+    const observer = new ResizeObserver(schedule);
+    observer.observe(el);
+    const reposition = new MutationObserver(schedule);
+    reposition.observe(document.body, { attributes: true, attributeFilter: ["class"] });
+    window.addEventListener("resize", schedule);
+    return () => {
+      if (frame) cancelAnimationFrame(frame);
+      observer.disconnect();
+      reposition.disconnect();
+      window.removeEventListener("resize", schedule);
+      document.body.classList.remove("has-timer");
+      document.documentElement.style.removeProperty("--timer-clearance");
+    };
+  }, [resting]);
   const idleSec = pauseSec && pauseSec > 0 ? pauseSec : prescribedSec;
   const shown = remaining ?? idleSec;
   const mmss = shown === null || shown === undefined ? "--:--"
@@ -303,7 +340,7 @@ export function RestTimer({
       ? { sec: prescribedSec, label: `${prescribedSec}s` }
       : null;
   return (
-    <section className={resting ? "card timer timer-resting" : "card timer"} aria-label="Cronômetro de descanso">
+    <section ref={timerRef} className={resting ? "card timer timer-resting" : "card timer"} aria-label="Cronômetro de descanso">
       {resting ? (
         <>
           <div className="timer-head">
@@ -459,14 +496,18 @@ export default function Training() {
   }, []);
 
   const openEditor = (groupItems: Item[]) => {
-    scrollBeforeModal.current = window.scrollY;
+    scrollBeforeModal.current = document.querySelector("main.catalog")?.scrollTop ?? window.scrollY;
     setEditing(groupItems.map((i) => i.id));
   };
   const closeEditor = useCallback(() => {
     setEditing(null);
     const y = scrollBeforeModal.current;
     scrollBeforeModal.current = null;
-    if (y !== null) requestAnimationFrame(() => window.scrollTo(0, y));
+    if (y !== null) requestAnimationFrame(() => {
+      const scroller = document.querySelector("main.catalog");
+      if (scroller) scroller.scrollTop = y;
+      else window.scrollTo(0, y);
+    });
   }, []);
 
   // Modal aberto: trava a rolagem da lista atrás; Esc fecha.

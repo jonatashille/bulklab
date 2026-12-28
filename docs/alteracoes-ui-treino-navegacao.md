@@ -64,9 +64,9 @@ O cabeçalho ficou curto.
 
 Cada exercício continua num cartão com número, nome, prescrição e, quando já houver registro, reps e cargas. O próximo exercício pendente ganha a marca Agora. A técnica aparece como etiqueta curta no cartão, sem o aviso amarelo.
 
-O bi-set e o tri-set viram um cartão só. O cartão diz a regra do grupo, por exemplo “Bi-set · sem descanso entre os dois · 90s depois”, com os exercícios na ordem do treino. Um toque abre o grupo inteiro. O menu de cada exercício, com pular e apagar registro, continua no cartão.
+O bi-set e o tri-set viram um cartão só. O cartão diz a regra do grupo, por exemplo “Bi-set · sem descanso entre os dois · 90s depois”, com os exercícios na ordem do treino. Na segunda da Boost PRO Ombro, Dumbell Press Inclinado (45º) e Crucifixo Inclinado ficam nesse único cartão. Crucifixo Inclinado não aparece de novo num cartão separado embaixo. Um toque abre o grupo inteiro. O menu de cada exercício, com pular e apagar registro, continua no cartão.
 
-Comentário do dia, aeróbico e alongamento continuam no fim da lista. A lista ganhou espaço embaixo para o último cartão poder subir acima do cronômetro e da barra inferior.
+Comentário do dia, aeróbico e alongamento continuam no fim da lista. A área rolável do treino termina acima do cronômetro, no celular e na tela larga. O que aparece da lista fica acima do cronômetro. Um cartão mais alto que o espaço livre pode ser rolado até ficar inteiro acima do cronômetro, e o fim da lista também para acima dele.
 
 ## Registro
 
@@ -79,14 +79,14 @@ A técnica fica numa etiqueta no topo da folha, uma vez só. Drop-set e rest-pau
 Os campos nascem preenchidos e ainda não confirmados, em cinza:
 
 - reps vêm da prescrição, quando o rótulo tem número claro. “12/8/8/6” preenche série a série. “10+10” preenche a série com 10 e a queda com 10. Faixa como “8-12” sugere o menor valor. “NO REPS”, “Falha” e cardio em minutos não sugerem número.
-- carga vem da última vez daquele exercício com a mesma combinação de técnicas, quando existe registro anterior. Sem histórico, a carga fica vazia.
+- carga vem da última vez daquele exercício com a mesma combinação de técnicas, quando existe registro anterior. O valor aparece em cinza, ainda não confirmado. Sem histórico, a carga fica vazia. As capturas desta revisão abriram uma execução nova, sem registro anterior de Dumbell Press Inclinado (45º) nem de Crucifixo Inclinado, então os campos de carga dessas telas ficaram vazios. Nenhum peso foi inventado para preencher a captura.
 - tocar ou editar o campo confirma o valor e tira o cinza.
 - Concluir grava o que está na folha, inclusive a sugestão que a pessoa deixou como estava.
 - Salvar e fechar, no meio do exercício, grava só o que foi confirmado ou alterado. A sugestão intocada não vira registro em andamento, e ao reabrir os campos voltam a mostrar a sugestão em cinza.
 
 A queda fica na linha de baixo, alinhada com reps e carga. O outro lado do unilateral continua embaixo de cada série, com o rótulo “Outro lado”. Entre séries continua a linha de descanso, com o texto quando a planilha pede essa dica.
 
-Há um botão principal só: “Concluir” seguido do nome do exercício, ou “Concluir bi-set” / “Concluir tri-set”. Esse botão salva o grupo inteiro de uma vez. Fechar continua disponível como ação secundária. A pergunta ao fechar com campos alterados sem salvar continua. O botão de concluir fica acima do cronômetro quando a pessoa rola até o fim da folha.
+Há um botão principal só: “Concluir” seguido do nome do exercício, ou “Concluir bi-set” / “Concluir tri-set”. Esse botão salva o grupo inteiro de uma vez. Fechar continua disponível como ação secundária. A pergunta ao fechar com campos alterados sem salvar continua. A folha de registro termina acima do cronômetro, no celular e na tela larga. Ao rolar até o fim, Concluir bi-set fica inteiro acima do cronômetro. O segundo exercício do bi-set também fica acima do cronômetro quando a folha é rolada até ele.
 
 No bi-set, entre um exercício e o outro aparece “passar direto para” e o nome do próximo. A mesma folha registra o par.
 
@@ -100,7 +100,7 @@ Parado, o cronômetro ficou compacto. O relógio mostra o descanso prescrito do 
 
 Com o tempo correndo, o relógio cresce. Ficam menos 15 segundos, pausa, mais 15 segundos e parar. A legenda diz o descanso da planilha. Apito, vibração e manter a tela acesa continuam.
 
-No celular o cronômetro fica acima da barra inferior. Com a folha aberta, desce para a base. Na tela larga acompanha a largura do conteúdo e, com o registro aberto, fica junto da folha à direita.
+No celular o cronômetro fica acima da barra inferior. Com a folha aberta, desce para a base. Na tela larga acompanha a largura do conteúdo e, com o registro aberto, fica junto da folha à direita. A lista e a folha reservam a altura atual do cronômetro, inclusive quando ele cresce com o tempo correndo ou quando a folha muda a posição dele. Assim o cronômetro parado não cobre o cartão do bi-set nem a linha de série que está à vista.
 
 ## O que ficou diferente da proposta
 

@@ -236,7 +236,11 @@ test("celular: registro com queda compacto, sem overflow, e PWA instalável", as
   // Rolando até o fim da lista, o cronômetro continua fixo no rodapé
   // da viewport (não sobe junto com a página) e o último card não fica
   // escondido atrás dele.
-  await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight));
+  await page.evaluate(() => {
+    const scroller = document.querySelector("main.catalog");
+    if (scroller) scroller.scrollTop = scroller.scrollHeight;
+    else window.scrollTo(0, document.body.scrollHeight);
+  });
   await page.waitForTimeout(300);
   const scrolledTimer = await page.locator(".timer").boundingBox();
   expect(scrolledTimer!.y + scrolledTimer!.height).toBeLessThanOrEqual(844);
@@ -245,13 +249,22 @@ test("celular: registro com queda compacto, sem overflow, e PWA instalável", as
     return cards[cards.length - 1].getBoundingClientRect().bottom;
   });
   expect(lastCardBottom).toBeLessThanOrEqual(scrolledTimer!.y + 1);
-  await page.evaluate(() => window.scrollTo(0, 0));
+  await page.evaluate(() => {
+    const scroller = document.querySelector("main.catalog");
+    if (scroller) scroller.scrollTop = 0;
+    else window.scrollTo(0, 0);
+  });
 
   // Tocar no card abre o registro em modal; sem ícone grande de lápis.
   await expect(page.locator(".register-button")).toHaveCount(0);
-  await page.evaluate(() => window.scrollTo(0, 400));
+  await page.evaluate(() => {
+    const scroller = document.querySelector("main.catalog");
+    if (scroller) scroller.scrollTop = 400;
+    else window.scrollTo(0, 400);
+  });
   await page.waitForTimeout(200);
-  const scrollBefore = await page.evaluate(() => window.scrollY);
+  const scrollBefore = await page.evaluate(() =>
+    document.querySelector("main.catalog")?.scrollTop ?? window.scrollY);
   await page.locator(".exercise-card").first().click();
   await expect(page.getByRole("dialog")).toBeVisible();
   await expect(page.getByLabel("Repetições da queda 1 da série 1")).toBeVisible();
@@ -282,7 +295,8 @@ test("celular: registro com queda compacto, sem overflow, e PWA instalável", as
   await page.getByRole("button", { name: "Fechar registro" }).click();
   await expect(page.getByRole("dialog")).toHaveCount(0);
   await page.waitForTimeout(200);
-  const scrollAfter = await page.evaluate(() => window.scrollY);
+  const scrollAfter = await page.evaluate(() =>
+    document.querySelector("main.catalog")?.scrollTop ?? window.scrollY);
   expect(Math.abs(scrollAfter - scrollBefore)).toBeLessThanOrEqual(2);
 
   // PWA: manifest válido, ícones respondendo e service worker registrado.

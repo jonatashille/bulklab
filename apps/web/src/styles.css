@@ -414,6 +414,19 @@ li.card { padding: 8px 8px 8px 16px; }
   padding: 12px 6px; border-radius: 12px; }
 .bottom-link.active { color: var(--accent); background: var(--surface-3); }
 body.sheet-open .bottom-nav { display: none; }
+body.has-timer .app-shell { height: 100dvh; overflow: hidden; }
+body.has-timer main.catalog {
+  height: calc(100dvh - var(--timer-clearance, 180px));
+  max-height: calc(100dvh - var(--timer-clearance, 180px));
+  overflow-y: auto;
+  padding-bottom: 20px;
+}
+body.has-timer .modal-overlay { bottom: var(--timer-clearance, 180px); }
+body.has-timer .modal-sheet {
+  height: 100%;
+  max-height: 100%;
+  padding-bottom: 20px;
+}
 .catalog { padding-bottom: calc(88px + env(safe-area-inset-bottom)); max-width: 860px; }
 .app-header { justify-content: space-between; }
 .app-header .brand-lockup { margin-right: auto; }
@@ -478,6 +491,7 @@ html[data-theme="light"] .set-input { border-color: #4e7558; }
   body.sheet-open .timer { left: auto; right: 16px; width: 400px; bottom: 12px; }
   .modal-overlay { justify-content: flex-end; align-items: stretch; background: rgba(0,0,0,0.28); }
   .modal-sheet { width: min(440px, 100%); max-height: 100dvh; height: 100dvh;
-    border-radius: 0; border-bottom: 0; padding-bottom: 230px; overflow-y: auto; }
+    border-radius: 0; border-bottom: 0; padding-bottom: 20px; overflow-y: auto; }
+  body.has-timer .modal-sheet { height: 100%; max-height: 100%; }
 }
 
