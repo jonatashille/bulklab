@@ -80,7 +80,7 @@ test("botão do Google entra via signInWithIdToken com nonce", async ({ page }) 
   expect(gisConfig.nonce).toMatch(/^[0-9a-f]{64}$/);
 
   await googleButton.click();
-  await expect(page.getByRole("heading", { name: "Planilhas" }))
+  await expect(page.getByRole("heading", { name: "Planilhas", exact: true }))
     .toBeVisible();
   expect(tokenBody).toMatchObject({
     provider: "google",

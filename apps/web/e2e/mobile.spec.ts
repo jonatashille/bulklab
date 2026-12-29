@@ -94,7 +94,7 @@ test("celular: planilhas, montador, edição de item e catálogo sem overflow", 
   await page.route("**/rest/v1/execution_records*", (route) => route.fulfill({ json: [] }));
 
   await page.goto("/");
-  await expect(page.getByRole("heading", { name: "Planilhas" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Planilhas", exact: true })).toBeVisible();
   await expectNoHorizontalOverflow(page, "lista de planilhas");
 
   // Sem menu hambúrguer: "Perfil" na barra inferior abre como
@@ -117,7 +117,7 @@ test("celular: planilhas, montador, edição de item e catálogo sem overflow", 
   await expect(page.locator(".area-nav").getByRole("button", { name: "Treino", exact: true })).toBeVisible();
   await expectNoHorizontalOverflow(page, "perfil");
   await page.locator(".area-nav").getByRole("button", { name: "Planilhas", exact: true }).click();
-  await expect(page.getByRole("heading", { name: "Planilhas" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Planilhas", exact: true })).toBeVisible();
 
   await page.getByRole("button", { name: "+ Nova planilha" }).click();
   await expect(page.getByLabel("Nome da planilha")).toBeVisible();

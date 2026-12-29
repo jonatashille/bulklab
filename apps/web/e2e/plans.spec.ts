@@ -95,7 +95,7 @@ test("planilhas: lista, detalhe, clone e montador", async ({ page }) => {
 
   page.on("response", (r) => { if (r.url().includes("/rest/")) console.log("RESP", r.status(), r.url()); });
   await page.goto("/");
-  await expect(page.getByRole("heading", { name: "Planilhas" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Planilhas", exact: true })).toBeVisible();
   await expect(page.getByRole("heading", { name: "Minhas planilhas" })).toBeVisible();
   await expect(page.getByRole("heading", { name: "Modelos" })).toBeVisible();
   await expect(page.getByText(/modelo$/)).toBeVisible();

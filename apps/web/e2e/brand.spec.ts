@@ -94,7 +94,7 @@ test("logado: marca no topo, na coluna larga e reserva do Perfil", async ({ page
   // Celular: marca em traço no topo, sem imagem da marca antiga.
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto("/");
-  await expect(page.getByRole("heading", { name: "Planilhas" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Planilhas", exact: true })).toBeVisible();
   await expect(page.locator(".app-header .logo-mark")).toBeVisible();
   await expect(page.locator('img[src="/logo.png"]')).toHaveCount(0);
 

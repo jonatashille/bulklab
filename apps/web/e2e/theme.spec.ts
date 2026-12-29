@@ -32,7 +32,7 @@ test("tema: ícone único cicla claro, escuro e sistema", async ({ page }) => {
   // Sistema claro no aparelho: abre claro, sem escolha salva.
   await page.emulateMedia({ colorScheme: "light" });
   await page.goto("/");
-  await expect(page.getByRole("heading", { name: "Planilhas" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Planilhas", exact: true })).toBeVisible();
   expect(await theme()).toBe("light");
   expect(await overflow()).toBeLessThanOrEqual(0);
 
@@ -59,7 +59,7 @@ test("tema: ícone único cicla claro, escuro e sistema", async ({ page }) => {
   expect(await theme()).toBe("dark");
   const darkBg = await background();
   await page.reload();
-  await expect(page.getByRole("heading", { name: "Planilhas" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Planilhas", exact: true })).toBeVisible();
   expect(await theme()).toBe("dark");
   expect(await background()).toBe(darkBg);
   await page.locator(".area-nav").getByRole("button", { name: "Perfil" }).click();
