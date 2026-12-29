@@ -115,3 +115,32 @@ export function inviteStatusLabel(invite) {
         return "aguardando aprovação";
     return invite.hasEntered ? "já entrou" : "aguardando entrar";
 }
+/**
+ * Client ID público do cliente Web do Google da homologação
+ * (28/12/2026). Client ID não é segredo: ele vai no código do
+ * front. Serve de padrão só na homologação e no desenvolvimento
+ * local; produção usa o cliente dela, vindo da variável de build
+ * VITE_GOOGLE_CLIENT_ID — sem ela, produção fica só com o login
+ * por redirect, nunca com o cliente da homologação.
+ */
+export const HOMOLOG_GOOGLE_CLIENT_ID = "803188139947-tr1rka38qc5hjsavnus0teg024pghl2r.apps.googleusercontent.com";
+const GOOGLE_CLIENT_ID_DEFAULT_HOSTS = new Set([
+    "bulklab-homolog.pages.dev",
+    "localhost",
+    "127.0.0.1",
+]);
+/**
+ * Qual Client ID o botão oficial do Google usa neste endereço:
+ * o configurado no build (VITE_GOOGLE_CLIENT_ID) sempre vence;
+ * sem configuração, só homologação/local caem no padrão acima.
+ * Null = sem botão, login segue pelo redirect de reserva.
+ */
+export function resolveGoogleClientId(configured, hostname) {
+    const value = configured?.trim();
+    if (value)
+        return value;
+    if (GOOGLE_CLIENT_ID_DEFAULT_HOSTS.has(hostname.trim().toLowerCase())) {
+        return HOMOLOG_GOOGLE_CLIENT_ID;
+    }
+    return null;
+}

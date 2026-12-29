@@ -67,3 +67,19 @@ export declare function canManageInvites(isAdmin: boolean): boolean;
 export declare function canRevokeInvite(invite: ManagedInvite, currentEmail: string): boolean;
 /** Rótulo do convite na lista do Perfil. */
 export declare function inviteStatusLabel(invite: ManagedInvite): string;
+/**
+ * Client ID público do cliente Web do Google da homologação
+ * (28/12/2026). Client ID não é segredo: ele vai no código do
+ * front. Serve de padrão só na homologação e no desenvolvimento
+ * local; produção usa o cliente dela, vindo da variável de build
+ * VITE_GOOGLE_CLIENT_ID — sem ela, produção fica só com o login
+ * por redirect, nunca com o cliente da homologação.
+ */
+export declare const HOMOLOG_GOOGLE_CLIENT_ID = "803188139947-tr1rka38qc5hjsavnus0teg024pghl2r.apps.googleusercontent.com";
+/**
+ * Qual Client ID o botão oficial do Google usa neste endereço:
+ * o configurado no build (VITE_GOOGLE_CLIENT_ID) sempre vence;
+ * sem configuração, só homologação/local caem no padrão acima.
+ * Null = sem botão, login segue pelo redirect de reserva.
+ */
+export declare function resolveGoogleClientId(configured: string | null | undefined, hostname: string): string | null;

@@ -61,6 +61,17 @@ QUERIES = [
            and not exists (select 1 from public.executions a
                             where a.owner_id = e.owner_id
                               and a.status = 'active')"""),
+    ("registros por status/semana/series (agregado)", """
+        select r.status, count(*), coalesce(max(d.week_number), 0),
+               coalesce(sum(jsonb_array_length(r.sets)), 0),
+               count(*) filter (where jsonb_array_length(r.sets) = 0)
+          from public.execution_records r
+          join public.execution_days d on d.id = r.execution_day_id
+         group by 1 order by 1"""),
+    ("dias por status (agregado)", """
+        select status, count(*), min(planned_date), max(planned_date)
+          from public.execution_days group by 1 order by 1"""),
+
 ]
 
 

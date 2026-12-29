@@ -139,3 +139,19 @@ homologação antes do próximo:
   nome/logo seguem dependendo de domínio próprio + verificação
   de marca no Google, como registrado acima. O botão resolve o
   endereço estranho, não o nome bonito.
+
+## Massa de teste na homologação (28/12/2026)
+
+- A pedido do dono, a planilha própria "Protocol Black Adaptada" da
+  **homologação** foi preenchida por migração
+  (`20251228000009_massa_teste_homologacao.sql`) com massa de teste
+  realista: 12 semanas completas (04/10 a 26/12/2026), todos os
+  dias/exercícios com séries, reps, cargas, quedas, outro lado,
+  escada, cluster e comentários, calibrada pela magnitude das cargas
+  reais do painel pessoal e com progressão leve (platô/queda pontual).
+  O primeiro dia traz o comentário-marcador "Massa de teste de
+  homologação" e a execução ficou concluída.
+- **Não é treino real.** Na migração final (Bloco 5) essa massa deve
+  ser limpa/ignorada: os dados reais vêm do painel pessoal. A
+  migração é no-op num banco sem essa planilha do admin (produção) e
+  idempotente pelo comentário-marcador.
