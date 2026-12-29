@@ -6,3 +6,4 @@ export * from "./record-display.js";
 export * from "./theme.js";
 export * from "./rest-timer.js";
 export * from "./history.js";
+export * from "./audit.js";

@@ -3,6 +3,9 @@ import { expect, test } from "@playwright/test";
 // Vídeos de três fontes (29/12/2026): catálogo troca de fonte,
 // treino abre modal só com 2+ fontes, fonte única toca direto,
 // edição barra link trocado e apagar a fonte marcada tira a tag.
+// O botão Vídeo aparece também dentro da folha de registro pelo
+// padrão (planilha sem configuração salva), e assistir não perde
+// o que já foi digitado.
 test.use({ viewport: { width: 390, height: 844 } });
 
 test("vídeos YouTube, TikTok e Instagram no catálogo e no treino", async ({ page }) => {
@@ -44,7 +47,7 @@ test("vídeos YouTube, TikTok e Instagram no catálogo e no treino", async ({ pa
     plans: [
       { id: "plan-1", name: "Planilha Vídeos", readonly: false, draft: false,
         availability: "available",
-        record_display: { exerciseVideo: true, techniqueVideo: true },
+        record_display: null,
         kind: "own", archived_at: null },
     ],
     plan_weeks: [{ id: "week-1", plan_id: "plan-1", week_number: 1 }],
@@ -159,10 +162,13 @@ test("vídeos YouTube, TikTok e Instagram no catálogo e no treino", async ({ pa
     "src", /tiktok\.com\/player\/v1\/6718335390845095173/);
   await page.getByRole("button", { name: "Fechar vídeo de Rosca Direta" }).click();
 
-  // Folha de registro: exercício com modal, técnica fonte única direto.
+  // Folha de registro (sem configuração salva na planilha): botão
+  // Vídeo dentro pelo padrão — exercício com modal, técnica fonte
+  // única direto — sem perder o que já foi digitado.
   await page.locator(".exercise-card .item-name").first().click();
   const sheet = page.getByRole("dialog", { name: /Registrar Supino Reto/ });
   await expect(sheet).toBeVisible();
+  await sheet.getByLabel("Repetições da série 1").fill("10");
   await sheet.getByRole("button", { name: "Vídeo de Drop-Set" }).click();
   await expect(sheet.locator("iframe")).toHaveAttribute(
     "src", "https://www.instagram.com/reel/Cabc123_-XY/embed/");
@@ -173,6 +179,22 @@ test("vídeos YouTube, TikTok e Instagram no catálogo e no treino", async ({ pa
   // Shorts toca vertical também na folha.
   await expect(sheet.locator(".video.vertical iframe")).toHaveAttribute(
     "src", "https://www.youtube.com/embed/apmprS8H1MY");
+  await sheet.getByRole("button", { name: "Fechar vídeo de Supino Reto" }).click();
+  // Voltar do vídeo mantém a folha aberta e o digitado no lugar.
+  await expect(sheet).toBeVisible();
+  await expect(sheet.getByLabel("Repetições da série 1")).toHaveValue("10");
+  await page.getByRole("button", { name: "Fechar registro" }).click();
+  // Fechar com dado não salvo pergunta; descarta para seguir o teste.
+  await page.getByRole("button", { name: "Fechar sem salvar" }).click();
+
+  // Fonte única dentro da folha toca direto, sem modal.
+  await page.locator(".exercise-card .item-name").nth(1).click();
+  const roscaSheet = page.getByRole("dialog", { name: /Registrar Rosca Direta/ });
+  await expect(roscaSheet).toBeVisible();
+  await roscaSheet.getByRole("button", { name: "Vídeo de Rosca Direta" }).click();
+  await expect(page.getByRole("dialog", { name: /Assistir onde/ })).toHaveCount(0);
+  await expect(roscaSheet.locator("iframe")).toHaveAttribute(
+    "src", /tiktok\.com\/player\/v1\/6718335390845095173/);
   await page.getByRole("button", { name: "Fechar registro" }).click();
 
   // Catálogo: fonte conferida resolve o status mesmo com outra em

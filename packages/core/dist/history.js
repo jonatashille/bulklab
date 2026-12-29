@@ -3,6 +3,8 @@
 // snapshot (execuções, dias, registros, exercícios) e estas regras
 // decidem o que conta, como ordena e qual número cada registro vale.
 import { countedSets, ladderMetric, maxLoad, setsReps, setsVolume, techniqueComboKey, } from "./execution.js";
+import { isIsoDateInRange } from "./audit.js";
+import { normalizeText } from "./catalog.js";
 /**
  * O que conta como feito no histórico: registro concluído ("done")
  * fora de dia pulado. Em andamento e exercício pulado ficam fora do
@@ -255,6 +257,32 @@ export function historyWeekSummary(summaries, executionId, weekNumber) {
     return {
         executionId, weekNumber,
         dayCount: week.length,
+        volume: historyVolume(records),
+        muscleVolumes: volumeByMuscleGroup(records),
+    };
+}
+/**
+ * Filtro do Histórico de Treino (29/12/2026): período pela data
+ * real do registro mais recente do dia, combinado com a busca sem
+ * acento nem caixa sobre o texto que a tela monta (planilha, foco,
+ * exercícios, comentário). Busca vazia não corta nada.
+ */
+export function filterHistoryDaySummaries(summaries, range, query, searchTextOf) {
+    const normalized = normalizeText(query);
+    return summaries.filter((summary) => isIsoDateInRange(summary.records[0].recordedOn, range)
+        && (normalized === ""
+            || normalizeText(searchTextOf(summary)).includes(normalized)));
+}
+/**
+ * Resumo do que o filtro de data/busca deixou visível no Histórico
+ * de Treino: dias, volume e quebra por grupo só dos dias filtrados.
+ * Sem filtro, a tela mostra o resumo da semana mais recente
+ * (historyWeekSummary); com filtro, este resumo do período.
+ */
+export function historyPeriodSummary(summaries) {
+    const records = summaries.flatMap((s) => s.records);
+    return {
+        dayCount: summaries.length,
         volume: historyVolume(records),
         muscleVolumes: volumeByMuscleGroup(records),
     };

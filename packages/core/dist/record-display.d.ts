@@ -27,8 +27,12 @@ export declare const RECORD_FIELDS: RecordField[];
  * - "Aquecer Antes" libera o aquecimento;
  * - exercício unilateral/alternado libera o outro lado, e técnica
  *   No-Stop também (alterna os lados sem parar), mesmo combinada;
+ * - vídeo do exercício e da técnica nascem ligados (29/12/2026): o
+ *   botão Vídeo aparece também dentro da folha de registro, não só
+ *   no card da lista; quem não quiser desliga na planilha e o
+ *   desligamento explícito é respeitado;
  * - todo o resto nasce desligado: tela clean, só registrar, tempo e
- *   próximo. Vídeo, comentário, sugestão, máxima, editar técnicas e
+ *   próximo. Comentário, sugestão, máxima, editar técnicas e
  *   botões extras só aparecem se forem ligados na planilha.
  */
 export declare function defaultRecordDisplay(techniques: PrescribedTechnique[], exerciseName?: string): RecordDisplayConfig;

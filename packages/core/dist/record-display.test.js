@@ -4,9 +4,15 @@ const tech = (name, kind, params = {}) => ({
     techniqueId: 1, name, kind, scope: "exercise", setIndex: null, params,
 });
 describe("padrão derivado da técnica", () => {
-    it("sem técnica: só o essencial, tudo desligado", () => {
+    it("sem técnica: só o essencial e o botão de vídeo do exercício", () => {
+        // Vídeo nasce ligado (29/12/2026): botão dentro da folha de
+        // registro, não só no card. O resto continua desligado.
         const config = defaultRecordDisplay([], "Supino Reto");
-        expect(RECORD_FIELDS.every((f) => config[f] === false)).toBe(true);
+        expect(config.exerciseVideo).toBe(true);
+        expect(config.techniqueVideo).toBe(true);
+        expect(RECORD_FIELDS
+            .filter((f) => f !== "exerciseVideo" && f !== "techniqueVideo")
+            .every((f) => config[f] === false)).toBe(true);
     });
     it("drop-set mostra a descrição; adicionar queda nasce desligado", () => {
         // As quedas prescritas sempre aparecem no registro (não dependem
@@ -15,7 +21,8 @@ describe("padrão derivado da técnica", () => {
         expect(config.drops).toBe(false);
         expect(config.techniqueInfo).toBe(true);
         expect(config.comment).toBe(false);
-        expect(config.exerciseVideo).toBe(false);
+        expect(config.exerciseVideo).toBe(true);
+        expect(config.techniqueVideo).toBe(true);
         expect(config.editTechniques).toBe(false);
     });
     it("técnica estrutural sem quedas também não liga adicionar queda", () => {
@@ -27,7 +34,7 @@ describe("padrão derivado da técnica", () => {
         const config = defaultRecordDisplay([tech("Contração de Pico", "execucao")], "Rosca Direta");
         expect(config.techniqueInfo).toBe(true);
         expect(config.drops).toBe(false);
-        expect(config.techniqueVideo).toBe(false);
+        expect(config.techniqueVideo).toBe(true);
     });
     it("Aquecer Antes libera o aquecimento", () => {
         const config = defaultRecordDisplay([tech("Aquecer Antes", "item_proprio")], "Agachamento Livre");
@@ -77,6 +84,19 @@ describe("configuração em dois níveis", () => {
         // Ligar no exercício libera o botão de adicionar queda.
         expect(resolveRecordDisplay(techniques, null, { drops: true }).drops).toBe(true);
         expect(config.techniqueInfo).toBe(true);
+    });
+    it("vídeo nasce ligado, mas desligar na planilha esconde o botão", () => {
+        const techniques = [tech("Drop-Set", "estrutura", { drops: 1 })];
+        const padrao = resolveRecordDisplay(techniques, null, null, "Supino");
+        expect(padrao.exerciseVideo).toBe(true);
+        expect(padrao.techniqueVideo).toBe(true);
+        const desligado = resolveRecordDisplay(techniques, { exerciseVideo: false, techniqueVideo: false }, null, "Supino");
+        expect(desligado.exerciseVideo).toBe(false);
+        expect(desligado.techniqueVideo).toBe(false);
+        // Desligar difere do padrão, então é salvo como desvio e volta.
+        expect(planRecordDisplayOverrides({
+            ...defaultPlanRecordDisplay(), exerciseVideo: false,
+        })).toEqual({ exerciseVideo: false });
     });
     it("planilha pode desligar a descrição da técnica", () => {
         const techniques = [tech("Drop-Set", "estrutura", { drops: 1 })];

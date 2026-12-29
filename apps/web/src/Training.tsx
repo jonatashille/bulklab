@@ -2396,7 +2396,7 @@ function ItemEditor({ item, exercise, prescribed, existing, allTechniques,
           <VideoButton
             videos={videosFromRow(exercise as unknown as Record<string, unknown>)}
             title={item.display_name || exercise.name}
-            label="Vídeo do exercício" />
+            label="▶ Vídeo do exercício" />
         )}
         {display.techniqueVideo && prescribed.map((t) => {
           const technique = techniqueById.get(t.techniqueId);
@@ -2405,7 +2405,7 @@ function ItemEditor({ item, exercise, prescribed, existing, allTechniques,
             <VideoButton key={t.techniqueId}
               videos={videosFromRow(technique as unknown as Record<string, unknown>)}
               title={t.name}
-              label={`Vídeo: ${t.name}`} />
+              label={`▶ Vídeo: ${t.name}`} />
           );
         })}
       </div>

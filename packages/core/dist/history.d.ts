@@ -1,4 +1,5 @@
 import { type DayStatus, type RecordStatus, type RecordedSet } from "./execution.js";
+import { type DateRange } from "./audit.js";
 export interface HistoryTechnique {
     id: number;
     name: string;
@@ -171,6 +172,25 @@ export interface HistoryWeekSummary {
  * resumidos: quantos dias treinados, volume total e por grupo.
  */
 export declare function historyWeekSummary<T extends HistoryDayLike>(summaries: HistoryDaySummary<T>[], executionId: string, weekNumber: number): HistoryWeekSummary;
+/**
+ * Filtro do Histórico de Treino (29/12/2026): período pela data
+ * real do registro mais recente do dia, combinado com a busca sem
+ * acento nem caixa sobre o texto que a tela monta (planilha, foco,
+ * exercícios, comentário). Busca vazia não corta nada.
+ */
+export declare function filterHistoryDaySummaries<T extends HistoryDayLike>(summaries: HistoryDaySummary<T>[], range: DateRange, query: string, searchTextOf: (summary: HistoryDaySummary<T>) => string): HistoryDaySummary<T>[];
+export interface HistoryPeriodSummary {
+    dayCount: number;
+    volume: number;
+    muscleVolumes: MuscleVolume[];
+}
+/**
+ * Resumo do que o filtro de data/busca deixou visível no Histórico
+ * de Treino: dias, volume e quebra por grupo só dos dias filtrados.
+ * Sem filtro, a tela mostra o resumo da semana mais recente
+ * (historyWeekSummary); com filtro, este resumo do período.
+ */
+export declare function historyPeriodSummary<T extends HistoryDayLike>(summaries: HistoryDaySummary<T>[]): HistoryPeriodSummary;
 export interface PlanCompletionDayLike {
     weekNumber: number;
     plannedDate: string;

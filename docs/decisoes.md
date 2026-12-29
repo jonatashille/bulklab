@@ -268,12 +268,14 @@ homologação antes do próximo:
 - **Catálogo**: player embutido no topo e as fontes preenchidas
   logo abaixo; tocar numa fonte troca o player, com a ativa
   destacada. Fonte vazia não aparece como opção de assistir.
-- **Dia do treino**: botão **Vídeo** no card do exercício (sempre
-  que há vídeo; a configuração da tela clean continua valendo na
-  folha de registro). Mais de uma fonte preenchida abre o modal
-  **"Assistir onde?"** com ícone e nome de cada app; uma só toca
-  direto, sem modal. Vale também na folha de registro e no vídeo
-  da técnica.
+- **Dia do treino**: botão **Vídeo** no card do exercício e também
+  dentro da folha de registro (pedido do dono no mesmo dia: só fora
+  não bastava). Vídeo do exercício e da técnica nascem ligados no
+  padrão da tela do exercício; desligar na planilha esconde o botão
+  de dentro, e o desligamento explícito é respeitado. Mais de uma
+  fonte preenchida abre o modal **"Assistir onde?"** com ícone e
+  nome de cada app; uma só toca direto, sem modal. Assistir não
+  fecha a folha nem perde o que já foi digitado.
 - **Orientação pelo link**: Shorts do YouTube
   (`youtube.com/shorts/...`) toca vertical, vídeo normal
   horizontal, TikTok e Reels verticais. Formatos aceitos: watch,
