@@ -120,3 +120,12 @@ nome ("uma hora abre uma, outra hora abre outra"):
   planilha aparece como informação separada ("dia da planilha:
   Segunda-feira") — treino de segunda feito no domingo exibe a data
   de domingo.
+
+- **Causa confirmada pelo diagnóstico agregado** (antes/depois no
+  pipeline, sem nome/id): havia uma única planilha própria com duas
+  execuções — a pausada com 15 registros até a semana 8 e uma ativa
+  zerada, que era a que o Treino abria; a "Adaptada 2" não existia
+  como planilha. Reparo complementar
+  (`20251228000006_reparo_execucao_em_uso.sql`): ativa zerada com
+  pausada com registro na mesma planilha troca o "em uso" para a
+  registrada, e modelo de seed sem registro volta a ser modelo.

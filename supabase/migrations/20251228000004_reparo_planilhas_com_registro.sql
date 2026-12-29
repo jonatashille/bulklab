@@ -3,9 +3,10 @@
 -- das duas planilhas de nome parecido, e a com semanas registradas
 -- não era acessível, embora o Histórico mostrasse os registros.
 -- Regra do reparo, genérica e sem apagar nada:
---   1. planilha com execução ativa/pausada/concluída ou com registro
---      é planilha da pessoa: kind = 'own', editável, não arquivada
---      (modelo de verdade é o que nunca foi treinado);
+--   1. planilha com execução ativa ou com registro é planilha da
+--      pessoa: kind = 'own', editável, não arquivada (modelo de
+--      verdade é o que nunca foi treinado; execução pausada sem
+--      registro num modelo não o converte);
 --   2. execução arquivada com registro volta a pausada se a pessoa
 --      não tem nenhuma execução ativa/pausada com registro;
 --   3. se a execução ativa é de planilha zerada e existe execução
@@ -29,7 +30,7 @@ update public.plans p
    and exists (
      select 1 from public.executions e
       where e.plan_id = p.id
-        and (e.status in ('active', 'paused', 'completed')
+        and (e.status = 'active'
              or exists (
                select 1 from public.execution_records r
                  join public.execution_days d
