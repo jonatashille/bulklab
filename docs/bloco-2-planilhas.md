@@ -151,3 +151,25 @@ nome ("uma hora abre uma, outra hora abre outra"):
   `updateViaCache: "none"`, recarrega uma vez quando a versão nova
   assume, `_headers` com no-cache para sw.js/index) — ninguém
   precisa limpar cache na mão para receber correção.
+
+## Modelos pessoal × global (29/12/2026)
+
+### US2.5 — Compartilhar modelo, se eu quiser
+Como usuário, quero escolher por modelo se ele é pessoal ou global,
+para compartilhar com amigos só o que eu decidir.
+- Lista separada em "Minhas planilhas", "Meus modelos" (pessoais e
+  globais meus, com selo) e "Modelos globais" (de outras pessoas,
+  assinados "por <autor>").
+- Criar modelo do zero no montador, pessoal por padrão, com
+  interruptor "Modelo global".
+- "Publicar como modelo" no ⋯ de uma planilha própria: copia só a
+  prescrição, sem registros, com nome próprio e escolha
+  global/pessoal.
+- Dono edita o próprio modelo (exercícios, séries, técnicas) e
+  liga/desliga o global na tela do modelo; quem já clonou não é
+  afetado. Para quem clona, modelo de outra pessoa é somente
+  leitura, garantido na RLS.
+- Modelos de seed são globais do dono e editáveis por ele; em
+  produção nova nascem globais no primeiro login dele.
+- Nome único dentro do mesmo dono; entre usuários, modelo global
+  pode repetir nome — a assinatura diferencia.

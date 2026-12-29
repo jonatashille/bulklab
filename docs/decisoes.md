@@ -175,3 +175,32 @@ homologação antes do próximo:
 - O painel pessoal continua oficial até a virada; a homologação é
   ensaio de validação. Na virada, recopiar/conferir o que tiver
   sido registrado nos dois lados.
+
+## Modelos pessoal × global (29/12/2026)
+
+- **Decisão anterior revisada pelo dono**: programas/modelos deixam
+  de ser obrigatoriamente privados. É uso pessoal e não comercial;
+  ele escolhe por modelo o que compartilhar com amigos — alguns sim,
+  outros não. Nada visível de origem externa continua valendo.
+- Modelo tem visibilidade (`plans.visibility`): **pessoal** só o
+  dono vê; **global** todo usuário convidado vê e clona, assinado
+  **"por <nome da conta de quem criou>"** (`plans.author_name`,
+  gravado pelo banco a partir da sessão, nunca texto livre).
+  Planilha própria é sempre pessoal.
+- Qualquer usuário cria modelo do zero no montador (pessoal por
+  padrão, com a opção global), publica uma planilha própria como
+  modelo (cópia só da prescrição, registro nenhum vai junto), edita
+  o próprio modelo e liga/desliga o global quando quiser. Desligar
+  ou excluir não toca em cópia já clonada; quem clona nunca edita o
+  original. Nome de modelo global não precisa ser único entre
+  usuários diferentes — a assinatura diferencia; dentro do mesmo
+  dono, nome único como antes.
+- **Modelos de seed viraram globais do dono** (migração
+  `20251229000002_modelos_globais.sql`), editáveis por ele. Em
+  produção nova, antes do primeiro login dele não há modelo de seed;
+  no login, `import_seed_plans` cria os modelos já globais e dele.
+  Admin (`app_admins`) continua sendo só para convites.
+- Segurança no banco: RLS lê planilha própria ou modelo global vivo;
+  escrita só do dono; clone/publicar/alternar/excluir por RPC que
+  confere dono e visibilidade. Modelo pessoal de outra pessoa nunca
+  aparece, nem chamando a API direto.

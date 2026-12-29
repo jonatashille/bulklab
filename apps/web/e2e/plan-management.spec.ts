@@ -157,7 +157,7 @@ test("gestão: modelo, nome único, troca com pausa e arquivo", async ({ page })
 
   await page.locator(".area-nav").getByRole("button", { name: "Planilhas", exact: true }).click();
   await expect(page.getByRole("heading", { name: "Minhas planilhas" })).toBeVisible();
-  await expect(page.getByRole("heading", { name: "Modelos" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Meus modelos" })).toBeVisible();
   const adapted = page.locator("li.card", { hasText: "Protocol Black Adaptada" }).first();
   await expect(adapted.locator(".in-use-badge")).toHaveText("em uso");
   await expect(adapted).toContainText("semana 8");

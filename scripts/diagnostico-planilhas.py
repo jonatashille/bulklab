@@ -48,6 +48,10 @@ QUERIES = [
           left join public.execution_records r on r.execution_day_id = d.id
          group by p.id, e.id
          order by 6 desc"""),
+    ("modelos por visibilidade/autor", """
+        select visibility, author_name is not null, count(*)
+          from public.plans where kind = 'model' and deleted_at is null
+         group by 1, 2 order by 1, 2"""),
     ("nomes duplicados normalizados", """
         select count(*) from (
           select owner_id, public.normalize_plan_name(name)

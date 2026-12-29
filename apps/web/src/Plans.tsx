@@ -4,13 +4,17 @@ import {
   RECORD_FIELD_LABELS, dayFocusLabel, defaultPlanRecordDisplay,
   exerciseRecordDisplayOverrides, filterExercises, muscleGroups,
   canStartPlan, chooseActiveExecution, isPlanNameTaken, orderPlansActiveFirst,
-  canDeletePlan, planHasTraining, planListSection,
-  planRecordDisplayOverrides, planWarnings, suggestUniquePlanName,
+  canDeletePlan, canEditPlan, canPublishAsModel,
+  canToggleModelVisibility, isGlobalModel, modelAuthorLabel,
+  planHasTraining, planListSection,
+  planRecordDisplayOverrides, planWarnings, suggestModelName,
+  suggestUniquePlanName,
   prescriptionLabel, techniqueTagLabel,
   resolveRecordDisplay, validatePrescription, withTechniqueParamDefaults,
   youtubeEmbedUrl,
   type CatalogExercise, type GroupKind, type PlanRecordField,
-  type PlanKind, type PrescribedTechnique, type RecordDisplayConfig,
+  type ModelVisibility, type PlanKind, type PrescribedTechnique,
+  type RecordDisplayConfig,
   type RecordDisplayOverrides, type TechniqueScope,
 } from "@bulklab/core";
 import { supabase } from "./supabase";
@@ -21,6 +25,8 @@ interface Plan {
   id: string; name: string; readonly: boolean; draft: boolean;
   availability: string; record_display: RecordDisplayOverrides | null;
   kind?: PlanKind; archived_at?: string | null; deleted_at?: string | null;
+  owner_id?: string; visibility?: ModelVisibility | null;
+  author_name?: string | null;
 }
 type ExecutionStatus = "active" | "paused" | "completed" | "archived";
 interface Execution {
@@ -53,6 +59,11 @@ const planKind = (plan: Plan): PlanKind =>
   plan.kind ?? (plan.readonly ? "model" : "own");
 const isModel = (plan: Plan): boolean => planKind(plan) === "model";
 const isArchived = (plan: Plan): boolean => Boolean(plan.archived_at);
+const planSharing = (plan: Plan) => ({
+  kind: planKind(plan), visibility: plan.visibility ?? "personal",
+  ownerId: plan.owner_id ?? null, authorName: plan.author_name ?? null,
+  archivedAt: plan.archived_at ?? null, deletedAt: plan.deleted_at ?? null,
+});
 const EXECUTION_STATUS_LABEL: Record<ExecutionStatus, string> = {
   active: "em uso", paused: "pausada", completed: "concluída",
   archived: "arquivada",
@@ -69,6 +80,7 @@ const fmtDate = (iso: string): string => {
 type NameModal =
   | { kind: "from-model"; plan: Plan }
   | { kind: "clone"; plan: Plan }
+  | { kind: "publish"; plan: Plan }
   | { kind: "rename"; plan: Plan };
 type SwitchAction =
   | { kind: "start"; plan: Plan }
@@ -136,6 +148,9 @@ export default function Plans({ ownerId, onGoTraining }: {
   const [videoItemId, setVideoItemId] = useState<string | null>(null);
   const [editingItemId, setEditingItemId] = useState<string | null>(null);
   const [showCreate, setShowCreate] = useState(false);
+  const [newKind, setNewKind] = useState<PlanKind>("own");
+  const [newGlobal, setNewGlobal] = useState(false);
+  const [publishGlobal, setPublishGlobal] = useState(false);
   const [newName, setNewName] = useState("");
   const [newWeeks, setNewWeeks] = useState(4);
   const [newDays, setNewDays] = useState<string[]>(["seg", "qua", "sex"]);
@@ -232,9 +247,9 @@ export default function Plans({ ownerId, onGoTraining }: {
       status: e.status, recordCount: recordsOfExecution(e.id),
     })));
   const sectionOf = (target: Plan) => planListSection(
-    { kind: planKind(target), archivedAt: target.archived_at ?? null,
-      deletedAt: target.deleted_at ?? null },
-    planHasTrainingOf(target.id));
+    planSharing(target), planHasTrainingOf(target.id), ownerId);
+  const isMine = (target: Plan): boolean =>
+    !target.owner_id || target.owner_id === ownerId;
   const executionWeek = (execution: Execution): number | null => {
     const ownDays = executionDays.filter((d) => d.execution_id === execution.id);
     if (ownDays.length === 0) return null;
@@ -244,9 +259,13 @@ export default function Plans({ ownerId, onGoTraining }: {
       ? Math.min(...pending)
       : Math.max(...ownDays.map((d) => d.week_number));
   };
+  // Nome único só entre as planilhas do dono: modelo global de outra
+  // pessoa pode ter o mesmo nome, a assinatura diferencia.
+  const myPlanNames = plans.filter(isMine).map((p) => p.name);
   const nameTaken = (name: string, exceptPlanId?: string): boolean =>
     isPlanNameTaken(name, plans
-      .filter((p) => p.id !== exceptPlanId).map((p) => p.name));
+      .filter((p) => isMine(p) && p.id !== exceptPlanId)
+      .map((p) => p.name));
   const planWeeks = useMemo(
     () => weeks.filter((w) => w.plan_id === selectedPlanId).sort((a, b) => a.week_number - b.week_number),
     [weeks, selectedPlanId],
@@ -274,7 +293,7 @@ export default function Plans({ ownerId, onGoTraining }: {
       }));
 
   const warnings = useMemo(() => {
-    if (!plan || plan.readonly) return [];
+    if (!plan || !canEditPlan(planSharing(plan), ownerId)) return [];
     return planWarnings(planWeeks.map((w) => ({
       weekNumber: w.week_number,
       days: days.filter((d) => d.week_id === w.id).map((d) => ({
@@ -313,9 +332,12 @@ export default function Plans({ ownerId, onGoTraining }: {
       : modal.kind === "from-model"
         ? `${modal.plan.name} (minha)`
         : `${modal.plan.name} (cópia)`;
+    setPublishGlobal(false);
     setNameValue(modal.kind === "rename"
       ? desired
-      : suggestUniquePlanName(desired, plans.map((p) => p.name)));
+      : modal.kind === "publish"
+        ? suggestModelName(modal.plan.name, myPlanNames)
+        : suggestUniquePlanName(desired, myPlanNames));
     setNameModal(modal);
     setMessage(null);
   };
@@ -334,6 +356,26 @@ export default function Plans({ ownerId, onGoTraining }: {
         const ok = await run(() => supabase!.from("plans")
           .update({ name }).eq("id", nameModal.plan.id), "Nome salvo.");
         if (ok) setNameModal(null);
+        return;
+      }
+      if (nameModal.kind === "publish") {
+        const { data, error: err } = await supabase!.rpc(
+          "publish_plan_as_model", {
+            p_plan_id: nameModal.plan.id, p_name: name,
+            p_global: publishGlobal,
+          });
+        if (err) {
+          setMessage("Não consegui publicar o modelo. Confira o nome e tente de novo.");
+          return;
+        }
+        setNameModal(null);
+        await reload();
+        if (typeof data === "string") {
+          setSelectedPlanId(data); setWeekNumber(1); setDayId(null);
+        }
+        setMessage(publishGlobal
+          ? "Modelo publicado como global: todo mundo vê e pode clonar, assinado por você."
+          : "Modelo pessoal criado: só você vê.");
         return;
       }
       const { data, error: err } = await supabase!.rpc("clone_plan", {
@@ -466,24 +508,34 @@ export default function Plans({ ownerId, onGoTraining }: {
     if (ok && archive && selectedPlanId === target.id) setSelectedPlanId(null);
   };
 
+  const toggleModelGlobal = async (target: Plan) => {
+    if (!canToggleModelVisibility(planSharing(target), ownerId)) return;
+    const nextGlobal = !isGlobalModel(planSharing(target));
+    await run(() => supabase!.rpc("set_model_visibility", {
+      p_plan_id: target.id, p_global: nextGlobal,
+    }), nextGlobal
+      ? "Modelo global ligado: todo mundo vê e pode clonar, assinado por você."
+      : "Modelo global desligado: voltou a ser só seu. Cópia já clonada continua com quem clonou.");
+  };
+
   const confirmDeletePlan = async () => {
     const target = deleteTarget;
     if (!target) return;
     if (!canDeletePlan(
-      { kind: planKind(target), deletedAt: target.deleted_at ?? null },
-      activeExecution?.plan_id === target.id)) {
+      planSharing(target),
+      activeExecution?.plan_id === target.id, ownerId)) {
       setMessage(activeExecution?.plan_id === target.id
         ? "Pause a execução em uso antes de excluir a planilha."
-        : isModel(target)
-          ? "Modelo não se exclui: ele fica em Modelos, só para ver a prescrição."
-          : "Esta planilha não pode ser excluída.");
+        : "Esta planilha não pode ser excluída por você.");
       setDeleteTarget(null);
       return;
     }
     setBusy(true);
     const ok = await run(
       () => supabase!.rpc("delete_plan", { p_plan_id: target.id }),
-      "Planilha excluída. O histórico de cargas continua no Histórico.");
+      isModel(target)
+        ? "Modelo excluído. Cópia já clonada continua com quem clonou."
+        : "Planilha excluída. O histórico de cargas continua no Histórico.");
     setBusy(false);
     setDeleteTarget(null);
     if (ok && selectedPlanId === target.id) setSelectedPlanId(null);
@@ -512,9 +564,16 @@ export default function Plans({ ownerId, onGoTraining }: {
     }
     const { data, error: err } = await supabase!.from("plans")
       .insert({
-        owner_id: ownerId, name: newName.trim(), draft: true, kind: "own",
+        owner_id: ownerId, name: newName.trim(),
+        draft: newKind === "own", kind: newKind,
+        visibility: newKind === "model" && newGlobal
+          ? "global" : "personal",
       }).select("id").single();
-    if (err || !data) { setMessage("Não consegui criar a planilha."); return; }
+    if (err || !data) {
+      setMessage(newKind === "model"
+        ? "Não consegui criar o modelo." : "Não consegui criar a planilha.");
+      return;
+    }
     for (let n = 1; n <= Math.max(1, newWeeks); n++) {
       const { data: wk } = await supabase!.from("plan_weeks")
         .insert({ plan_id: data.id, week_number: n }).select("id").single();
@@ -526,9 +585,13 @@ export default function Plans({ ownerId, onGoTraining }: {
         );
       }
     }
-    setShowCreate(false); setNewName("");
+    setShowCreate(false); setNewName(""); setNewGlobal(false);
     await reload(); setSelectedPlanId(data.id); setWeekNumber(1); setDayId(null);
-    setMessage("Rascunho criado. Ele salva a cada alteração.");
+    setMessage(newKind === "model"
+      ? newGlobal
+        ? "Modelo global criado: todo mundo vê e pode clonar, assinado por você."
+        : "Modelo pessoal criado: só você vê. Ele salva a cada alteração."
+      : "Rascunho criado. Ele salva a cada alteração.");
   };
 
   const copyDayContent = async (source: Day, targetPlanId: string, targetDayId: string) => {
@@ -658,10 +721,26 @@ export default function Plans({ ownerId, onGoTraining }: {
 
 
   const planActions = (target: Plan) => {
-    if (isModel(target) && !planHasTrainingOf(target.id)) {
+    // Modelo global de outra pessoa: só ver e criar a própria.
+    if (isModel(target) && !isMine(target)) {
       return target.availability === "unavailable" ? [] : [
         { label: "Criar minha planilha",
           onClick: () => openNameModal({ kind: "from-model", plan: target }) },
+      ];
+    }
+    if (isModel(target)) {
+      return [
+        ...(target.availability !== "unavailable" ? [
+          { label: "Criar minha planilha",
+            onClick: () => openNameModal({ kind: "from-model", plan: target }) },
+        ] : []),
+        { label: "Renomear",
+          onClick: () => openNameModal({ kind: "rename", plan: target }) },
+        { label: isGlobalModel(planSharing(target))
+            ? "Desligar modelo global" : "Tornar modelo global",
+          onClick: () => void toggleModelGlobal(target) },
+        { label: "Excluir modelo", danger: true,
+          onClick: () => setDeleteTarget(target) },
       ];
     }
     return [
@@ -669,6 +748,10 @@ export default function Plans({ ownerId, onGoTraining }: {
         onClick: () => openNameModal({ kind: "rename", plan: target }) },
       { label: "Duplicar com outro nome",
         onClick: () => openNameModal({ kind: "clone", plan: target }) },
+      ...(canPublishAsModel(planSharing(target), ownerId) ? [
+        { label: "Publicar como modelo",
+          onClick: () => openNameModal({ kind: "publish", plan: target }) },
+      ] : []),
       ...(isArchived(target)
         ? [{ label: "Desarquivar", onClick: () => void archivePlan(target, false) }]
         : [{ label: "Arquivar planilha", onClick: () => void archivePlan(target, true) }]),
@@ -696,12 +779,18 @@ export default function Plans({ ownerId, onGoTraining }: {
             {target.availability === "unavailable"
               ? "indisponível"
               : `${pw.length} semana(s) · ${pd.length} dia(s) · ${pi.length} exercício(s) prescrito(s)`}
-            {sectionOf(target) === "model"
-              ? " · modelo"
+            {isModel(target)
+              ? isGlobalModel(planSharing(target))
+                ? " · modelo global" : " · modelo pessoal"
               : sectionOf(target) === "archived" ? " · arquivada"
               : target.draft ? " · rascunho" : " · pronta"}
           </span>
-          {sectionOf(target) !== "model" && (
+          {modelAuthorLabel(planSharing(target)) && (
+            <span className="hint">
+              {modelAuthorLabel(planSharing(target))}
+            </span>
+          )}
+          {!isModel(target) && (
             <span className="hint">
               {latest
                 ? `Execução ${EXECUTION_STATUS_LABEL[latest.status]}`
@@ -711,7 +800,7 @@ export default function Plans({ ownerId, onGoTraining }: {
             </span>
           )}
         </button>
-        {sectionOf(target) === "model" && target.availability !== "unavailable" && (
+        {isModel(target) && target.availability !== "unavailable" && (
           <button type="button" className="ghost" disabled={busy}
             onClick={() => openNameModal({ kind: "from-model", plan: target })}>
             Criar minha planilha
@@ -729,7 +818,7 @@ export default function Plans({ ownerId, onGoTraining }: {
             Retomar
           </button>
         )}
-        {!isModel(target) && !isArchived(target)
+        {!isModel(target) && isMine(target) && !isArchived(target)
           && target.id !== activePlanId && !paused
           && target.availability !== "unavailable" && (
           <button type="button" className="ghost" disabled={busy}
@@ -737,7 +826,7 @@ export default function Plans({ ownerId, onGoTraining }: {
             Iniciar
           </button>
         )}
-        {!isModel(target) && isArchived(target) && (
+        {!isModel(target) && isMine(target) && isArchived(target) && (
           <button type="button" className="ghost" disabled={busy}
             onClick={() => void archivePlan(target, false)}>
             Desarquivar
@@ -757,17 +846,23 @@ export default function Plans({ ownerId, onGoTraining }: {
             aria-label={nameModal.kind === "rename"
               ? "Renomear planilha"
               : nameModal.kind === "from-model"
-                ? "Criar minha planilha" : "Duplicar planilha"}
+                ? "Criar minha planilha"
+                : nameModal.kind === "publish"
+                  ? "Publicar como modelo" : "Duplicar planilha"}
             onClick={(e) => e.stopPropagation()}>
             <h3>{nameModal.kind === "rename"
               ? "Renomear planilha"
               : nameModal.kind === "from-model"
-                ? "Criar minha planilha" : "Duplicar planilha"}</h3>
+                ? "Criar minha planilha"
+                : nameModal.kind === "publish"
+                  ? "Publicar como modelo" : "Duplicar planilha"}</h3>
             <p>{nameModal.kind === "from-model"
               ? `A partir do modelo ${nameModal.plan.name}. Dê um nome só seu: é esta planilha que você vai iniciar e adaptar.`
-              : nameModal.kind === "clone"
-                ? "A cópia nasce com nome próprio, sem confundir com a original."
-                : "O histórico continua o mesmo; só o nome muda."}</p>
+              : nameModal.kind === "publish"
+                ? "Copia só a prescrição, sem registro nenhum. Você continua dono do modelo e pode editar depois; quem clonar não é afetado."
+                : nameModal.kind === "clone"
+                  ? "A cópia nasce com nome próprio, sem confundir com a original."
+                  : "O histórico continua o mesmo; só o nome muda."}</p>
             <div className="form">
               <label>Nome da planilha
                 <input value={nameValue} autoFocus
@@ -780,13 +875,24 @@ export default function Plans({ ownerId, onGoTraining }: {
                   Já existe uma planilha sua com esse nome. Escolha outro.
                 </p>
               )}
+              {nameModal.kind === "publish" && (
+                <label className="switch-row">
+                  <span>Modelo global (todo mundo vê e pode clonar, assinado por você)</span>
+                  <input type="checkbox" role="switch"
+                    aria-label="Modelo global"
+                    checked={publishGlobal}
+                    onChange={(e) => setPublishGlobal(e.target.checked)} />
+                </label>
+              )}
             </div>
             <div className="confirm-actions">
               <button type="button" disabled={busy || !nameValue.trim()
                 || nameTaken(nameValue,
                   nameModal.kind === "rename" ? nameModal.plan.id : undefined)}
                 onClick={() => void submitNameModal()}>
-                {nameModal.kind === "rename" ? "Salvar nome" : "Criar planilha"}
+                {nameModal.kind === "rename" ? "Salvar nome"
+                  : nameModal.kind === "publish" ? "Publicar modelo"
+                  : "Criar planilha"}
               </button>
               <button type="button" className="ghost"
                 onClick={() => setNameModal(null)}>Cancelar</button>
@@ -821,13 +927,16 @@ export default function Plans({ ownerId, onGoTraining }: {
       {deleteTarget && (
         <div className="confirm-overlay" onClick={() => setDeleteTarget(null)}>
           <section className="confirm-sheet" role="dialog" aria-modal="true"
-            aria-label="Excluir planilha"
+            aria-label={isModel(deleteTarget)
+              ? "Excluir modelo" : "Excluir planilha"}
             onClick={(e) => e.stopPropagation()}>
             <h3>Excluir {deleteTarget.name}?</h3>
             <p>
-              Some da gestão: a planilha, a prescrição e as execuções
-              dela. Fica: o histórico de cargas, que é do exercício —
-              os registros continuam no Histórico mesmo após excluir.
+              {isModel(deleteTarget)
+                ? isGlobalModel(planSharing(deleteTarget))
+                  ? "O modelo some para todo mundo. Cópia já clonada continua com quem clonou, sem mudar nada."
+                  : "O modelo pessoal some da sua lista. Cópia já clonada continua com quem clonou."
+                : "Some da gestão: a planilha, a prescrição e as execuções dela. Fica: o histórico de cargas, que é do exercício — os registros continuam no Histórico mesmo após excluir."}
             </p>
             {activeExecution?.plan_id === deleteTarget.id ? (
               <p className="missing">
@@ -839,7 +948,7 @@ export default function Plans({ ownerId, onGoTraining }: {
               <button type="button" className="danger" disabled={busy
                   || activeExecution?.plan_id === deleteTarget.id}
                 onClick={() => void confirmDeletePlan()}>
-                Excluir planilha
+                {isModel(deleteTarget) ? "Excluir modelo" : "Excluir planilha"}
               </button>
               <button type="button" className="ghost"
                 onClick={() => setDeleteTarget(null)}>Cancelar</button>
@@ -877,17 +986,33 @@ export default function Plans({ ownerId, onGoTraining }: {
   const renderExecutionPanel = () => {
     if (!plan) return null;
     if (isModel(plan) && !planHasTrainingOf(plan.id)) {
-      return plan.availability === "unavailable" ? null : (
+      const author = modelAuthorLabel(planSharing(plan));
+      return (
         <div className="card">
-          <h3>Modelo</h3>
+          <h3>{isGlobalModel(planSharing(plan))
+            ? "Modelo global" : "Modelo pessoal"}</h3>
           <p className="hint">
-            Este modelo não inicia direto. Crie sua planilha a partir
-            dele, com nome próprio, e inicie a sua.
+            {author ? `${author}. ` : ""}
+            {isMine(plan)
+              ? "Você pode editar este modelo aqui mesmo; quem já clonou não é afetado. Para treinar, crie sua planilha a partir dele."
+              : "Modelo de outra pessoa: só para ver e clonar. Para treinar, crie sua planilha a partir dele, com nome próprio."}
           </p>
-          <button type="button" disabled={busy}
-            onClick={() => openNameModal({ kind: "from-model", plan })}>
-            Criar minha planilha
-          </button>
+          {isMine(plan) && (
+            <label className="switch-row">
+              <span>Modelo global (todo mundo vê e pode clonar, assinado por você)</span>
+              <input type="checkbox" role="switch"
+                aria-label="Modelo global"
+                checked={isGlobalModel(planSharing(plan))}
+                disabled={busy}
+                onChange={() => void toggleModelGlobal(plan)} />
+            </label>
+          )}
+          {plan.availability !== "unavailable" && (
+            <button type="button" disabled={busy}
+              onClick={() => openNameModal({ kind: "from-model", plan })}>
+              Criar minha planilha
+            </button>
+          )}
         </div>
       );
     }
@@ -977,19 +1102,41 @@ export default function Plans({ ownerId, onGoTraining }: {
   if (!plan) {
     const ownPlans = orderPlansActiveFirst(
       plans.filter((p) => sectionOf(p) === "own"), activePlanId);
-    const modelPlans = plans.filter((p) => sectionOf(p) === "model");
+    const myModelPlans = plans.filter((p) => sectionOf(p) === "my-model");
+    const globalModelPlans = plans.filter(
+      (p) => sectionOf(p) === "global-model");
     const archivedPlans = plans.filter((p) => sectionOf(p) === "archived");
     return (
       <section className="plans">
         <button className="primary-action" onClick={() => setShowCreate(!showCreate)}>
-          {showCreate ? "Fechar" : "+ Nova planilha"}
+          {showCreate ? "Fechar" : "+ Nova planilha ou modelo"}
         </button>
         {message && <p className="hint" role="status">{message}</p>}
         {showCreate && (
           <div className="card form">
-            <label>Nome da planilha
-              <input value={newName} onChange={(e) => setNewName(e.target.value)} placeholder="Minha planilha" />
+            <div className="chips" aria-label="Tipo">
+              <button type="button"
+                className={newKind === "own" ? "chip active" : "chip"}
+                aria-pressed={newKind === "own"}
+                onClick={() => setNewKind("own")}>Planilha</button>
+              <button type="button"
+                className={newKind === "model" ? "chip active" : "chip"}
+                aria-pressed={newKind === "model"}
+                onClick={() => setNewKind("model")}>Modelo</button>
+            </div>
+            <label>{newKind === "model" ? "Nome do modelo" : "Nome da planilha"}
+              <input value={newName} onChange={(e) => setNewName(e.target.value)}
+                placeholder={newKind === "model" ? "Meu modelo" : "Minha planilha"} />
             </label>
+            {newKind === "model" && (
+              <label className="switch-row">
+                <span>Modelo global (todo mundo vê e pode clonar, assinado por você)</span>
+                <input type="checkbox" role="switch"
+                  aria-label="Modelo global"
+                  checked={newGlobal}
+                  onChange={(e) => setNewGlobal(e.target.checked)} />
+              </label>
+            )}
             {newName.trim() !== "" && nameTaken(newName) && (
               <p className="missing">
                 Já existe uma planilha sua com esse nome. Escolha outro.
@@ -1008,7 +1155,9 @@ export default function Plans({ ownerId, onGoTraining }: {
               ))}
             </div>
             <button disabled={!newName.trim() || nameTaken(newName)}
-              onClick={() => void createPlan()}>Criar rascunho</button>
+              onClick={() => void createPlan()}>
+              {newKind === "model" ? "Criar modelo" : "Criar rascunho"}
+            </button>
           </div>
         )}
 
@@ -1021,13 +1170,28 @@ export default function Plans({ ownerId, onGoTraining }: {
         )}
         <ul className="items">{ownPlans.map(renderPlanCard)}</ul>
 
-        <h2>Modelos</h2>
+        <h2>Meus modelos</h2>
         <p className="hint">
-          Modelo é só para ver a prescrição. Para treinar, crie sua
-          planilha a partir dele, com nome próprio.
+          Modelo seu, pessoal ou global: você edita quando quiser.
+          Para treinar, crie sua planilha a partir dele.
         </p>
-        {modelPlans.length === 0 && <p className="hint">Nenhum modelo disponível.</p>}
-        <ul className="items">{modelPlans.map(renderPlanCard)}</ul>
+        {myModelPlans.length === 0 && (
+          <p className="hint">
+            Nenhum modelo seu ainda. Crie um do zero ou publique uma
+            planilha sua como modelo.
+          </p>
+        )}
+        <ul className="items">{myModelPlans.map(renderPlanCard)}</ul>
+
+        <h2>Modelos globais</h2>
+        <p className="hint">
+          Modelos compartilhados por outras pessoas, assinados por
+          quem criou. Dá para ver e clonar; editar, só o dono.
+        </p>
+        {globalModelPlans.length === 0 && (
+          <p className="hint">Nenhum modelo global de outra pessoa por aqui.</p>
+        )}
+        <ul className="items">{globalModelPlans.map(renderPlanCard)}</ul>
 
         {archivedPlans.length > 0 && (
           <>
@@ -1046,7 +1210,7 @@ export default function Plans({ ownerId, onGoTraining }: {
     );
   }
 
-  const editable = !isModel(plan) && !isArchived(plan);
+  const editable = canEditPlan(planSharing(plan), ownerId);
   const addCandidates = filterExercises(exercises, addQuery, addGroup).slice(0, 30);
 
   return (
@@ -1056,7 +1220,7 @@ export default function Plans({ ownerId, onGoTraining }: {
         <h2>{plan.name}</h2>
         <ContextMenu label="Ações da planilha" actions={[
           ...planActions(plan),
-          ...(editable ? [
+          ...(editable && !isModel(plan) ? [
             { label: plan.draft ? "Marcar como pronta" : "Voltar para rascunho",
               onClick: () => void run(() => supabase!.from("plans").update({ draft: !plan.draft }).eq("id", plan.id)) },
           ] : []),
@@ -1066,7 +1230,11 @@ export default function Plans({ ownerId, onGoTraining }: {
         {plan.availability === "unavailable"
           ? "Programa indisponível: sem prescrição para mostrar."
           : isModel(plan)
-            ? "Modelo somente leitura: veja a prescrição e crie sua planilha a partir dele para treinar."
+            ? isMine(plan)
+              ? isGlobalModel(planSharing(plan))
+                ? `Modelo global seu${modelAuthorLabel(planSharing(plan)) ? `, ${modelAuthorLabel(planSharing(plan))}` : ""}: todo mundo vê e pode clonar. Você edita aqui; cópia já clonada não muda.`
+                : "Modelo pessoal seu: só você vê. Você edita aqui e pode tornar global quando quiser."
+              : `Modelo global${modelAuthorLabel(planSharing(plan)) ? ` ${modelAuthorLabel(planSharing(plan))}` : ""}: veja a prescrição e crie sua planilha a partir dele para treinar.`
             : isArchived(plan)
               ? "Planilha arquivada. Desarquive para editar ou iniciar; o histórico continua guardado."
               : plan.draft ? "Rascunho — salva a cada alteração." : "Pronta."}
@@ -1074,7 +1242,8 @@ export default function Plans({ ownerId, onGoTraining }: {
       {message && <p className="hint" role="status">{message}</p>}
       {renderExecutionPanel()}
       {editable && (
-        <Collapsible title="Configurações da planilha">
+        <Collapsible title={isModel(plan)
+          ? "Configurações do modelo" : "Configurações da planilha"}>
           <div className="form">
             <label>Nome
               <input defaultValue={plan.name} key={plan.id}

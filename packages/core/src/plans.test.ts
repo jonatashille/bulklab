@@ -2,8 +2,10 @@ import { describe, expect, it } from "vitest";
 import {
   canStartPlan, dayFocusLabel, groupSize, isModelPlan, isPlanNameTaken,
   normalizePlanName, orderPlansActiveFirst, parseWeeksOpenPreference,
-  canDeletePlan, planHasTraining, planListSection, weekdayLabel,
-  suggestUniquePlanName,
+  canDeletePlan, canEditPlan, canPublishAsModel,
+  canToggleModelVisibility, canViewPlan, isGlobalModel,
+  modelAuthorLabel, planHasTraining, planListSection, weekdayLabel,
+  suggestModelName, suggestUniquePlanName,
   planWarnings, prescriptionLabel, renumberWeeks, restLabel,
   techniqueAppliesToSet, techniqueParamDefaults, techniqueRecordFields,
   techniqueTagLabel, weeksOpenPreferenceValue, withTechniqueParamDefaults,
@@ -405,7 +407,7 @@ describe("planListSection", () => {
     expect(planListSection({ kind: "model", archivedAt: "2026-12-28" }, true)).toBe("own");
   });
   it("sem treino, vale o tipo", () => {
-    expect(planListSection({ kind: "model", archivedAt: null }, false)).toBe("model");
+    expect(planListSection({ kind: "model", archivedAt: null }, false)).toBe("my-model");
     expect(planListSection({ kind: "own", archivedAt: "2026-12-28" }, false)).toBe("archived");
     expect(planListSection({ kind: "own", archivedAt: null }, false)).toBe("own");
   });
@@ -438,8 +440,8 @@ describe("canDeletePlan", () => {
   it("própria sem execução em uso pode excluir, mesmo com histórico", () => {
     expect(canDeletePlan({ kind: "own", deletedAt: null }, false)).toBe(true);
   });
-  it("modelo, já excluída e em uso não excluem", () => {
-    expect(canDeletePlan({ kind: "model", deletedAt: null }, false)).toBe(false);
+  it("já excluída e em uso não excluem; modelo do dono exclui", () => {
+    expect(canDeletePlan({ kind: "model", deletedAt: null }, false)).toBe(true);
     expect(canDeletePlan({ kind: "own", deletedAt: "2026-12-28" }, false)).toBe(false);
     expect(canDeletePlan({ kind: "own", deletedAt: null }, true)).toBe(false);
   });
@@ -447,5 +449,92 @@ describe("canDeletePlan", () => {
     expect(planListSection(
       { kind: "own", archivedAt: null, deletedAt: "2026-12-28" }, true,
     )).toBe("hidden");
+  });
+});
+
+describe("modelo pessoal × global", () => {
+  const mine = { ownerId: "eu" };
+  const theirs = { ownerId: "amigo" };
+
+  it("global é só modelo com visibilidade global", () => {
+    expect(isGlobalModel({ kind: "model", visibility: "global" })).toBe(true);
+    expect(isGlobalModel({ kind: "model", visibility: "personal" })).toBe(false);
+    expect(isGlobalModel({ kind: "model", visibility: null })).toBe(false);
+    expect(isGlobalModel({ kind: "own", visibility: "global" })).toBe(false);
+  });
+
+  it("outra pessoa só vê modelo global vivo; dono vê tudo dele", () => {
+    const global = { kind: "model" as const, visibility: "global", ...theirs };
+    expect(canViewPlan(global, "eu")).toBe(true);
+    expect(canViewPlan({ ...global, visibility: "personal" }, "eu")).toBe(false);
+    expect(canViewPlan({ kind: "own", visibility: "personal", ...theirs }, "eu")).toBe(false);
+    expect(canViewPlan({ ...global, archivedAt: "2026-12-29" }, "eu")).toBe(false);
+    expect(canViewPlan({ ...global, deletedAt: "2026-12-29" }, "eu")).toBe(false);
+    expect(canViewPlan({ kind: "own", visibility: "personal", ...mine }, "eu")).toBe(true);
+    expect(canViewPlan({ kind: "model", visibility: "personal" }, "eu")).toBe(true);
+  });
+
+  it("só o dono edita, inclusive o próprio modelo", () => {
+    expect(canEditPlan({ kind: "model", ...mine }, "eu")).toBe(true);
+    expect(canEditPlan({ kind: "own", ...mine }, "eu")).toBe(true);
+    expect(canEditPlan({ kind: "model", ...theirs }, "eu")).toBe(false);
+    expect(canEditPlan({ kind: "model", archivedAt: "2026-12-29", ...mine }, "eu")).toBe(false);
+    expect(canEditPlan({ kind: "model", deletedAt: "2026-12-29", ...mine }, "eu")).toBe(false);
+  });
+
+  it("só o dono alterna o global e publica a própria como modelo", () => {
+    expect(canToggleModelVisibility({ kind: "model", ...mine }, "eu")).toBe(true);
+    expect(canToggleModelVisibility({ kind: "model", ...theirs }, "eu")).toBe(false);
+    expect(canToggleModelVisibility({ kind: "own", ...mine }, "eu")).toBe(false);
+    expect(canToggleModelVisibility(
+      { kind: "model", deletedAt: "2026-12-29", ...mine }, "eu")).toBe(false);
+    expect(canPublishAsModel({ kind: "own", ...mine }, "eu")).toBe(true);
+    expect(canPublishAsModel({ kind: "own", ...theirs }, "eu")).toBe(false);
+    expect(canPublishAsModel({ kind: "model", ...mine }, "eu")).toBe(false);
+    expect(canPublishAsModel(
+      { kind: "own", deletedAt: "2026-12-29", ...mine }, "eu")).toBe(false);
+  });
+
+  it("assinatura só no global, com o nome limpo", () => {
+    expect(modelAuthorLabel({
+      kind: "model", visibility: "global", authorName: "  Jonatas   Hille ",
+    })).toBe("por Jonatas Hille");
+    expect(modelAuthorLabel({
+      kind: "model", visibility: "personal", authorName: "Jonatas Hille",
+    })).toBeNull();
+    expect(modelAuthorLabel({
+      kind: "model", visibility: "global", authorName: "  ",
+    })).toBeNull();
+    expect(modelAuthorLabel({ kind: "model", visibility: "global" })).toBeNull();
+  });
+
+  it("nome ao publicar ganha (modelo) e foge de duplicado do dono", () => {
+    expect(suggestModelName("Protocol Black - Jonatas", [])).toBe(
+      "Protocol Black - Jonatas (modelo)");
+    expect(suggestModelName("Base", ["Base (modelo)"])).toBe("Base (modelo) 2");
+    expect(suggestModelName("  ", [])).toBe("Planilha (modelo)");
+  });
+
+  it("seções: meus modelos, globais de outros, pessoal de outro some", () => {
+    expect(planListSection(
+      { kind: "model", visibility: "personal", ...mine }, false, "eu",
+    )).toBe("my-model");
+    expect(planListSection(
+      { kind: "model", visibility: "global", ...mine }, false, "eu",
+    )).toBe("my-model");
+    expect(planListSection(
+      { kind: "model", visibility: "global", ...theirs }, false, "eu",
+    )).toBe("global-model");
+    expect(planListSection(
+      { kind: "model", visibility: "personal", ...theirs }, false, "eu",
+    )).toBe("hidden");
+    expect(planListSection(
+      { kind: "own", visibility: "personal", ...theirs }, true, "eu",
+    )).toBe("hidden");
+  });
+
+  it("excluir modelo é do dono; de outro, nunca", () => {
+    expect(canDeletePlan({ kind: "model", ...mine }, false, "eu")).toBe(true);
+    expect(canDeletePlan({ kind: "model", ...theirs }, false, "eu")).toBe(false);
   });
 });

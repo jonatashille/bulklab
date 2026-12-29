@@ -97,8 +97,8 @@ test("planilhas: lista, detalhe, clone e montador", async ({ page }) => {
   await page.goto("/");
   await expect(page.getByRole("heading", { name: "Planilhas", exact: true })).toBeVisible();
   await expect(page.getByRole("heading", { name: "Minhas planilhas" })).toBeVisible();
-  await expect(page.getByRole("heading", { name: "Modelos" })).toBeVisible();
-  await expect(page.getByText(/modelo$/)).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Meus modelos" })).toBeVisible();
+  await expect(page.getByText(/modelo pessoal/)).toBeVisible();
   // Modelo não inicia direto: só criar a própria a partir dele.
   await expect(page.getByRole("button", { name: "Iniciar", exact: true })).toHaveCount(0);
 
@@ -169,7 +169,7 @@ test("planilhas: lista, detalhe, clone e montador", async ({ page }) => {
     .getByRole("button", { name: "Planilhas", exact: true }).click();
   await expect(page.getByRole("heading", { name: "Minhas planilhas" })).toBeVisible();
   await expect(page.getByRole("button", { name: "← Planilhas" })).toHaveCount(0);
-  await page.getByRole("button", { name: "+ Nova planilha" }).click();
+  await page.getByRole("button", { name: "+ Nova planilha ou modelo" }).click();
   await page.getByLabel("Nome da planilha").fill("modelo teste");
   await expect(page.getByText(/Já existe uma planilha sua com esse nome/)).toBeVisible();
   await expect(page.getByRole("button", { name: "Criar rascunho" })).toBeDisabled();

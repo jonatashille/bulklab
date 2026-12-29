@@ -119,7 +119,7 @@ test("celular: planilhas, montador, edição de item e catálogo sem overflow", 
   await page.locator(".area-nav").getByRole("button", { name: "Planilhas", exact: true }).click();
   await expect(page.getByRole("heading", { name: "Planilhas", exact: true })).toBeVisible();
 
-  await page.getByRole("button", { name: "+ Nova planilha" }).click();
+  await page.getByRole("button", { name: "+ Nova planilha ou modelo" }).click();
   await expect(page.getByLabel("Nome da planilha")).toBeVisible();
   await expectNoHorizontalOverflow(page, "formulário do montador");
 

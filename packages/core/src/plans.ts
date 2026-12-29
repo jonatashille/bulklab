@@ -3,11 +3,20 @@ export type GroupKind = "bi-set" | "tri-set";
 
 /**
  * Natureza da planilha (gestão de planilhas, 28/12/2026): "model" é a
- * estrutural/migrada, só para ver e servir de base — nunca inicia
- * direto; "own" é a planilha própria da pessoa, criada a partir de um
- * modelo (ou do zero), editável e a única que pode iniciar execução.
+ * estrutural, só para ver e servir de base — nunca inicia direto;
+ * "own" é a planilha própria da pessoa, criada a partir de um modelo
+ * (ou do zero) e a única que pode iniciar execução. Desde 29/12/2026
+ * o dono também edita o próprio modelo; para quem clona, ele segue
+ * somente leitura.
  */
 export type PlanKind = "model" | "own";
+
+/**
+ * Visibilidade do modelo (29/12/2026): "personal" só o dono vê;
+ * "global" todo usuário convidado vê e pode clonar, com a assinatura
+ * "por <autor>". Planilha própria é sempre pessoal.
+ */
+export type ModelVisibility = "personal" | "global";
 export type PlanAvailability = "available" | "unavailable";
 
 /** O mínimo da planilha para as regras de gestão (nome, início). */
@@ -16,6 +25,9 @@ export interface PlanManagementLike {
   availability: PlanAvailability | string;
   archivedAt?: string | null;
   deletedAt?: string | null;
+  ownerId?: string | null;
+  visibility?: ModelVisibility | string | null;
+  authorName?: string | null;
 }
 
 /**
@@ -418,7 +430,8 @@ export function orderPlansActiveFirst<T extends { id: string }>(
 }
 
 /** Seção da lista de planilhas onde a planilha aparece. */
-export type PlanListSection = "own" | "model" | "archived" | "hidden";
+export type PlanListSection =
+  | "own" | "my-model" | "global-model" | "archived" | "hidden";
 
 export interface PlanExecutionLike {
   status: string;
@@ -438,21 +451,121 @@ export function planHasTraining(
     e.recordCount > 0 || e.status === "active" || e.status === "completed");
 }
 
+/** Modelo global: visível e clonável por qualquer usuário convidado. */
+export function isGlobalModel(
+  plan: Pick<PlanManagementLike, "kind" | "visibility">,
+): boolean {
+  return plan.kind === "model" && plan.visibility === "global";
+}
+
+const isPlanOwner = (
+  plan: Pick<PlanManagementLike, "ownerId">,
+  viewerId?: string | null,
+): boolean =>
+  // Sem dono informado (dado antigo/teste), trata como da própria
+  // pessoa: era o mundo antes de existir modelo de outra pessoa.
+  !plan.ownerId || !viewerId || plan.ownerId === viewerId;
+
 /**
- * Onde a planilha aparece na lista. Planilha com treino (registro ou
- * execução ativa/concluída) NUNCA some da lista principal:
- * mesmo que um dado antigo a marque como modelo ou arquivada, ela é
- * planilha da pessoa e fica em "Minhas planilhas", com a execução
- * acessível. Sem treino, vale o tipo: modelo em "Modelos", própria
- * arquivada em "Arquivadas", própria em "Minhas planilhas".
+ * Quem enxerga a planilha: o dono sempre; outra pessoa, só modelo
+ * global não arquivado e não excluído. Modelo pessoal de outro e
+ * planilha própria de outro nunca aparecem — o banco repete a trava
+ * na RLS.
+ */
+export function canViewPlan(
+  plan: Pick<PlanManagementLike,
+    "kind" | "visibility" | "ownerId" | "archivedAt" | "deletedAt">,
+  viewerId?: string | null,
+): boolean {
+  if (isPlanOwner(plan, viewerId)) return true;
+  return isGlobalModel(plan) && !plan.archivedAt && !plan.deletedAt;
+}
+
+/**
+ * Quem edita a estrutura: só o dono, em planilha própria ou no
+ * próprio modelo, fora arquivada/excluída. Quem clonou um modelo
+ * global tem a cópia dele e não mexe no original — e editar o
+ * modelo não muda cópia já feita.
+ */
+export function canEditPlan(
+  plan: Pick<PlanManagementLike,
+    "kind" | "ownerId" | "archivedAt" | "deletedAt">,
+  viewerId?: string | null,
+): boolean {
+  return isPlanOwner(plan, viewerId) && !plan.archivedAt && !plan.deletedAt;
+}
+
+/** Só o dono liga/desliga o "Modelo global" do modelo dele. */
+export function canToggleModelVisibility(
+  plan: Pick<PlanManagementLike, "kind" | "ownerId" | "deletedAt">,
+  viewerId?: string | null,
+): boolean {
+  return plan.kind === "model" && isPlanOwner(plan, viewerId)
+    && !plan.deletedAt;
+}
+
+/**
+ * Publicar como modelo: só planilha própria do dono, não excluída.
+ * A cópia leva só a prescrição (semanas, dias, exercícios, técnicas
+ * e itens próprios) — registro nenhum vai junto.
+ */
+export function canPublishAsModel(
+  plan: Pick<PlanManagementLike, "kind" | "ownerId" | "deletedAt">,
+  viewerId?: string | null,
+): boolean {
+  return plan.kind === "own" && isPlanOwner(plan, viewerId)
+    && !plan.deletedAt;
+}
+
+/**
+ * Assinatura do modelo global: "por <nome da conta de quem criou>".
+ * Modelo pessoal não assina (só o dono vê) e nome em branco não
+ * vira assinatura vazia.
+ */
+export function modelAuthorLabel(
+  plan: Pick<PlanManagementLike, "kind" | "visibility" | "authorName">,
+): string | null {
+  if (!isGlobalModel(plan)) return null;
+  const author = (plan.authorName ?? "").trim().replace(/\s+/g, " ");
+  return author === "" ? null : `por ${author}`;
+}
+
+/**
+ * Nome sugerido ao publicar uma planilha como modelo: "<nome>
+ * (modelo)", livre entre as planilhas do dono (com sufixo se
+ * preciso). Nome de modelo global não precisa ser único entre
+ * usuários diferentes — a assinatura diferencia.
+ */
+export function suggestModelName(
+  planName: string,
+  existingNames: string[],
+): string {
+  return suggestUniquePlanName(
+    `${cleanPlanName(planName) || "Planilha"} (modelo)`, existingNames);
+}
+
+/**
+ * Onde a planilha aparece na lista de quem está olhando. Planilha
+ * com treino (registro ou execução ativa/concluída) NUNCA some de
+ * "Minhas planilhas": mesmo que um dado antigo a marque como modelo
+ * ou arquivada, ela é planilha da pessoa. Sem treino: modelo do
+ * dono em "Meus modelos" (pessoal ou global, com selo), modelo
+ * global de outra pessoa em "Modelos globais", modelo pessoal de
+ * outra pessoa escondido, própria arquivada em "Arquivadas" e
+ * própria em "Minhas planilhas".
  */
 export function planListSection(
-  plan: Pick<PlanManagementLike, "kind" | "archivedAt" | "deletedAt">,
+  plan: Pick<PlanManagementLike,
+    "kind" | "visibility" | "ownerId" | "archivedAt" | "deletedAt">,
   hasTraining: boolean,
+  viewerId?: string | null,
 ): PlanListSection {
   if (plan.deletedAt) return "hidden";
-  if (hasTraining) return "own";
-  if (plan.kind === "model") return "model";
+  if (!canViewPlan(plan, viewerId)) return "hidden";
+  if (hasTraining && isPlanOwner(plan, viewerId)) return "own";
+  if (plan.kind === "model") {
+    return isPlanOwner(plan, viewerId) ? "my-model" : "global-model";
+  }
   return plan.archivedAt ? "archived" : "own";
 }
 
@@ -473,15 +586,18 @@ export function weekdayLabel(isoDate: string): string {
 }
 
 /**
- * Pode excluir a planilha? Só a própria, ainda não excluída e sem
- * execução em uso — em uso exige pausar antes, para nada sumir de
- *baixo do treino. Modelo nunca exclui. Excluir some com a planilha
- * e as execuções da gestão; o histórico de cargas é do exercício e
+ * Pode excluir? O dono, na própria planilha ou no próprio modelo,
+ * ainda não excluída e sem execução em uso — em uso exige pausar
+ * antes, para nada sumir debaixo do treino. Excluir modelo global
+ * some com ele para todo mundo, sem tocar em cópia já clonada.
+ * Excluir some da gestão; o histórico de cargas é do exercício e
  * fica, mesmo com a planilha excluída.
  */
 export function canDeletePlan(
-  plan: Pick<PlanManagementLike, "kind" | "deletedAt">,
+  plan: Pick<PlanManagementLike, "kind" | "ownerId" | "deletedAt">,
   hasActiveExecution: boolean,
+  viewerId?: string | null,
 ): boolean {
-  return plan.kind === "own" && !plan.deletedAt && !hasActiveExecution;
+  return isPlanOwner(plan, viewerId) && !plan.deletedAt
+    && !hasActiveExecution;
 }
