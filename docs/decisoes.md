@@ -82,3 +82,17 @@ homologação antes do próximo:
   dado nenhum**: planilhas e registros da pessoa ficam guardados e
   voltam se ela for reconvidada. O dono não revoga a si mesmo nem
   outro admin pela tela.
+- 28/12/2026 (noite): Convites saiu de dentro do Perfil e virou
+  tela própria — no Perfil fica só a entrada "Convites" (só dono),
+  formulário e registros moram na tela nova, com volta para o
+  Perfil. Comportamento e segurança no banco inalterados.
+- Nome no login Google: a tela/e-mail do Google mostra o domínio
+  do projeto Supabase porque o retorno OAuth é o callback
+  `*.supabase.co` e a marca do app OAuth ainda não foi verificada
+  no Google. Site URL/nome do projeto no Supabase não mudam isso.
+  Saídas: verificação de marca no Google (grátis, exige domínio
+  próprio com homepage/privacidade/termos verificados), botão do
+  Google com `signInWithIdToken` (grátis, mudança de código +
+  origem autorizada no console) ou domínio customizado do
+  Supabase (pago: Pro + add-on, quebra a regra de custo zero —
+  não fazer sem decisão do dono).

@@ -36,7 +36,10 @@ type InstallPrompt = Event & {
 
 export default function App() {
   const [state, setState] = useState<State>({ kind: "loading" });
-  const [area, setArea] = useState<"catalog" | "plans" | "training" | "history" | "account">("plans");
+  const [area, setArea] = useState<"catalog" | "plans" | "training" | "history" | "account" | "invites">("plans");
+  // Dono do app: só ele vê a entrada "Convites" no Perfil. Quem
+  // decide de verdade é o banco (is_app_admin + RLS/RPCs).
+  const [isAdmin, setIsAdmin] = useState(false);
   const navigatedRef = useRef(false);
   const [sheetOpen, setSheetOpen] = useState(false);
   // Exercício aberto na folha de registro (relógio de descanso):
@@ -129,6 +132,8 @@ export default function App() {
         // Foto e nome da conta Google para a tela de Perfil; sem
         // eles, a tela mantém ícone/nome BulkLab como reserva.
         const identity = profileIdentity(data.session?.user);
+        const { data: admin } = await client.rpc("is_app_admin");
+        setIsAdmin(admin === true);
         setSyncOwner(data.session!.user.id);
         setState({
           kind: "signed-in", email, ownerId: data.session!.user.id,
@@ -169,7 +174,7 @@ export default function App() {
   };
 
   if (state.kind === "signed-in") {
-    const go = (next: "catalog" | "plans" | "training" | "history" | "account") => { navigatedRef.current = true; setArea(next); };
+    const go = (next: "catalog" | "plans" | "training" | "history" | "account" | "invites") => { navigatedRef.current = true; setArea(next); };
     const areas = [
       { key: "training" as const, label: "Treino" },
       { key: "plans" as const, label: "Planilhas" },
@@ -182,7 +187,8 @@ export default function App() {
           <h1>{area === "plans" ? "Planilhas"
             : area === "training" ? "Treino"
             : area === "history" ? "Histórico"
-            : area === "account" ? "Perfil" : "Catálogo"}</h1>
+            : area === "account" ? "Perfil"
+            : area === "invites" ? "Convites" : "Catálogo"}</h1>
           <LogoMark size={36} className="logo-mini" />
         </header>
         <div className="app-content">
@@ -190,6 +196,15 @@ export default function App() {
             ? <Plans ownerId={state.ownerId} onGoTraining={() => go("training")} />
             : area === "training" ? <Training ownerId={state.ownerId} onGoPlans={() => go("plans")} />
             : area === "history" ? <HistoryArea />
+            : area === "invites" ? (
+              <div className="card account-screen">
+                <button type="button" className="ghost invites-back"
+                  onClick={() => go("account")}>
+                  ‹ Perfil
+                </button>
+                <Invites currentEmail={state.email} />
+              </div>
+            )
             : area === "account" ? (
               <section className="card account-screen" aria-label="Perfil">
                 <div className="account-head">
@@ -210,7 +225,13 @@ export default function App() {
                     <p className="hint">{state.email}</p>
                   </div>
                 </div>
-                <Invites currentEmail={state.email} />
+                {isAdmin && (
+                  <button type="button" className="account-item account-entry"
+                    onClick={() => go("invites")}>
+                    <span>Convites</span>
+                    <span aria-hidden="true">›</span>
+                  </button>
+                )}
                 <div className="account-theme">
                   <span>Tema</span>
                   <ThemePicker value={theme} onChange={chooseTheme} />
@@ -246,10 +267,10 @@ export default function App() {
             </button>
           ))}
           <button type="button"
-            className={area === "account"
+            className={area === "account" || area === "invites"
               ? "area-nav-item area-nav-account active"
               : "area-nav-item area-nav-account"}
-            aria-current={area === "account" ? "page" : undefined}
+            aria-current={area === "account" || area === "invites" ? "page" : undefined}
             onClick={() => go("account")}>
             <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor"
               strokeWidth="1.8" strokeLinecap="round" aria-hidden="true">

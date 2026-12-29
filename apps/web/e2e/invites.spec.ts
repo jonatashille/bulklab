@@ -1,9 +1,11 @@
 import { expect, test, type Page } from "@playwright/test";
 
-// Convites no Perfil (28/12/2026): seção só para o dono, convite
-// já aprovado, duplicado barrado, revogar com confirmação e
-// convidado comum sem ver a seção. O banco decide (RPCs); aqui o
-// Supabase é de mentira, como nos outros cenários.
+// Tela própria de Convites (28/12/2026): no Perfil só a entrada,
+// formulário e registros na tela de Convites, só para o dono;
+// convite já aprovado, duplicado barrado, revogar com
+// confirmação e convidado comum sem ver nem a entrada. O banco
+// decide (RPCs); aqui o Supabase é de mentira, como nos outros
+// cenários.
 
 interface FakeInvite {
   email: string;
@@ -72,8 +74,14 @@ async function signIn(page: Page, email: string, isAdmin: boolean) {
     .getByRole("button", { name: "Perfil" }).click();
 }
 
-test("dono convida, duplicado barra e revogar funciona", async ({ page }) => {
+test("dono abre Convites pelo Perfil, convida, duplicado barra e revogar funciona", async ({ page }) => {
   await signIn(page, "dono@example.com", true);
+  // Perfil limpo: só a entrada, sem formulário nem lista aqui.
+  await expect(page.getByRole("heading", { name: "Perfil" })).toBeVisible();
+  await expect(page.getByRole("region", { name: "Convites" })).toHaveCount(0);
+  await expect(page.getByLabel("E-mail de quem vai entrar")).toHaveCount(0);
+  await page.getByRole("button", { name: "Convites" }).click();
+  await expect(page.getByRole("heading", { name: "Convites" })).toBeVisible();
   const section = page.getByRole("region", { name: "Convites" });
   await expect(section).toBeVisible();
   await expect(section.getByText("parceiro@example.com")).toBeVisible();
@@ -113,11 +121,19 @@ test("dono convida, duplicado barra e revogar funciona", async ({ page }) => {
   await expect(section.locator(".invites-item",
     { hasText: "parceiro@example.com" }).getByText(/revogado/))
     .toBeVisible();
+
+  // Voltar cai no Perfil, de novo só com a entrada.
+  await page.getByRole("button", { name: "‹ Perfil" }).click();
+  await expect(page.getByRole("heading", { name: "Perfil" })).toBeVisible();
+  await expect(page.getByRole("region", { name: "Convites" })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Convites" })).toBeVisible();
 });
 
-test("convidado comum não vê a seção de convites", async ({ page }) => {
+test("convidado comum não vê nem a entrada de convites", async ({ page }) => {
   await signIn(page, "parceiro@example.com", false);
   await expect(page.getByRole("heading", { name: "Perfil" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Convites" }))
+    .toHaveCount(0);
   await expect(page.getByRole("region", { name: "Convites" }))
     .toHaveCount(0);
   await expect(page.getByRole("button", { name: "Convidar" }))

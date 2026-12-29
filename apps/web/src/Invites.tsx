@@ -5,10 +5,11 @@ import {
 } from "@bulklab/core";
 import { supabase } from "./supabase";
 
-// Convites no Perfil (28/12/2026): seção visível só para o dono.
-// Quem decide é o banco (is_app_admin + RPCs security definer);
-// aqui a seção nem aparece para convidado comum. Sem e-mail
-// automático: o dono avisa a pessoa e manda o endereço do app.
+// Tela própria de Convites (28/12/2026), aberta pela entrada no
+// Perfil, visível só para o dono. Quem decide é o banco
+// (is_app_admin + RPCs security definer); aqui a tela nem aparece
+// para convidado comum. Sem e-mail automático: o dono avisa a
+// pessoa e manda o endereço do app.
 
 interface InviteRow {
   email: string;
@@ -113,7 +114,6 @@ export default function Invites({ currentEmail }: { currentEmail: string }) {
 
   return (
     <section className="invites" aria-label="Convites">
-      <h2>Convites</h2>
       <p className="hint">
         Quem você convidar entra com o Google daquele e-mail.
         Não vai e-mail automático: avise a pessoa e mande o
