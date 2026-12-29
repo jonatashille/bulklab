@@ -2559,6 +2559,10 @@ function ItemEditor({ item, exercise, prescribed, existing, allTechniques,
   });
   const [comment, setComment] = useState(existing?.comment ?? "");
   const [techQuery, setTechQuery] = useState("");
+  // Técnica do extra nasce recolhida (29/12/2026): a grade de tags
+  // aberta poluía a folha. Recolhido mostra só a selecionada (ou
+  // nenhuma); a setinha abre busca e lista para escolher/trocar.
+  const [techOpen, setTechOpen] = useState(false);
   const [savedNote, setSavedNote] = useState<string | null>(null);
   const [ladderShown, setLadderShown] = useState<Record<number, number>>({});
   const bodyweight = exercise?.modality === "peso corporal";
@@ -2730,36 +2734,53 @@ function ItemEditor({ item, exercise, prescribed, existing, allTechniques,
       </div>
       {item.is_extra && (
         <div className="form extra-technique">
-          <label>Técnica
-            <input className="search" placeholder="Buscar técnica"
-              aria-label="Buscar técnica"
-              value={techQuery} onChange={(e) => setTechQuery(e.target.value)} />
-          </label>
-          {effective.length > 0 && (
-            <div className="chips">
-              {effective.map((t) => (
-                <button key={t.techniqueId} type="button" className="chip active"
-                  aria-pressed="true"
-                  aria-label={`Remover técnica ${t.name}`}
-                  onClick={() => toggleTechnique(t.techniqueId)}>
-                  ⚠️ {t.name} ✕
-                </button>
-              ))}
-            </div>
-          )}
-          <div className="chips">
-            {allTechniques
-              .filter((t) => !techniqueIds.includes(t.id)
-                && normalizeText(t.name).includes(normalizeText(techQuery.trim())))
-              .slice(0, 30)
-              .map((t) => (
-                <button key={t.id} type="button" className="chip"
-                  aria-pressed="false"
-                  onClick={() => toggleTechnique(t.id)}>
-                  {t.name}
-                </button>
-              ))}
+          <div className="extra-technique-head">
+            <span className="extra-technique-label">Técnica</span>
+            {effective.length > 0 ? (
+              <span className="chips">
+                {effective.map((t) => (
+                  <button key={t.techniqueId} type="button" className="chip active"
+                    aria-pressed="true"
+                    aria-label={`Remover técnica ${t.name}`}
+                    onClick={() => toggleTechnique(t.techniqueId)}>
+                    ⚠️ {t.name} ✕
+                  </button>
+                ))}
+              </span>
+            ) : (
+              <span className="hint">nenhuma</span>
+            )}
+            <button type="button" className="extra-technique-toggle"
+              aria-expanded={techOpen}
+              aria-label={techOpen
+                ? "Recolher técnicas"
+                : effective.length > 0
+                  ? `Técnica: ${effective.map((t) => t.name).join(", ")}. Escolher técnicas`
+                  : "Técnica: nenhuma. Escolher técnicas"}
+              onClick={() => setTechOpen(!techOpen)}>
+              <span aria-hidden="true">{techOpen ? "▾" : "▸"}</span>
+            </button>
           </div>
+          {techOpen && (
+            <>
+              <input className="search" placeholder="Buscar técnica"
+                aria-label="Buscar técnica"
+                value={techQuery} onChange={(e) => setTechQuery(e.target.value)} />
+              <div className="chips">
+                {allTechniques
+                  .filter((t) => !techniqueIds.includes(t.id)
+                    && normalizeText(t.name).includes(normalizeText(techQuery.trim())))
+                  .slice(0, 30)
+                  .map((t) => (
+                    <button key={t.id} type="button" className="chip"
+                      aria-pressed="false"
+                      onClick={() => toggleTechnique(t.id)}>
+                      {t.name}
+                    </button>
+                  ))}
+              </div>
+            </>
+          )}
           {fields.cluster && (
             <div className="row">
               <label>Reps por bloco
@@ -2779,10 +2800,12 @@ function ItemEditor({ item, exercise, prescribed, existing, allTechniques,
             </div>
           )}
           {techNote && <p className="missing" role="status">{techNote}</p>}
-          <p className="hint">
-            Até 3 técnicas, só 1 estrutural. A estrutura do registro
-            monta na hora; trocar preserva o que já foi digitado.
-          </p>
+          {techOpen && (
+            <p className="hint">
+              Até 3 técnicas, só 1 estrutural. A estrutura do registro
+              monta na hora; trocar preserva o que já foi digitado.
+            </p>
+          )}
         </div>
       )}
       {display.lastSuggestion && last && (

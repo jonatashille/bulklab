@@ -3,6 +3,8 @@ import { expect, test } from "@playwright/test";
 // Técnica do exercício extra ao fim do dia (29/12/2026): só o extra
 // escolhe técnica na folha — até 3, 1 estrutural — e a estrutura
 // monta na hora (quedas, escada) preservando o digitado ao trocar.
+// O campo nasce recolhido (só a selecionada, ou nenhuma); a setinha
+// abre busca e tags, e recolhe de volta sem poluir a folha.
 test.use({ viewport: { width: 390, height: 844 } });
 
 test("extra com técnica: escolher, estruturar, trocar e concluir", async ({ page }) => {
@@ -128,6 +130,16 @@ test("extra com técnica: escolher, estruturar, trocar e concluir", async ({ pag
   await page.getByRole("button", { name: /Rosca Direta/ }).click();
   const sheet = page.getByRole("dialog", { name: /Registrar Rosca Direta/ });
   await expect(sheet).toBeVisible();
+  // Nasce recolhido: "Técnica nenhuma", sem busca nem grade de tags.
+  const techToggle = sheet.getByRole("button", { name: /Técnica: nenhuma/ });
+  await expect(techToggle).toBeVisible();
+  await expect(techToggle).toHaveAttribute("aria-expanded", "false");
+  await expect(sheet.getByLabel("Buscar técnica")).toHaveCount(0);
+  await expect(sheet.getByRole("button", { name: "Drop-Set", exact: true }))
+    .toHaveCount(0);
+  await techToggle.click();
+  await expect(sheet.getByRole("button", { name: "Recolher técnicas" }))
+    .toHaveAttribute("aria-expanded", "true");
   await sheet.getByLabel("Buscar técnica").fill("drop");
   await sheet.getByRole("button", { name: "Drop-Set", exact: true }).click();
 
@@ -138,6 +150,18 @@ test("extra com técnica: escolher, estruturar, trocar e concluir", async ({ pag
   await sheet.getByLabel("Carga da série 1").fill("20");
   await sheet.getByLabel("Repetições da queda 1 da série 1").fill("8");
   await sheet.getByLabel("Carga da queda 1 da série 1").fill("14");
+
+  // Recolher mostra só a selecionada; reabrir volta a lista.
+  await sheet.getByRole("button", { name: "Recolher técnicas" }).click();
+  await expect(sheet.getByLabel("Buscar técnica")).toHaveCount(0);
+  await expect(sheet.getByRole("button", { name: "Remover técnica Drop-Set" }))
+    .toBeVisible();
+  await expect(sheet.getByRole("button", { name: "Cluster", exact: true }))
+    .toHaveCount(0);
+  const reopenToggle = sheet.getByRole("button", { name: /Técnica: Drop-Set/ });
+  await expect(reopenToggle).toHaveAttribute("aria-expanded", "false");
+  await reopenToggle.click();
+  await expect(sheet.getByLabel("Buscar técnica")).toBeVisible();
 
   // Segunda estrutural não entra e avisa.
   await sheet.getByLabel("Buscar técnica").fill("cluster");
@@ -175,12 +199,25 @@ test("extra com técnica: escolher, estruturar, trocar e concluir", async ({ pag
       ?.map((t) => t.name).sort();
   }).toEqual(["Contração de Pico", "Drop-Set"]);
 
+  // Reabrir o extra já com técnica: nasce recolhido, só a seleção.
+  // (clique no título: o centro do card é a descrição da técnica)
+  await extraCard.click({ position: { x: 24, y: 16 } });
+  const reopened = page.getByRole("dialog", { name: /Registrar Rosca Direta/ });
+  await expect(reopened).toBeVisible();
+  await expect(reopened.getByRole("button", { name: /Técnica:.*Drop-Set/ }))
+    .toHaveAttribute("aria-expanded", "false");
+  await expect(reopened.getByLabel("Buscar técnica")).toHaveCount(0);
+  await expect(reopened.getByRole("button", { name: "Cluster", exact: true }))
+    .toHaveCount(0);
+  await page.getByRole("button", { name: "Fechar registro" }).click();
+
   // Outro extra com escada da Tensão Progressiva.
   await page.getByRole("button", { name: "+ Adicionar exercício" }).click();
   await page.getByLabel("Buscar exercício extra").fill("triceps");
   await page.getByRole("button", { name: /Tríceps Pulley/ }).click();
   const ladderSheet = page.getByRole("dialog", { name: /Registrar Tríceps Pulley/ });
   await expect(ladderSheet).toBeVisible();
+  await ladderSheet.getByRole("button", { name: /Técnica: nenhuma/ }).click();
   await ladderSheet.getByLabel("Buscar técnica").fill("tensao");
   await ladderSheet.getByRole("button", { name: "Tensão Progressiva", exact: true }).click();
   await ladderSheet.getByLabel("Degrau 1 da série 1").click();

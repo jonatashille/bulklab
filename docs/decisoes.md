@@ -339,8 +339,12 @@ homologação antes do próximo:
 - Pedido do dono durante o treino, aprovado na hora: no exercício
   extra do dia, poder selecionar uma técnica — **só no extra**;
   exercício configurado/prescrito segue a planilha, sem campo novo.
-- Na folha do extra, campo **Técnica** com busca no catálogo:
-  escolhe uma ou combina até 3, no máximo 1 estrutural, sempre no
+- Na folha do extra, campo **Técnica** recolhido por padrão,
+  mostrando só a(s) selecionada(s) ou "nenhuma"; a setinha
+  (▸/▾) abre busca e lista de tags e recolhe de volta, para a
+  grade de técnicas não poluir a tela (ajuste pedido pelo dono
+  após o treino de 29/12/2026). Aberto, escolhe uma ou combina
+  até 3, no máximo 1 estrutural, sempre no
   exercício inteiro (mesma regra da prescrição, `toggleExtraTechnique`
   no core; combinação inválida não aplica e avisa o motivo).
 - A estrutura monta na hora igual ao prescrito

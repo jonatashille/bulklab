@@ -693,7 +693,9 @@ Correções:
    confirmação se já tiver registro. Migração
    `20251229000005_exercicio_extra_dia.sql`.
 5. **Técnica no exercício extra (29/12/2026)**: só o extra escolhe
-   técnica na folha (campo Técnica com busca, até 3, 1 estrutural,
+   técnica na folha (campo Técnica recolhido, mostrando só a
+   selecionada ou "nenhuma"; setinha abre busca e tags, até 3,
+   1 estrutural,
    exercício inteiro); estrutura monta na hora como no prescrito
    (quedas, Cluster com parâmetros e leitura, escada, outro lado,
    ⚠️/etiqueta/vídeo/descrição), trocar preserva o digitado e avisa
