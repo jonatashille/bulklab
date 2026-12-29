@@ -6,6 +6,8 @@ import {
   countedSets, ladderMetric, maxLoad, setsReps, setsVolume, techniqueComboKey,
   type DayStatus, type RecordStatus, type RecordedSet,
 } from "./execution.js";
+import { isIsoDateInRange, type DateRange } from "./audit.js";
+import { normalizeText } from "./catalog.js";
 
 export interface HistoryTechnique {
   id: number;
@@ -400,6 +402,48 @@ export function historyWeekSummary<T extends HistoryDayLike>(
   return {
     executionId, weekNumber,
     dayCount: week.length,
+    volume: historyVolume(records),
+    muscleVolumes: volumeByMuscleGroup(records),
+  };
+}
+
+/**
+ * Filtro do Histórico de Treino (29/12/2026): período pela data
+ * real do registro mais recente do dia, combinado com a busca sem
+ * acento nem caixa sobre o texto que a tela monta (planilha, foco,
+ * exercícios, comentário). Busca vazia não corta nada.
+ */
+export function filterHistoryDaySummaries<T extends HistoryDayLike>(
+  summaries: HistoryDaySummary<T>[],
+  range: DateRange,
+  query: string,
+  searchTextOf: (summary: HistoryDaySummary<T>) => string,
+): HistoryDaySummary<T>[] {
+  const normalized = normalizeText(query);
+  return summaries.filter((summary) =>
+    isIsoDateInRange(summary.records[0].recordedOn, range)
+    && (normalized === ""
+      || normalizeText(searchTextOf(summary)).includes(normalized)));
+}
+
+export interface HistoryPeriodSummary {
+  dayCount: number;
+  volume: number;
+  muscleVolumes: MuscleVolume[];
+}
+
+/**
+ * Resumo do que o filtro de data/busca deixou visível no Histórico
+ * de Treino: dias, volume e quebra por grupo só dos dias filtrados.
+ * Sem filtro, a tela mostra o resumo da semana mais recente
+ * (historyWeekSummary); com filtro, este resumo do período.
+ */
+export function historyPeriodSummary<T extends HistoryDayLike>(
+  summaries: HistoryDaySummary<T>[],
+): HistoryPeriodSummary {
+  const records = summaries.flatMap((s) => s.records);
+  return {
+    dayCount: summaries.length,
     volume: historyVolume(records),
     muscleVolumes: volumeByMuscleGroup(records),
   };

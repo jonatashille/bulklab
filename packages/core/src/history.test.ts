@@ -2,7 +2,8 @@ import { describe, expect, it } from "vitest";
 import {
   chartPoints, comboLabel, comboOptions, countsAfterReset,
   exerciseHistory, exerciseMaximumSummaries, filterByCombo,
-  historyDaySummaries, historyMaximum,
+  filterHistoryDaySummaries, historyDaySummaries, historyMaximum,
+  historyPeriodSummary,
   historyVolume, historyWeekSummary, isHistoryRecord, latestReset,
   planCompletionSummary,
   recordComboKey, recordMetric, volumeByMuscleGroup,
@@ -530,5 +531,59 @@ describe("resumo da planilha concluída", () => {
     const pending = planCompletionSummary([day(1, "pending")], [], 1);
     expect(pending.closedWeeks).toBe(0);
     expect(pending.firstOn).toBeNull();
+  });
+});
+
+describe("filtro de data e busca do Histórico de Treino", () => {
+  const day = (partial: Partial<HistoryDayLike>): HistoryDayLike => ({
+    id: "d1", executionId: "e1", weekNumber: 1,
+    plannedDate: "2026-12-20", status: "completed", comment: "",
+    ...partial,
+  });
+  const summaries = historyDaySummaries(
+    [
+      day({ id: "recent", plannedDate: "2026-12-29", comment: "Dia forte" }),
+      day({ id: "week", plannedDate: "2026-12-24" }),
+      day({ id: "old", plannedDate: "2026-11-10" }),
+    ],
+    (d) => [record({
+      recordedOn: d.plannedDate,
+      muscleGroup: d.id === "old" ? "Ombro" : "Peitoral",
+      sets: [set({ reps: 10, loadKg: d.id === "old" ? 30 : 50 })],
+    })],
+  );
+  const textOf = (s: (typeof summaries)[number]) =>
+    `Protocol Black ${s.day.comment} Supino Reto`;
+  const ids = (list: typeof summaries) => list.map((s) => s.day.id);
+
+  it("período pela data real do dia, busca combinando", () => {
+    expect(ids(filterHistoryDaySummaries(summaries,
+      { from: null, toExclusive: null }, "", textOf)))
+      .toEqual(["recent", "week", "old"]);
+    expect(ids(filterHistoryDaySummaries(summaries,
+      { from: "2026-12-29", toExclusive: "2026-12-30" }, "", textOf)))
+      .toEqual(["recent"]);
+    expect(ids(filterHistoryDaySummaries(summaries,
+      { from: "2026-12-23", toExclusive: "2026-12-30" }, "supino", textOf)))
+      .toEqual(["recent", "week"]);
+    // Busca sem acento/caixa sobre comentário/planilha/exercício.
+    expect(ids(filterHistoryDaySummaries(summaries,
+      { from: null, toExclusive: null }, "FORTE", textOf)))
+      .toEqual(["recent"]);
+    expect(ids(filterHistoryDaySummaries(summaries,
+      { from: "2026-12-23", toExclusive: "2026-12-30" }, "nada", textOf)))
+      .toEqual([]);
+  });
+
+  it("resumo do período só soma os dias filtrados", () => {
+    const filtered = filterHistoryDaySummaries(summaries,
+      { from: "2026-12-23", toExclusive: "2026-12-30" }, "", textOf);
+    expect(historyPeriodSummary(filtered)).toEqual({
+      dayCount: 2, volume: 1000,
+      muscleVolumes: [{ muscleGroup: "Peitoral", volume: 1000 }],
+    });
+    expect(historyPeriodSummary([])).toEqual({
+      dayCount: 0, volume: 0, muscleVolumes: [],
+    });
   });
 });

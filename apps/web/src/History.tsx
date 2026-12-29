@@ -2,13 +2,15 @@ import { useEffect, useMemo, useState } from "react";
 import {
   chartPoints, weekdayLabel, comboLabel, comboOptions, dayFocusLabel,
   exerciseHistory, exerciseMaximumSummaries, filterByCombo,
-  historyDaySummaries, historyMaximum, historyWeekSummary, latestReset,
-  normalizeText, recordMetric,
-  type DayStatus, type HistoryRecord, type RecordReset,
+  filterHistoryDaySummaries, historyDaySummaries, historyMaximum,
+  historyPeriodSummary, historyWeekSummary, latestReset, localTodayIso,
+  normalizeText, recordMetric, resolveDateRange,
+  type DatePreset, type DayStatus, type HistoryRecord, type RecordReset,
   type RecordStatus, type RecordedSet,
 } from "@bulklab/core";
 import { supabase } from "./supabase";
 import { loadCache, queueMutation } from "./sync";
+import { DateFilter } from "./ui";
 
 // Bloco 4 — Histórico e máximas. A mesma tela de histórico do
 // exercício abre do treino (menu do card) e da área Histórico —
@@ -504,6 +506,12 @@ export default function HistoryArea() {
   const [data, setData] = useState<HistoryData | null>(null);
   const [tab, setTabState] = useState<HistoryTab>(initialHistoryTab);
   const [query, setQuery] = useState("");
+  // Filtro do Histórico de Treino (29/12/2026): busca própria da aba
+  // (não vaza para Máximas) combinada com o período.
+  const [treinoQuery, setTreinoQuery] = useState("");
+  const [datePreset, setDatePreset] = useState<DatePreset>("all");
+  const [customFrom, setCustomFrom] = useState("");
+  const [customTo, setCustomTo] = useState("");
   const [openDayId, setOpenDayId] = useState<string | null>(null);
   const [openExerciseId, setOpenExerciseId] = useState<number | null>(null);
   const [openMaximumId, setOpenMaximumId] = useState<number | null>(null);
@@ -530,6 +538,10 @@ export default function HistoryArea() {
       setOpenExerciseId(null);
       setOpenMaximumId(null);
       setQuery("");
+      setTreinoQuery("");
+      setDatePreset("all");
+      setCustomFrom("");
+      setCustomTo("");
     };
     window.addEventListener("bulklab:area-home", onHome);
     return () => window.removeEventListener("bulklab:area-home", onHome);
@@ -658,34 +670,91 @@ export default function HistoryArea() {
     );
   }
 
-  // Resumo da semana mais recente treinada, no topo.
+  // Filtro de data + busca do Histórico de Treino: a lista e o
+  // resumo do topo respeitam o filtro. Com filtro ativo o topo vira
+  // "Resumo do período" (só dias visíveis); sem filtro, continua o
+  // resumo da semana mais recente. Dentro do dia aberto, a linha da
+  // semana segue sendo a semana inteira, como contexto.
+  const focusOf = (summary: (typeof summaries)[number]) => {
+    const planDay = planDayById.get(summary.day.plan_day_id);
+    const dayItems = data.items
+      .filter((i) => i.day_id === summary.day.plan_day_id)
+      .sort((a, b) => a.position - b.position);
+    return dayFocusLabel(planDay?.focus,
+      dayItems.map((i) => exerciseById.get(i.exercise_id)?.muscle_group));
+  };
+  const range = resolveDateRange(datePreset, localTodayIso(),
+    customFrom, customTo);
+  const visibleSummaries = filterHistoryDaySummaries(
+    summaries, range, treinoQuery, (summary) => [
+      planById.get(executionById.get(summary.day.executionId)?.plan_id ?? "")?.name ?? "",
+      focusOf(summary) ?? "",
+      summary.day.comment,
+      fmtDate(summary.records[0].recordedOn),
+      weekdayLabel(summary.records[0].recordedOn),
+      ...summary.records.map((record) =>
+        `${exerciseById.get(record.exerciseId)?.name ?? ""} ${record.comment}`),
+    ].join(" "));
+  const filterActive = datePreset !== "all" || treinoQuery.trim() !== "";
+  const period = historyPeriodSummary(visibleSummaries);
+
+  // Resumo da semana mais recente treinada, no topo (sem filtro).
   const latest = summaries[0];
   const week = historyWeekSummary(
     summaries, latest.day.executionId, latest.day.weekNumber);
   const latestPlan = planById.get(
     executionById.get(latest.day.executionId)?.plan_id ?? "")?.name;
+  const topSummary = filterActive
+    ? { title: "Resumo do período", dayCount: period.dayCount,
+        volume: period.volume, muscleVolumes: period.muscleVolumes }
+    : { title: `Semana ${week.weekNumber}${latestPlan ? ` · ${latestPlan}` : ""}`,
+        dayCount: week.dayCount, volume: week.volume,
+        muscleVolumes: week.muscleVolumes };
 
   return (
     <div className="plans history-area">
       {tabs}
+      <input className="search" value={treinoQuery}
+        onChange={(event) => setTreinoQuery(event.target.value)}
+        placeholder="Buscar por planilha, exercício ou comentário…"
+        aria-label="Buscar no histórico de treino" />
+      <DateFilter
+        preset={datePreset} onPreset={setDatePreset}
+        customFrom={customFrom} customTo={customTo}
+        onCustom={(from, to) => { setCustomFrom(from); setCustomTo(to); }}
+        label="Período do histórico" />
       <section className="card" aria-label="Resumo da semana">
-        <strong>
-          Semana {week.weekNumber}{latestPlan ? ` · ${latestPlan}` : ""}
-        </strong>
+        <strong>{topSummary.title}</strong>
         <p className="hint">
-          {week.dayCount} dia(s) treinado(s) · volume {fmtVolume(week.volume)}
+          {topSummary.dayCount} dia(s) treinado(s) · volume {fmtVolume(topSummary.volume)}
         </p>
-        {week.muscleVolumes.length > 0 && (
+        {topSummary.muscleVolumes.length > 0 && (
           <p className="hint">
-            {week.muscleVolumes
+            {topSummary.muscleVolumes
               .map((v) => `${v.muscleGroup} ${fmtVolume(v.volume)}`)
               .join(" · ")}
           </p>
         )}
       </section>
 
+      {visibleSummaries.length === 0 ? (
+        <div className="history-empty">
+          <p className="hint">
+            Nenhum dia treinado com esse filtro. Tente outro período
+            ou limpe a busca.
+          </p>
+          <button type="button" className="ghost" onClick={() => {
+            setTreinoQuery("");
+            setDatePreset("all");
+            setCustomFrom("");
+            setCustomTo("");
+          }}>
+            Limpar filtros
+          </button>
+        </div>
+      ) : (
       <ul className="items history-days">
-        {summaries.map((summary) => {
+        {visibleSummaries.map((summary) => {
           const day = summary.day;
           const planDay = planDayById.get(day.plan_day_id);
           const dayItems = data.items
@@ -774,6 +843,7 @@ export default function HistoryArea() {
           );
         })}
       </ul>
+      )}
     </div>
   );
 }

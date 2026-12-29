@@ -204,3 +204,55 @@ homologação antes do próximo:
   escrita só do dono; clone/publicar/alternar/excluir por RPC que
   confere dono e visibilidade. Modelo pessoal de outra pessoa nunca
   aparece, nem chamando a API direto.
+
+## Auditoria e filtros (29/12/2026)
+
+- Desenho aprovado pelo dono após discussão e mock: responder
+  "quem apagou/mudou isso" e acompanhar o uso dos amigos. **Só o
+  dono/admin vê a auditoria** (inclusive o que os outros fizeram);
+  usuário comum não vê nem a entrada no Perfil e, chamando a API,
+  não enxerga linha alguma. **Série salva não entra** — já está no
+  Histórico; só ações importantes.
+- Eventos e criticidade: **normal** clonar planilha/modelo,
+  iniciar/pausar/retomar execução, criar planilha/modelo, publicar
+  modelo e editar modelo; **atenção** convidar, revogar convite,
+  primeiro acesso e ligar/desligar modelo global; **crítico**
+  excluir planilha, excluir modelo, apagar registro e reset de
+  máxima. Filtros da tela: funcionalidade (Tudo, Acessos, Modelos,
+  Planilhas, Exclusões — exclusão/reset moram em Exclusões),
+  criticidade (todas / atenção e crítico / só crítico), data
+  (Hoje, 7 dias, 30 dias, personalizado, Tudo), pessoa e busca por
+  texto (nome de planilha/modelo/e-mail, sem acento nem caixa),
+  combináveis, com paginação de 50 em 50 ("Carregar mais").
+- Gravação **pelo banco**, não pela tela (migração
+  `20251229000003_auditoria.sql`): tabela `audit_events` (quem com
+  nome/e-mail da conta, ação, funcionalidade, criticidade, item
+  afetado, antes/depois resumido em `details`, quando), triggers
+  nas tabelas das operações e RPC de primeiro acesso. RLS só o dono
+  lê; cliente não escreve direto (sem grant de escrita). Retenção
+  longa, sem expiração. A frase legível ("Jonatas Hille ligou o
+  global do modelo Protocol Black") é gerada no core
+  (`packages/core/src/audit.ts`) a partir dos campos gravados,
+  sempre do mesmo jeito; criticidade/funcionalidade por ação
+  também são regra do core, espelhada na migração.
+- **Editar modelo agrupado**: o montador salva a cada alteração,
+  então edições do mesmo dono no mesmo modelo dentro de 10 minutos
+  viram um evento só (contagem e última alteração nos detalhes,
+  nome antigo preservado); a montagem logo após criar/publicar é
+  absorvida pelo evento de criação/publicação. Clone/publicar/seed
+  marcam contexto na transação para o insert nascer com a ação
+  certa; seed é sistema e não vira ação da pessoa. Ação sem sessão
+  (migração, painel, service role) não é auditada como pessoa.
+- **Primeiro acesso**: tabela `user_first_access` + RPC
+  `register_first_access` chamada pelo app após confirmar o
+  convite aprovado; grava uma vez só. Quem já tinha conta e
+  convite aprovado antes da auditoria foi marcado como já visto
+  na migração, **sem evento retroativo** — a auditoria começa da
+  migração para frente, e a tela vazia diz isso. Em produção nova
+  é no-op até o dono entrar (o primeiro acesso dele é auditado).
+- **Filtro de data também no Histórico de Treino** (mesmos
+  períodos), combinando com a busca da aba (planilha, foco,
+  exercício, comentário). Com filtro ativo, o resumo do topo vira
+  "Resumo do período" só com os dias visíveis; sem filtro, segue
+  o resumo da semana mais recente. Dentro do dia aberto, a linha
+  da semana continua sendo a semana inteira, como contexto.

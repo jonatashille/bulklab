@@ -8,6 +8,7 @@ import { supabase } from "./supabase";
 import GoogleSignIn from "./GoogleSignIn";
 import Catalog from "./Catalog";
 import HistoryArea from "./History";
+import Audit from "./Audit";
 import Invites from "./Invites";
 import Plans from "./Plans";
 import Training, { RestTimer, type ExerciseTimerContext } from "./Training";
@@ -37,9 +38,9 @@ type InstallPrompt = Event & {
 
 export default function App() {
   const [state, setState] = useState<State>({ kind: "loading" });
-  const [area, setArea] = useState<"catalog" | "plans" | "training" | "history" | "account" | "invites">("plans");
-  // Dono do app: só ele vê a entrada "Convites" no Perfil. Quem
-  // decide de verdade é o banco (is_app_admin + RLS/RPCs).
+  const [area, setArea] = useState<"catalog" | "plans" | "training" | "history" | "account" | "invites" | "audit">("plans");
+  // Dono do app: só ele vê as entradas "Convites" e "Auditoria" no
+  // Perfil. Quem decide de verdade é o banco (is_app_admin + RLS/RPCs).
   const [isAdmin, setIsAdmin] = useState(false);
   const navigatedRef = useRef(false);
   const [sheetOpen, setSheetOpen] = useState(false);
@@ -135,6 +136,10 @@ export default function App() {
         const identity = profileIdentity(data.session?.user);
         const { data: admin } = await client.rpc("is_app_admin");
         setIsAdmin(admin === true);
+        // Primeiro acesso auditado uma vez só, no banco. Sem travar
+        // a abertura: se falhar agora, o próximo login tenta de novo
+        // (nada é marcado antes de a gravação confirmar).
+        void client.rpc("register_first_access");
         setSyncOwner(data.session!.user.id);
         setState({
           kind: "signed-in", email, ownerId: data.session!.user.id,
@@ -175,13 +180,15 @@ export default function App() {
   };
 
   if (state.kind === "signed-in") {
-    const go = (next: "catalog" | "plans" | "training" | "history" | "account" | "invites") => {
+    const go = (next: "catalog" | "plans" | "training" | "history" | "account" | "invites" | "audit") => {
       navigatedRef.current = true;
       // Tocar de novo no ícone da área atual volta ao início dela
       // (29/12/2026): a tela da área fecha sub-telas pelo evento e
-      // a página rola ao topo. Convites é sub-tela do Perfil.
-      if (next === area || (next === "account" && area === "invites")) {
-        if (area === "invites") setArea("account");
+      // a página rola ao topo. Convites e Auditoria são sub-telas
+      // do Perfil.
+      if (next === area
+          || (next === "account" && (area === "invites" || area === "audit"))) {
+        if (area === "invites" || area === "audit") setArea("account");
         window.dispatchEvent(new CustomEvent("bulklab:area-home", {
           detail: next,
         }));
@@ -205,7 +212,8 @@ export default function App() {
             : area === "training" ? "Treino"
             : area === "history" ? "Histórico"
             : area === "account" ? "Perfil"
-            : area === "invites" ? "Convites" : "Catálogo"}</h1>
+            : area === "invites" ? "Convites"
+            : area === "audit" ? "Auditoria" : "Catálogo"}</h1>
           <LogoMark size={36} className="logo-mini" />
         </header>
         <div className="app-content">
@@ -220,6 +228,15 @@ export default function App() {
                   ‹ Perfil
                 </button>
                 <Invites currentEmail={state.email} />
+              </div>
+            )
+            : area === "audit" ? (
+              <div className="card account-screen">
+                <button type="button" className="ghost invites-back"
+                  onClick={() => go("account")}>
+                  ‹ Perfil
+                </button>
+                <Audit />
               </div>
             )
             : area === "account" ? (
@@ -246,6 +263,13 @@ export default function App() {
                   <button type="button" className="account-item account-entry"
                     onClick={() => go("invites")}>
                     <span>Convites</span>
+                    <span aria-hidden="true">›</span>
+                  </button>
+                )}
+                {isAdmin && (
+                  <button type="button" className="account-item account-entry"
+                    onClick={() => go("audit")}>
+                    <span>Auditoria</span>
                     <span aria-hidden="true">›</span>
                   </button>
                 )}
@@ -284,10 +308,10 @@ export default function App() {
             </button>
           ))}
           <button type="button"
-            className={area === "account" || area === "invites"
+            className={area === "account" || area === "invites" || area === "audit"
               ? "area-nav-item area-nav-account active"
               : "area-nav-item area-nav-account"}
-            aria-current={area === "account" || area === "invites" ? "page" : undefined}
+            aria-current={area === "account" || area === "invites" || area === "audit" ? "page" : undefined}
             onClick={() => go("account")}>
             <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor"
               strokeWidth="1.8" strokeLinecap="round" aria-hidden="true">

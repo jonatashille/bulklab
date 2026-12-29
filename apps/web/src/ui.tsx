@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
+import { DATE_PRESET_OPTIONS, type DatePreset } from "@bulklab/core";
 
 export interface MenuAction {
   label: string;
@@ -149,6 +150,54 @@ export function WeekGrid({ cells, selected, onSelect, legend = true }: {
           <span><i className="week-dot week-future" /> futura planejada</span>
           <span><i className="week-dot week-empty" /> futura sem planilha</span>
         </p>
+      )}
+    </div>
+  );
+}
+
+/**
+ * Filtro de período (29/12/2026), o mesmo na Auditoria e no
+ * Histórico de Treino: Tudo, Hoje, 7 dias, 30 dias e período
+ * personalizado com De/Até. A regra do intervalo mora no core
+ * (resolveDateRange); aqui são só os chips e os campos de data.
+ */
+export function DateFilter({ preset, onPreset, customFrom, customTo,
+  onCustom, label }: {
+  preset: DatePreset;
+  onPreset: (preset: DatePreset) => void;
+  customFrom: string;
+  customTo: string;
+  onCustom: (from: string, to: string) => void;
+  /** Nome do filtro para leitor de tela, ex. "Período do histórico". */
+  label: string;
+}) {
+  return (
+    <div className="date-filter">
+      <div className="chips" role="group" aria-label={label}>
+        {DATE_PRESET_OPTIONS.map((option) => (
+          <button key={option.key} type="button"
+            className={preset === option.key ? "chip active" : "chip"}
+            aria-pressed={preset === option.key}
+            onClick={() => onPreset(option.key)}>
+            {option.label}
+          </button>
+        ))}
+      </div>
+      {preset === "custom" && (
+        <div className="date-filter-custom">
+          <label>
+            De
+            <input type="date" value={customFrom}
+              aria-label={`${label}: data inicial`}
+              onChange={(event) => onCustom(event.target.value, customTo)} />
+          </label>
+          <label>
+            Até
+            <input type="date" value={customTo}
+              aria-label={`${label}: data final`}
+              onChange={(event) => onCustom(customFrom, event.target.value)} />
+          </label>
+        </div>
       )}
     </div>
   );

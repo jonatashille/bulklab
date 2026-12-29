@@ -145,3 +145,29 @@ treino); exportar histórico.
 ## Validação
 
 A preencher após o aval na homologação.
+
+## Filtro de data e busca no Histórico de Treino (29/12/2026)
+
+### US4.7 — Filtrar os dias treinados por período
+
+Como usuário, quero ver só os dias de um período no Histórico de
+Treino, combinando com a busca, para rever uma fase sem rolar tudo.
+
+- Chips de período: Tudo (padrão), Hoje, 7 dias, 30 dias e
+  Personalizado (De/Até, pontas incluídas). 7/30 dias incluem
+  hoje. A data que vale é a real do registro mais recente do dia.
+- Busca própria da aba (planilha, foco, exercício, comentário,
+  data), sem acento nem caixa, combinando com o período com E
+  lógico. Não vaza para a aba de Máximas, que mantém a busca dela.
+- Com filtro ativo, a lista mostra só os dias visíveis e o resumo
+  do topo vira **"Resumo do período"**: dias, volume e quebra por
+  grupo só dos dias filtrados. Sem filtro, o topo continua o
+  resumo da semana mais recente treinada. Dentro do dia aberto, a
+  linha "Semana X" segue sendo a semana inteira, como contexto.
+- Filtro sem resultado mostra mensagem e "Limpar filtros"; tocar
+  no ícone do Histórico de novo também limpa busca e período.
+- Regra pura no core: `resolveDateRange`/`isIsoDateInRange`
+  (`audit.ts`, mesmo período da Auditoria) e
+  `filterHistoryDaySummaries`/`historyPeriodSummary`
+  (`history.ts`), cobertura total; tela em `History.tsx` com o
+  `DateFilter` compartilhado (`ui.tsx`).
