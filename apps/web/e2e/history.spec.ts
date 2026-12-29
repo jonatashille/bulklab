@@ -4,6 +4,9 @@ import { expect, test } from "@playwright/test";
 // treino), gráfico por combinação exata, máxima/reset, área Histórico
 // com volume do dia/semana/grupo e Perfil sem "em breve" nem ícone
 // duplicado. Registro em andamento e dia pulado não contam.
+// Abas do Histórico (28/12/2026): Treino é o de sempre; Máximas
+// lista os exercícios com registro ordenados pelo nome, com busca,
+// e tocar abre gráfico/combinações/máximas do exercício.
 test.use({ viewport: { width: 390, height: 844 } });
 
 test("bloco 4: histórico, gráfico, máxima/reset, volume e perfil", async ({ page }) => {
@@ -54,6 +57,10 @@ test("bloco 4: histórico, gráfico, máxima/reset, volume e perfil", async ({ p
         display_name: "Supino Reto", position: 0, sets: 3, reps_label: "8-12",
         rest_min: 60, rest_max: 90, variation: "", note: "",
         group_key: null, group_kind: null, group_rest_sec: null, record_display: null },
+      { id: "item-2", plan_id: "plan-1", day_id: "day-1", exercise_id: 2,
+        display_name: "Agachamento", position: 1, sets: 3, reps_label: "8-12",
+        rest_min: 60, rest_max: 90, variation: "", note: "",
+        group_key: null, group_kind: null, group_rest_sec: null, record_display: null },
     ],
     plan_item_techniques: [
       { id: "pt-1", plan_id: "plan-1", item_id: "item-1", technique_id: 2,
@@ -62,6 +69,12 @@ test("bloco 4: histórico, gráfico, máxima/reset, volume e perfil", async ({ p
     plan_day_own_items: [],
     exercises: [
       { id: 1, name: "Supino Reto", muscle_group: "Peitoral", subgroup: null,
+        modality: "musculação", video_url: null, video_status: "missing",
+        video_note: null, archived: false },
+      { id: 2, name: "Agachamento", muscle_group: "Quadríceps", subgroup: null,
+        modality: "musculação", video_url: null, video_status: "missing",
+        video_note: null, archived: false },
+      { id: 3, name: "Rosca Direta", muscle_group: "Bíceps", subgroup: null,
         modality: "musculação", video_url: null, video_status: "missing",
         video_note: null, archived: false },
     ],
@@ -119,6 +132,11 @@ test("bloco 4: histórico, gráfico, máxima/reset, volume e perfil", async ({ p
         id: "r5", execution_day_id: "exec-day-4", techniques: pico,
         sets: [set(10, 300)], recorded_on: "2026-12-23",
         updated_at: "2026-12-23T12:00:00.000Z",
+      }),
+      // Segundo exercício com máxima, para ordenação/busca da aba.
+      record({
+        id: "r6", execution_day_id: "exec-day-1", plan_item_id: "item-2",
+        exercise_id: 2, sets: [set(10, 100)],
       }),
     ],
     execution_own_items: [],
@@ -192,16 +210,66 @@ test("bloco 4: histórico, gráfico, máxima/reset, volume e perfil", async ({ p
   await nav.getByRole("button", { name: "Histórico", exact: true }).click();
   await expect(page.getByRole("heading", { name: "Histórico", exact: true })).toBeVisible();
   await expect(page.getByText(/Semana 1 · Planilha A/)).toBeVisible();
-  await expect(page.getByText(/3 dia\(s\) treinado\(s\) · volume 3\.730 kg/)).toBeVisible();
-  await expect(page.getByText(/Peitoral 3\.730 kg/)).toBeVisible();
+  await expect(page.getByText(/3 dia\(s\) treinado\(s\) · volume 4\.730 kg/)).toBeVisible();
+  await expect(page.getByText(/Peitoral 3\.730 kg · Quadríceps 1\.000 kg/)).toBeVisible();
   const dayButton = page.getByRole("button", { name: /22\/12\/2026 · Terça-feira/ });
   await expect(dayButton).toContainText("volume 2.430 kg");
   await expect(dayButton).toContainText("Dia forte");
   await dayButton.click();
   await expect(page.getByText(/Volume por grupo: Peitoral 2\.430 kg/)).toBeVisible();
-  await expect(page.getByText(/Semana 1: 3 dia\(s\) · volume 3\.730 kg/)).toBeVisible();
+  await expect(page.getByText(/Semana 1: 3 dia\(s\) · volume 4\.730 kg/)).toBeVisible();
   await expect(page.getByText("↳ Outro lado: 10 × 80 kg")).toBeVisible();
   await expect(page.getByText(/Extra: 5 × 70 kg/)).toBeVisible();
+
+  // Abas: Treino é o de sempre; Máximas ordena pelo nome do exercício.
+  const treinoTab = page.getByRole("tab", { name: "Histórico de Treino" });
+  const maximasTab = page.getByRole("tab", { name: "Histórico de Máximas" });
+  await expect(treinoTab).toHaveAttribute("aria-selected", "true");
+  await maximasTab.click();
+  await expect(maximasTab).toHaveAttribute("aria-selected", "true");
+  const maximaRows = page.locator(".history-maxima > li > .item");
+  await expect(maximaRows).toHaveCount(2);
+  await expect(maximaRows.nth(0)).toContainText("Agachamento");
+  await expect(maximaRows.nth(0)).toContainText("Máxima 100 kg · 18/12/2026 · Sem técnica");
+  await expect(maximaRows.nth(0)).toContainText("1 combinação(ões) de técnica");
+  await expect(maximaRows.nth(1)).toContainText("Supino Reto");
+  // Reset do Pico não esconde a máxima sem técnica.
+  await expect(maximaRows.nth(1)).toContainText("Máxima 60 kg · 18/12/2026 · Sem técnica");
+  await expect(maximaRows.nth(1)).toContainText("2 combinação(ões) de técnica");
+  await expect(maximaRows.nth(1)).toContainText("3 registro(s)");
+  // Exercício sem registro feito não entra na lista.
+  await expect(page.getByText("Rosca Direta")).toHaveCount(0);
+
+  // Busca filtra pelo nome, sem acento/caixa.
+  const maximaSearch = page.getByLabel("Buscar exercício nas máximas");
+  await maximaSearch.fill("supino");
+  await expect(maximaRows).toHaveCount(1);
+  await expect(maximaRows.nth(0)).toContainText("Supino Reto");
+  await maximaSearch.fill("nada aqui");
+  await expect(page.getByText(/Nenhum exercício com máxima encontrado/)).toBeVisible();
+  await maximaSearch.fill("");
+
+  // Tocar no exercício abre gráfico, combinações e máximas dele.
+  await maximaRows.nth(1).click();
+  const maximaDetail = page.getByLabel("Histórico de Supino Reto");
+  await expect(maximaDetail).toBeVisible();
+  await expect(maximaDetail.getByRole("button", { name: "⚠️ Contração de Pico (2)" }))
+    .toBeVisible();
+  await expect(maximaDetail.locator(".history-chart-point")).toHaveCount(2);
+  await maximaDetail.getByRole("button", { name: "Todas (3)" }).click();
+  await expect(maximaDetail.getByText("Máximas por combinação")).toBeVisible();
+  await expect(maximaDetail.getByRole("button", { name: /Sem técnica.*60 kg/ }))
+    .toBeVisible();
+  await expect(maximaDetail.getByRole("button",
+    { name: /Contração de Pico.*sem máxima desde o reset/ })).toBeVisible();
+
+  // A última aba fica lembrada no aparelho ao trocar de área e voltar.
+  await nav.getByRole("button", { name: "Catálogo", exact: true }).click();
+  await nav.getByRole("button", { name: "Histórico", exact: true }).click();
+  await expect(page.getByRole("tab", { name: "Histórico de Máximas" }))
+    .toHaveAttribute("aria-selected", "true");
+  await page.getByRole("tab", { name: "Histórico de Treino" }).click();
+  await expect(page.getByText(/Semana 1 · Planilha A/)).toBeVisible();
 
   // Histórico pelo treino, no menu do card.
   await nav.getByRole("button", { name: "Treino", exact: true }).click();

@@ -150,6 +150,50 @@ export function historyMaximum(records, reset) {
     return best;
 }
 /**
+ * Lista da aba Histórico de Máximas: só exercício com registro feito,
+ * ordenado pelo nome (desempate pelo id). Exercício fora do catálogo
+ * entregue entra como "Exercício <id>", para o registro não sumir.
+ */
+export function exerciseMaximumSummaries(records, resets, exercises) {
+    const nameById = new Map(exercises.map((e) => [e.id, e.name]));
+    const byExercise = new Map();
+    for (const record of records) {
+        if (!isHistoryRecord(record))
+            continue;
+        const list = byExercise.get(record.exerciseId) ?? [];
+        list.push(record);
+        byExercise.set(record.exerciseId, list);
+    }
+    return [...byExercise.entries()]
+        .map(([exerciseId, history]) => {
+        const options = comboOptions(history);
+        let maximum = null;
+        for (const option of options) {
+            const candidate = historyMaximum(filterByCombo(history, option.key), latestReset(resets, exerciseId, option.key));
+            if (candidate === null)
+                continue;
+            if (maximum === null
+                || candidate.metric.value > maximum.metric.value
+                || (candidate.metric.value === maximum.metric.value
+                    && candidate.record.recordedOn < maximum.record.recordedOn)) {
+                maximum = {
+                    ...candidate, comboKey: option.key, comboLabel: option.label,
+                };
+            }
+        }
+        return {
+            exerciseId,
+            name: nameById.get(exerciseId) ?? `Exercício ${exerciseId}`,
+            recordCount: history.length,
+            comboCount: options.length,
+            latestOn: [...history].sort(byRecencyDesc)[0].recordedOn,
+            maximum,
+        };
+    })
+        .sort((a, b) => a.name.localeCompare(b.name, "pt-BR")
+        || a.exerciseId - b.exerciseId);
+}
+/**
  * Volume de um conjunto de registros em kg: reps × carga das séries
  * válidas, incluindo quedas, outro lado e extras. Fora aquecimento
  * (regra de setsVolume), peso corporal, registro não feito e dia

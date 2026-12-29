@@ -94,6 +94,34 @@ export interface HistoryMaximum {
  * reset).
  */
 export declare function historyMaximum(records: HistoryRecord[], reset: RecordReset | null): HistoryMaximum | null;
+export interface ExerciseMaximumSummary {
+    exerciseId: number;
+    name: string;
+    /** Registros feitos do exercício (em andamento/pulado fora). */
+    recordCount: number;
+    /** Combinações exatas de técnica presentes no histórico. */
+    comboCount: number;
+    /** Data real do registro feito mais recente. */
+    latestOn: string;
+    /**
+     * Maior máxima vigente entre as combinações, cada uma respeitando
+     * o próprio reset, com a combinação dela. null quando nenhuma
+     * combinação tem máxima (sem métrica ou tudo antes dos resets).
+     */
+    maximum: (HistoryMaximum & {
+        comboKey: string;
+        comboLabel: string;
+    }) | null;
+}
+/**
+ * Lista da aba Histórico de Máximas: só exercício com registro feito,
+ * ordenado pelo nome (desempate pelo id). Exercício fora do catálogo
+ * entregue entra como "Exercício <id>", para o registro não sumir.
+ */
+export declare function exerciseMaximumSummaries(records: HistoryRecord[], resets: RecordReset[], exercises: {
+    id: number;
+    name: string;
+}[]): ExerciseMaximumSummary[];
 /**
  * Volume de um conjunto de registros em kg: reps × carga das séries
  * válidas, incluindo quedas, outro lado e extras. Fora aquecimento

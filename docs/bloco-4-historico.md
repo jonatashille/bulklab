@@ -75,6 +75,28 @@ Como usuário, quero uma área própria para rever os dias treinados.
 - No Perfil sai o ícone duplicado do BulkLab à direita do nome/e-mail;
   fica só o logo no topo ao lado do título.
 
+### US4.6 — Abas do Histórico: Treino e Máximas
+
+Como usuário, quero o Histórico separado em duas abas: os dias
+treinados de um lado e as máximas por exercício do outro.
+(Pedido de Jonatas em 28/12/2026.)
+
+- Aba **Histórico de Treino**: é a área como já era (US4.5), sem
+  mudança além de virar aba.
+- Aba **Histórico de Máximas**: lista só os exercícios com registro
+  feito, ordenados pelo nome, com busca pelo nome. Cada linha mostra
+  a maior máxima vigente entre as combinações (valor, data e
+  combinação dela, cada combinação respeitando o próprio reset),
+  quantas combinações de técnica existem, quantos registros e a data
+  do último. Exercício sem registro feito não entra; registro sem
+  métrica ou tudo antes dos resets entra como "Sem máxima vigente".
+- Tocar num exercício abre a mesma tela do histórico dele (US4.1 a
+  US4.3): gráfico, chips de combinação exata/Todas, máximas por
+  combinação e reset — mesmo componente, sem lógica duplicada. A
+  métrica segue a do Bloco 4 (carga, degrau da escada, reps do
+  Cluster/peso corporal, segundos no tempo).
+- A última aba aberta fica lembrada no aparelho.
+
 ## Decisões deste bloco
 
 - Regras puras em `packages/core/src/history.ts` com cobertura total:
@@ -91,6 +113,11 @@ Como usuário, quero uma área própria para rever os dias treinados.
 - O histórico lê o mesmo snapshot/cache do treino quando já está em
   memória e busca as tabelas quando abre direto (catálogo/área), sem
   travar a tela se a rede falhar e houver cache.
+- A lista da aba de Máximas é regra pura do core
+  (`exerciseMaximumSummaries` em `history.ts`, cobertura total):
+  ordenação pelo nome, contagens e a maior máxima vigente entre as
+  combinações. A aba lembrada mora no aparelho
+  (`bulklab-history-tab`), como a preferência das semanas.
 
 ## Fora do escopo deste bloco
 

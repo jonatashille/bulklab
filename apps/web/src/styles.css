@@ -728,6 +728,13 @@ li.card { padding: 8px 8px 8px 16px; }
   display: flex; flex-direction: column; gap: 10px;
   padding: 0 14px 14px; min-width: 0;
 }
+/* Abas do Histórico (28/12/2026): Treino é o de sempre; Máximas
+   lista os exercícios com registro, ordenados pelo nome. */
+.history-tabs .tab { line-height: 1.25; }
+.history-maxima .item { width: 100%; }
+.history-maximum { padding: 0; overflow: hidden; }
+.history-maximum > .item { border: 0; border-radius: 0; }
+.history-maximum-detail { padding: 0 14px 14px; min-width: 0; }
 
 /* Gestão de planilhas (28/12/2026): modelos separados das minhas,
    execução gerida só em Planilhas, nome único. */

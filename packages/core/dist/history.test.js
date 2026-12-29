@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { chartPoints, comboLabel, comboOptions, countsAfterReset, exerciseHistory, filterByCombo, historyDaySummaries, historyMaximum, historyVolume, historyWeekSummary, isHistoryRecord, latestReset, recordComboKey, recordMetric, volumeByMuscleGroup, } from "./history.js";
+import { chartPoints, comboLabel, comboOptions, countsAfterReset, exerciseHistory, exerciseMaximumSummaries, filterByCombo, historyDaySummaries, historyMaximum, historyVolume, historyWeekSummary, isHistoryRecord, latestReset, recordComboKey, recordMetric, volumeByMuscleGroup, } from "./history.js";
 const set = (partial) => ({
     kind: "normal", reps: null, loadKg: null, drops: [], ...partial,
 });
@@ -200,6 +200,94 @@ describe("máxima e reset", () => {
             ...reset, resetAt: "2026-12-23T00:00:00.000Z",
         })).toBeNull();
         expect(historyMaximum([], null)).toBeNull();
+    });
+});
+describe("lista de máximas por exercício", () => {
+    const exercises = [
+        { id: 1, name: "Supino Reto" },
+        { id: 2, name: "Agachamento" },
+        { id: 3, name: "Supino Reto" },
+        { id: 4, name: "Sem Registro" },
+    ];
+    it("só quem tem registro feito, ordenado pelo nome, com máxima e combinações", () => {
+        const records = [
+            record({
+                id: "s1", exerciseId: 1, recordedOn: "2026-12-18",
+                recordedAt: "2026-12-18T12:00:00.000Z",
+                sets: [set({ reps: 10, loadKg: 60 })],
+            }),
+            record({
+                id: "s2", exerciseId: 1, recordedOn: "2026-12-22",
+                recordedAt: "2026-12-22T12:00:00.000Z", techniques: [pico],
+                sets: [set({ reps: 10, loadKg: 80 })],
+            }),
+            record({
+                id: "a1", exerciseId: 2, recordedOn: "2026-12-20",
+                sets: [set({ reps: 8, loadKg: 100 })],
+            }),
+            // Não contam: em andamento, dia pulado e exercício sem feito.
+            record({ id: "x1", exerciseId: 4, status: "in_progress" }),
+            record({ id: "x2", exerciseId: 2, dayStatus: "skipped",
+                sets: [set({ reps: 8, loadKg: 300 })] }),
+            // Fora do catálogo entregue: entra com nome de reserva.
+            record({ id: "o1", exerciseId: 9, recordedOn: "2026-12-19",
+                sets: [set({ reps: 12, loadKg: null })], modality: "peso corporal" }),
+        ];
+        const summaries = exerciseMaximumSummaries(records, [], exercises);
+        expect(summaries.map((s) => s.name)).toEqual([
+            "Agachamento", "Exercício 9", "Supino Reto",
+        ]);
+        const supino = summaries[2];
+        expect(supino.recordCount).toBe(2);
+        expect(supino.comboCount).toBe(2);
+        expect(supino.latestOn).toBe("2026-12-22");
+        expect(supino.maximum?.metric.label).toBe("80 kg");
+        expect(supino.maximum?.record.id).toBe("s2");
+        expect(supino.maximum?.comboKey).toBe("2");
+        expect(supino.maximum?.comboLabel).toBe("⚠️ Contração de Pico");
+        expect(summaries[1].maximum?.metric.label).toBe("12 reps");
+        expect(summaries[0].maximum?.metric.label).toBe("100 kg");
+    });
+    it("reset de uma combinação não esconde a máxima da outra; empate fica com a mais antiga", () => {
+        const records = [
+            record({
+                id: "old", exerciseId: 1, recordedOn: "2026-12-18",
+                recordedAt: "2026-12-18T12:00:00.000Z",
+                sets: [set({ reps: 10, loadKg: 80 })],
+            }),
+            record({
+                id: "tied", exerciseId: 1, recordedOn: "2026-12-22",
+                recordedAt: "2026-12-22T12:00:00.000Z", techniques: [pico],
+                sets: [set({ reps: 10, loadKg: 80 })],
+            }),
+            record({
+                id: "same-name", exerciseId: 3, recordedOn: "2026-12-21",
+                sets: [set({ reps: 10, loadKg: 40 })],
+            }),
+        ];
+        const tied = exerciseMaximumSummaries(records, [], exercises);
+        // Mesmo nome: desempate pelo id.
+        expect(tied.map((s) => s.exerciseId)).toEqual([1, 3]);
+        expect(tied[0].maximum?.record.id).toBe("old");
+        const afterReset = exerciseMaximumSummaries(records, [
+            { exerciseId: 1, comboKey: "", resetAt: "2026-12-21T00:00:00.000Z" },
+        ], exercises);
+        expect(afterReset[0].maximum?.record.id).toBe("tied");
+        const allReset = exerciseMaximumSummaries(records, [
+            { exerciseId: 1, comboKey: "", resetAt: "2026-12-23T00:00:00.000Z" },
+            { exerciseId: 1, comboKey: "2", resetAt: "2026-12-23T00:00:00.000Z" },
+        ], exercises);
+        expect(allReset[0].maximum).toBeNull();
+        expect(allReset[0].recordCount).toBe(2);
+    });
+    it("registro sem métrica entra sem máxima; lista vazia sem feitos", () => {
+        const summaries = exerciseMaximumSummaries([
+            record({ id: "n1", exerciseId: 2, sets: [set({ reps: null, loadKg: null })] }),
+        ], [], exercises);
+        expect(summaries).toHaveLength(1);
+        expect(summaries[0].maximum).toBeNull();
+        expect(summaries[0].comboCount).toBe(1);
+        expect(exerciseMaximumSummaries([], [], exercises)).toEqual([]);
     });
 });
 describe("volume", () => {

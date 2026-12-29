@@ -1,8 +1,9 @@
 import { useEffect, useMemo, useState } from "react";
 import {
   DAY_LABELS, chartPoints, weekdayLabel, comboLabel, comboOptions, dayFocusLabel,
-  exerciseHistory, filterByCombo, historyDaySummaries, historyMaximum,
-  historyWeekSummary, latestReset, recordMetric,
+  exerciseHistory, exerciseMaximumSummaries, filterByCombo,
+  historyDaySummaries, historyMaximum, historyWeekSummary, latestReset,
+  normalizeText, recordMetric,
   type DayStatus, type HistoryRecord, type RecordReset,
   type RecordStatus, type RecordedSet,
 } from "@bulklab/core";
@@ -448,10 +449,33 @@ export function ExerciseHistory({ exerciseId, exerciseName, data: given, onReset
   );
 }
 
+type HistoryTab = "treino" | "maximas";
+
+const HISTORY_TAB_KEY = "bulklab-history-tab";
+
+function initialHistoryTab(): HistoryTab {
+  try {
+    return window.localStorage.getItem(HISTORY_TAB_KEY) === "maximas"
+      ? "maximas" : "treino";
+  } catch {
+    return "treino";
+  }
+}
+
 export default function HistoryArea() {
   const [data, setData] = useState<HistoryData | null>(null);
+  const [tab, setTabState] = useState<HistoryTab>(initialHistoryTab);
+  const [query, setQuery] = useState("");
   const [openDayId, setOpenDayId] = useState<string | null>(null);
   const [openExerciseId, setOpenExerciseId] = useState<number | null>(null);
+  const [openMaximumId, setOpenMaximumId] = useState<number | null>(null);
+
+  const setTab = (next: HistoryTab) => {
+    setTabState(next);
+    try {
+      window.localStorage.setItem(HISTORY_TAB_KEY, next);
+    } catch { /* aparelho sem armazenamento: aba vale nesta visita */ }
+  };
 
   useEffect(() => {
     let alive = true;
@@ -478,9 +502,102 @@ export default function HistoryArea() {
       .map((m) => m.core),
   );
 
+  const onReset = (row: ResetRow) => {
+    queueMutation("personal_record_resets", "upsert", { ...row });
+    setData({
+      ...data,
+      resets: [...data.resets.filter((r) => r.id !== row.id), row],
+    });
+  };
+
+  const tabs = (
+    <div className="tabs history-tabs" role="tablist" aria-label="Histórico">
+      <button type="button" role="tab" aria-selected={tab === "treino"}
+        className={tab === "treino" ? "tab active" : "tab"}
+        onClick={() => setTab("treino")}>
+        Histórico de Treino
+      </button>
+      <button type="button" role="tab" aria-selected={tab === "maximas"}
+        className={tab === "maximas" ? "tab active" : "tab"}
+        onClick={() => setTab("maximas")}>
+        Histórico de Máximas
+      </button>
+    </div>
+  );
+
+  if (tab === "maximas") {
+    const maxima = exerciseMaximumSummaries(
+      mapped.map((m) => m.core),
+      data.resets.map((r) => ({
+        exerciseId: r.exercise_id, comboKey: r.technique_combo,
+        resetAt: r.reset_at,
+      })),
+      data.exercises,
+    );
+    const visible = maxima.filter((summary) =>
+      normalizeText(summary.name).includes(normalizeText(query)));
+    return (
+      <div className="plans history-area">
+        {tabs}
+        <input className="search" value={query}
+          onChange={(event) => setQuery(event.target.value)}
+          placeholder="Buscar exercício…"
+          aria-label="Buscar exercício nas máximas" />
+        {maxima.length === 0 ? (
+          <p className="hint">
+            Nenhum exercício com registro feito ainda. Quando você
+            concluir exercícios no treino, as máximas aparecem aqui,
+            ordenadas pelo nome do exercício.
+          </p>
+        ) : visible.length === 0 ? (
+          <p className="hint">
+            Nenhum exercício com máxima encontrado para essa busca.
+          </p>
+        ) : (
+          <ul className="items history-maxima">
+            {visible.map((summary) => {
+              const exercise = exerciseById.get(summary.exerciseId);
+              const open = openMaximumId === summary.exerciseId;
+              return (
+                <li key={summary.exerciseId} className="card history-maximum">
+                  <button type="button" className="item" aria-expanded={open}
+                    onClick={() => setOpenMaximumId(
+                      open ? null : summary.exerciseId)}>
+                    <span className="item-name">{summary.name}</span>
+                    <span className="hint">
+                      {summary.maximum
+                        ? `Máxima ${summary.maximum.metric.label} · ${fmtDate(summary.maximum.record.recordedOn)} · ${summary.maximum.comboLabel}`
+                        : "Sem máxima vigente"}
+                    </span>
+                    <span className="hint">
+                      {exercise?.muscle_group ? `${exercise.muscle_group} · ` : ""}
+                      {summary.comboCount} combinação(ões) de técnica
+                      {" · "}{summary.recordCount} registro(s)
+                      {" · "}último em {fmtDate(summary.latestOn)}
+                    </span>
+                  </button>
+                  {open && (
+                    <div className="history-maximum-detail">
+                      <ExerciseHistory
+                        exerciseId={summary.exerciseId}
+                        exerciseName={summary.name}
+                        data={data}
+                        onReset={onReset} />
+                    </div>
+                  )}
+                </li>
+              );
+            })}
+          </ul>
+        )}
+      </div>
+    );
+  }
+
   if (summaries.length === 0) {
     return (
       <div className="plans history-area">
+        {tabs}
         <p className="hint">
           Nenhum dia treinado ainda. Quando você concluir exercícios no
           treino, eles aparecem aqui com volume e comentário do dia.
@@ -498,6 +615,7 @@ export default function HistoryArea() {
 
   return (
     <div className="plans history-area">
+      {tabs}
       <section className="card" aria-label="Resumo da semana">
         <strong>
           Semana {week.weekNumber}{latestPlan ? ` · ${latestPlan}` : ""}
@@ -592,17 +710,7 @@ export default function HistoryArea() {
                               exerciseId={exercise.id}
                               exerciseName={exercise.name}
                               data={data}
-                              onReset={(row) => {
-                                queueMutation(
-                                  "personal_record_resets", "upsert", { ...row });
-                                setData({
-                                  ...data,
-                                  resets: [
-                                    ...data.resets.filter((r) => r.id !== row.id),
-                                    row,
-                                  ],
-                                });
-                              }} />
+                              onReset={onReset} />
                           )}
                         </li>
                       );
