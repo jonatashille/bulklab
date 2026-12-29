@@ -34,7 +34,8 @@ begin
    where p.name = 'Protocol Black Adaptada'
      and p.kind = 'own'
      and p.deleted_at is null
-     and p.owner_id in (select user_id from public.app_admins)
+     and p.owner_id in (select pr.id from public.profiles pr
+                        join public.app_admins a on a.email = lower(pr.email))
    order by p.created_at
    limit 1;
   if v_plan is null then
