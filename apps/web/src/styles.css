@@ -43,6 +43,12 @@ h1, h2, h3, h4, p, span, label, li { min-width: 0; overflow-wrap: break-word; }
 .login-brand .brand-lockup { flex-direction: column; gap: 8px; }
 .login-brand .brand-name { font-size: 2.2rem; }
 .hint { color: var(--muted); margin: 0; overflow-wrap: anywhere; }
+/* Botão oficial do Google no login; a reserva por redirect fica
+   discreta abaixo dele e vira o botão principal se o script do
+   Google não carregar. */
+.google-signin { display: flex; flex-direction: column; align-items: center; gap: 12px; }
+.google-signin-button { min-height: 44px; display: flex; justify-content: center; }
+.google-signin-fallback { padding: 8px 16px; font-size: 0.9rem; }
 button { background: var(--accent); color: var(--on-accent); border: 0; border-radius: 999px; padding: 14px 28px; font-size: 1rem; font-weight: 700; cursor: pointer; }
 button:disabled { opacity: 0.5; cursor: not-allowed; }
 

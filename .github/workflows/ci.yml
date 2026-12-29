@@ -28,6 +28,7 @@ jobs:
         env:
           VITE_SUPABASE_URL: https://example.supabase.co
           VITE_SUPABASE_ANON_KEY: chave-de-teste
+          VITE_GOOGLE_CLIENT_ID: cliente-de-teste.apps.googleusercontent.com
         run: npm run build
       - name: Playwright (tela inicial e catálogo mockado)
         run: |
@@ -56,6 +57,9 @@ jobs:
         env:
           VITE_SUPABASE_URL: ${{ secrets.VITE_SUPABASE_URL_HOMOLOG }}
           VITE_SUPABASE_ANON_KEY: ${{ secrets.VITE_SUPABASE_ANON_KEY_HOMOLOG }}
+          # Client ID é público (vai no front); o da homologação tem a
+          # origem https://bulklab-homolog.pages.dev cadastrada.
+          VITE_GOOGLE_CLIENT_ID: 803188139947-tr1rka38qc5hjsavnus0teg024pghl2r.apps.googleusercontent.com
         run: |
           npm run build -w @bulklab/core
           npm run build -w @bulklab/web
@@ -120,6 +124,10 @@ jobs:
         env:
           VITE_SUPABASE_URL: ${{ secrets.VITE_SUPABASE_URL_PROD }}
           VITE_SUPABASE_ANON_KEY: ${{ secrets.VITE_SUPABASE_ANON_KEY_PROD }}
+          # Produção usa o cliente Web dela (origem de produção
+          # cadastrada no Google). Sem este secret, o botão oficial
+          # não aparece em produção e o login segue por redirect.
+          VITE_GOOGLE_CLIENT_ID: ${{ secrets.VITE_GOOGLE_CLIENT_ID_PROD }}
         run: |
           npm run build -w @bulklab/core
           npm run build -w @bulklab/web

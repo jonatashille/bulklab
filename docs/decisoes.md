@@ -96,3 +96,46 @@ homologação antes do próximo:
   origem autorizada no console) ou domínio customizado do
   Supabase (pago: Pro + add-on, quebra a regra de custo zero —
   não fazer sem decisão do dono).
+
+## Botão oficial do Google no login (28/12/2026)
+
+- O login principal é o **botão oficial do Google** (Google
+  Identity Services) na página do app + `signInWithIdToken` no
+  Supabase Auth: a escolha de conta acontece numa janelinha do
+  Google dentro do app, **sem a tela de permissão com o domínio
+  do projeto Supabase** que o fluxo por redirect mostrava.
+- **Nonce** novo a cada tentativa, como o Supabase recomenda: o
+  Google recebe o hash SHA-256 (hex) e o `signInWithIdToken`
+  recebe o nonce cru para conferir com o ID token.
+- O **redirect antigo continua como reserva**: se o script do
+  Google não carregar (rede/bloqueador, com tempo limite), o
+  botão "Entrar com Google" de antes assume; com o botão oficial
+  na tela, a reserva fica discreta em "Problemas com o botão?
+  Entrar de outro jeito". Convite, aprovação e revogação não
+  mudam — quem decide continua sendo o banco, após a sessão.
+- Client ID é **público** (vai no front) e vem da variável de
+  build `VITE_GOOGLE_CLIENT_ID`. Homologação: cliente Web
+  "BulkLab Supabase Homolog" no projeto Google do app, com
+  **Authorized JavaScript origin
+  `https://bulklab-homolog.pages.dev`** cadastrada e conferida
+  em 28/12/2026; esse Client ID é o padrão de homologação/local
+  no código (`resolveGoogleClientId` no core) e também vai
+  explícito no build de homologação do CI. Origem recém-cadastrada
+  no Google pode levar de 5 minutos a algumas horas para valer —
+  erro de origem no primeiro teste é esperar e tentar de novo,
+  entrando pela reserva enquanto isso.
+- **Produção usa o cliente dela** — passo manual na virada:
+  criar o cliente Web de produção no console do Google (ou
+  reaproveitar com as duas origens), cadastrar a **origem de
+  produção** em Authorized JavaScript origins e o callback do
+  Supabase de produção em Authorized redirect URIs, conferir
+  que esse Client ID é o configurado no provider Google do
+  Supabase de produção (é a audiência que o `signInWithIdToken`
+  valida) e guardar o Client ID no secret
+  `VITE_GOOGLE_CLIENT_ID_PROD` do GitHub. Sem esse secret,
+  produção não mostra o botão oficial e o login segue só por
+  redirect — nunca usa o cliente da homologação.
+- Isto **não** mostra "BulkLab" com logo na tela do Google:
+  nome/logo seguem dependendo de domínio próprio + verificação
+  de marca no Google, como registrado acima. O botão resolve o
+  endereço estranho, não o nome bonito.

@@ -162,3 +162,27 @@ describe("convites no Perfil: quem pode e rótulos", () => {
     expect(inviteStatusLabel({ ...base, status: "revoked", hasEntered: true })).toBe("revogado");
   });
 });
+
+import {
+  HOMOLOG_GOOGLE_CLIENT_ID, resolveGoogleClientId,
+} from "./access.js";
+
+describe("resolveGoogleClientId (botão oficial do Google)", () => {
+  it("configurado no build vence, em qualquer endereço", () => {
+    expect(resolveGoogleClientId(" prod.apps.googleusercontent.com ", "bulklab.pages.dev"))
+      .toBe("prod.apps.googleusercontent.com");
+    expect(resolveGoogleClientId("outro", "bulklab-homolog.pages.dev"))
+      .toBe("outro");
+  });
+  it("sem configuração, homologação e local usam o padrão", () => {
+    for (const host of ["bulklab-homolog.pages.dev", "localhost", "127.0.0.1", "LOCALHOST"]) {
+      expect(resolveGoogleClientId(undefined, host)).toBe(HOMOLOG_GOOGLE_CLIENT_ID);
+      expect(resolveGoogleClientId("  ", host)).toBe(HOMOLOG_GOOGLE_CLIENT_ID);
+    }
+  });
+  it("produção sem configuração fica sem botão (só redirect)", () => {
+    expect(resolveGoogleClientId(undefined, "bulklab.pages.dev")).toBeNull();
+    expect(resolveGoogleClientId(null, "app.exemplo.com")).toBeNull();
+    expect(resolveGoogleClientId("", "")).toBeNull();
+  });
+});

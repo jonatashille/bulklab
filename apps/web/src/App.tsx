@@ -5,6 +5,7 @@ import {
   type Invite, type ThemePreference,
 } from "@bulklab/core";
 import { supabase } from "./supabase";
+import GoogleSignIn from "./GoogleSignIn";
 import Catalog from "./Catalog";
 import HistoryArea from "./History";
 import Invites from "./Invites";
@@ -313,7 +314,7 @@ export default function App() {
         <>
           <p>{state.message}</p>
           <p className="hint">O acesso é só por convite aprovado.</p>
-          <button onClick={signIn} disabled={!supabase}>Entrar com Google</button>
+          <GoogleSignIn theme={theme} onFallback={() => void signIn()} />
         </>
       )}
       <ThemePicker value={theme} onChange={chooseTheme} />
