@@ -6,14 +6,14 @@ import { createPortal } from "react-dom";
 import {
   DAY_LABELS, INITIAL_REST_BUBBLE_FLAGS, REST_BEEP_PARTIALS,
   REST_TIMER_PRESETS, REST_TIMER_STEP_SEC,
-  adjustRemainingSeconds, celebrationLevel, clampRestBubblePosition, chooseActiveExecution, cleanSets, clusterReading,
+  adjustRemainingSeconds, canAddExtraExercise, celebrationLevel, clampRestBubblePosition, chooseActiveExecution, cleanSets, clusterReading,
   copyPreviousSeries,
-  countedSets, dayAutoCompletes, displayDayKey, dayFocusLabel, ensureOtherSidePerSet,
+  countedSets, dayAutoCompletes, displayDayKey, dayFocusLabel, ensureOtherSidePerSet, extraExerciseReopensDay,
   exerciseHistory, filterByCombo, formatRestClock, historyMaximum,
   historyVolume, initialSets, initialTrainingDay, isExecutionFinished,
   isRecordComplete,
   isRecordConcluded, isWeekClosed, isWeekUnlocked, ladderShownSteps, ladderTotal,
-  latestReset, maxLoad, nextRestBubbleFlags, openWeek,
+  latestReset, maxLoad, nextRestBubbleFlags, normalizeText, openWeek,
   parseRestBubblePosition,
   parseWeeksOpenPreference, planCompletionSummary,
   prescriptionLabel, pushWeek,
@@ -52,6 +52,8 @@ interface Item {
   rest_max: number | null; variation: string; note: string;
   group_key: string | null; group_kind: string | null; group_rest_sec: number | null;
   record_display: RecordDisplayOverrides | null;
+  /** Exercício extra ao fim do dia (fora da prescrição). */
+  is_extra?: boolean;
 }
 interface ItemTech {
   id: string; item_id: string; technique_id: number; scope: TechniqueScope;
@@ -90,7 +92,8 @@ interface ExecDay {
 }
 interface DoneTechnique { id: number; name: string; kind: string; params: Record<string, unknown>; }
 interface RecordRow {
-  id: string; owner_id: string; execution_day_id: string; plan_item_id: string;
+  id: string; owner_id: string; execution_day_id: string;
+  plan_item_id: string | null; extra_exercise_id?: string | null;
   exercise_id: number; status: RecordStatus; techniques: DoneTechnique[];
   sets: RecordedSet[]; comment: string; recorded_on: string; updated_at: string;
 }
@@ -99,18 +102,22 @@ interface ExecOwn {
   plan_own_item_id: string | null; kind: string; name: string;
   minutes: number | null; done: boolean; position: number;
 }
+interface ExtraExercise {
+  id: string; owner_id: string; execution_day_id: string;
+  exercise_id: number; position: number; created_at?: string;
+}
 interface Snapshot {
   ownerId: string; plans: Plan[]; weeks: Week[]; planDays: PlanDay[];
   items: Item[]; itemTechs: ItemTech[]; planOwn: PlanOwn[];
   exercises: Exercise[]; techniques: Technique[]; executions: Execution[];
   execDays: ExecDay[]; records: RecordRow[]; execOwn: ExecOwn[];
-  resets: ResetRow[];
+  resets: ResetRow[]; extraExercises: ExtraExercise[];
 }
 
 const EMPTY: Snapshot = {
   ownerId: "", plans: [], weeks: [], planDays: [], items: [], itemTechs: [],
   planOwn: [], exercises: [], techniques: [], executions: [], execDays: [],
-  records: [], execOwn: [], resets: [],
+  records: [], execOwn: [], resets: [], extraExercises: [],
 };
 
 const DAY_SHORT: Record<string, string> = {
@@ -780,7 +787,8 @@ export default function Training({ ownerId, onGoPlans, onGoHistory }: {
     // antes da confirmação fazia abrir uma hora uma, outra hora outra.
     if (navigator.onLine) return EMPTY;
     const cached = loadCacheForOwner<Partial<Snapshot> & { ownerId: string }>(ownerId);
-    return cached ? { ...EMPTY, ...cached, resets: cached.resets ?? [] } : EMPTY;
+    return cached ? { ...EMPTY, ...cached, resets: cached.resets ?? [],
+      extraExercises: cached.extraExercises ?? [] } : EMPTY;
   });
   const [loading, setLoading] = useState(true);
   const [offline, setOffline] = useState(false);
@@ -795,6 +803,9 @@ export default function Training({ ownerId, onGoPlans, onGoHistory }: {
   const [historyExercise, setHistoryExercise] =
     useState<{ id: number; name: string } | null>(null);
   const [swapWith, setSwapWith] = useState<string | null>(null);
+  // Busca do exercício extra ao fim do dia (flag da planilha).
+  const [addExtraOpen, setAddExtraOpen] = useState(false);
+  const [addExtraQuery, setAddExtraQuery] = useState("");
   const [closeMode, setCloseMode] = useState<DayStatus | null>(null);
   // Grade de semanas recolhível com preferência salva no aparelho
   // (como o tema): deixou aberta, amanhã abre aberta; recolhida,
@@ -837,7 +848,8 @@ export default function Training({ ownerId, onGoPlans, onGoHistory }: {
         new Promise((r) => setTimeout(r, 8000)),
       ]);
       const [plans, weeks, planDays, items, itemTechs, planOwn, exercises,
-        techniques, executions, execDays, records, execOwn, resets] = await Promise.all([
+        techniques, executions, execDays, records, execOwn, resets,
+        extraExercises] = await Promise.all([
         fetchAll<Plan>("plans"), fetchAll<Week>("plan_weeks"),
         fetchAll<PlanDay>("plan_days"), fetchAll<Item>("plan_items"),
         fetchAll<ItemTech>("plan_item_techniques"), fetchAll<PlanOwn>("plan_day_own_items"),
@@ -845,10 +857,11 @@ export default function Training({ ownerId, onGoPlans, onGoHistory }: {
         fetchAll<Execution>("executions"), fetchAll<ExecDay>("execution_days"),
         fetchAll<RecordRow>("execution_records"), fetchAll<ExecOwn>("execution_own_items"),
         fetchAll<ResetRow>("personal_record_resets"),
+        fetchAll<ExtraExercise>("execution_extra_exercises"),
       ]);
       const snap: Snapshot = {
         ownerId, plans, weeks, planDays, items, itemTechs, planOwn, exercises,
-        techniques, executions, execDays, records, execOwn, resets,
+        techniques, executions, execDays, records, execOwn, resets, extraExercises,
       };
       setData(snap);
       saveCache(snap);
@@ -856,7 +869,8 @@ export default function Training({ ownerId, onGoPlans, onGoHistory }: {
     } catch {
       const cached = loadCacheForOwner<Partial<Snapshot> & { ownerId: string }>(ownerId);
       if (cached) {
-        setData({ ...EMPTY, ...cached, resets: cached.resets ?? [] });
+        setData({ ...EMPTY, ...cached, resets: cached.resets ?? [],
+          extraExercises: cached.extraExercises ?? [] });
       }
       setOffline(true);
     } finally {
@@ -1030,10 +1044,26 @@ export default function Training({ ownerId, onGoPlans, onGoHistory }: {
     ?? weekDays.find((d) => d.status === "pending") ?? weekDays[0] ?? null;
   const weekUnlocked = isWeekUnlocked(coreDays, shownWeek);
   const planDay = data.planDays.find((d) => d.id === execDay?.plan_day_id) ?? null;
-  const dayItems = useMemo(
-    () => data.items.filter((i) => i.day_id === planDay?.id).sort((a, b) => a.position - b.position),
-    [data.items, planDay],
-  );
+  const dayItems = useMemo(() => {
+    const prescribed = data.items
+      .filter((i) => i.day_id === planDay?.id)
+      .sort((a, b) => a.position - b.position);
+    // Extras do dia entram no fim, como item sintético: registro,
+    // vídeo, histórico e celebração tratam igual ao prescrito, sem
+    // tocar a prescrição da planilha.
+    const extras: Item[] = data.extraExercises
+      .filter((x) => x.execution_day_id === execDay?.id)
+      .sort((a, b) => a.position - b.position)
+      .map((x) => ({
+        id: x.id, plan_id: execution?.plan_id ?? "", day_id: planDay?.id ?? "",
+        exercise_id: x.exercise_id, display_name: "",
+        position: 10000 + x.position, sets: 3, reps_label: "",
+        rest_min: 60, rest_max: 90, variation: "", note: "",
+        group_key: null, group_kind: null, group_rest_sec: null,
+        record_display: null, is_extra: true,
+      }));
+    return [...prescribed, ...extras];
+  }, [data.items, data.extraExercises, planDay, execDay, execution]);
   // Relógio de descanso: só na tela do exercício (folha aberta).
   // Avisa o App qual exercício está aberto e o tempo sugerido pela
   // planilha (faixa nasce no maior; bi/tri-set usa o descanso do
@@ -1083,7 +1113,8 @@ export default function Training({ ownerId, onGoPlans, onGoHistory }: {
   }, []);
 
   const dayRecords = data.records.filter((r) => r.execution_day_id === execDay?.id);
-  const recordOf = (itemId: string) => dayRecords.find((r) => r.plan_item_id === itemId) ?? null;
+  const recordOf = (itemId: string) => dayRecords.find(
+    (r) => r.plan_item_id === itemId || r.extra_exercise_id === itemId) ?? null;
   const dayOwn = data.execOwn.filter((o) => o.execution_day_id === execDay?.id)
     .sort((a, b) => a.position - b.position);
 
@@ -1262,6 +1293,86 @@ export default function Training({ ownerId, onGoPlans, onGoHistory }: {
       ? { ...d, status: "pending" as DayStatus, closed_at: null } : d);
     updateDays(next, "Dia reaberto para edição.");
     afterDayChange(next);
+  };
+
+  // ---- exercício extra ao fim do dia ----
+  // Flag da planilha (configurações da planilha, nasce ligada):
+  // desligar esconde o botão, sem apagar extra já adicionado.
+  const extraExerciseEnabled = resolveRecordDisplay(
+    [], execution ? planById.get(execution.plan_id)?.record_display : null,
+    null).extraExercise;
+  const canAddExtra = execDay !== null && canAddExtraExercise({
+    enabled: extraExerciseEnabled, weekUnlocked, dayStatus: execDay.status,
+  });
+
+  const addExtraExercise = (exercise: Exercise) => {
+    if (!execDay || !execution) return;
+    const dayExtras = data.extraExercises
+      .filter((x) => x.execution_day_id === execDay.id);
+    const row: ExtraExercise = {
+      id: crypto.randomUUID(), owner_id: data.ownerId,
+      execution_day_id: execDay.id, exercise_id: exercise.id,
+      position: dayExtras.length, created_at: new Date().toISOString(),
+    };
+    // Dia concluído reabre para o extra (continuar treinando);
+    // execução concluída volta a ativa junto.
+    const reopen = extraExerciseReopensDay(execDay.status)
+      ? { ...execDay, status: "pending" as DayStatus, closed_at: null }
+      : null;
+    const reactivate = reopen && execution.status === "completed"
+      ? { ...execution, status: "active" as ExecutionStatus,
+          updated_at: new Date().toISOString() }
+      : null;
+    mutate(
+      {
+        ...data,
+        extraExercises: [...data.extraExercises, row],
+        execDays: reopen
+          ? data.execDays.map((d) => d.id === reopen.id ? reopen : d)
+          : data.execDays,
+        executions: reactivate
+          ? data.executions.map((e) => e.id === reactivate.id ? reactivate : e)
+          : data.executions,
+      },
+      [
+        ["execution_extra_exercises", "upsert", { ...row }],
+        ...(reopen
+          ? [["execution_days", "upsert", { ...reopen }] as [string, "upsert", Record<string, unknown>]]
+          : []),
+        ...(reactivate
+          ? [["executions", "upsert", { ...reactivate }] as [string, "upsert", Record<string, unknown>]]
+          : []),
+      ],
+    );
+    if (reactivate) setFinishedExecId(null);
+    setAddExtraOpen(false);
+    setAddExtraQuery("");
+    setMessage(reopen
+      ? `${exercise.name} adicionado como extra e dia reaberto.`
+      : `${exercise.name} adicionado como extra no fim do dia.`);
+    // Abre direto o registro do extra: é para treinar agora.
+    scrollBeforeModal.current = window.scrollY;
+    setEditing([row.id]);
+  };
+
+  const removeExtraExercise = (item: Item) => {
+    const record = recordOf(item.id);
+    const name = exerciseById.get(item.exercise_id)?.name ?? "exercício";
+    if (record && !window.confirm(
+      `Remover o exercício extra ${name}? O registro dele também sai.`)) {
+      return;
+    }
+    mutate(
+      {
+        ...data,
+        extraExercises: data.extraExercises.filter((x) => x.id !== item.id),
+        records: data.records.filter((r) => r.extra_exercise_id !== item.id),
+      },
+      // Um delete só: o banco leva o registro junto (cascade) e a
+      // auditoria registra a remoção do extra.
+      [["execution_extra_exercises", "delete", { id: item.id }]],
+    );
+    setMessage(`Exercício extra ${name} removido.`);
   };
 
   // ---- progresso do dia ----
@@ -1535,6 +1646,9 @@ export default function Training({ ownerId, onGoPlans, onGoHistory }: {
                                       <span className="now-badge">Agora</span>
                                     )}
                                     {record?.status === "done" ? " ✓" : record?.status === "skipped" ? " ⏭ pulado" : record?.status === "in_progress" ? " · em andamento" : ""}
+                                    {item.is_extra && (
+                                      <span className="extra-badge">extra</span>
+                                    )}
                                   </span>
                                   <span className="item-actions" onClick={(e) => e.stopPropagation()}>
                                     {canRegister && <span className="card-chevron" aria-hidden="true">›</span>}
@@ -1550,6 +1664,10 @@ export default function Training({ ownerId, onGoPlans, onGoHistory }: {
                                         onClick: () => saveRecord(item, {
                                           status: "skipped", techniques: [], sets: [], comment: "",
                                         }),
+                                      }] : []),
+                                      ...(item.is_extra && canRegister ? [{
+                                        label: "Remover exercício extra", danger: true,
+                                        onClick: () => removeExtraExercise(item),
                                       }] : []),
                                       ...(record ? [{
                                         label: "Apagar registro", danger: true,
@@ -1633,6 +1751,51 @@ export default function Training({ ownerId, onGoPlans, onGoHistory }: {
                   </ol>
                 );
               })()}
+
+              {canAddExtra && (
+                <div className="add-extra">
+                  {!addExtraOpen ? (
+                    <button type="button" className="ghost add-extra-button"
+                      onClick={() => setAddExtraOpen(true)}>
+                      + Adicionar exercício
+                    </button>
+                  ) : (
+                    <div className="form" role="dialog"
+                      aria-label="Adicionar exercício ao dia">
+                      <label>Buscar no catálogo
+                        <input className="search" autoFocus
+                          value={addExtraQuery}
+                          onChange={(e) => setAddExtraQuery(e.target.value)}
+                          placeholder="Nome ou grupo muscular…"
+                          aria-label="Buscar exercício extra" />
+                      </label>
+                      <ul className="items add-extra-results">
+                        {data.exercises
+                          .filter((exercise) => {
+                            const q = normalizeText(addExtraQuery.trim());
+                            return q === ""
+                              || normalizeText(exercise.name).includes(q)
+                              || normalizeText(exercise.muscle_group).includes(q);
+                          })
+                          .slice(0, 30)
+                          .map((exercise) => (
+                            <li key={exercise.id}>
+                              <button type="button" className="ghost add-extra-option"
+                                onClick={() => addExtraExercise(exercise)}>
+                                {exercise.name}
+                                <span className="hint"> · {exercise.muscle_group}</span>
+                              </button>
+                            </li>
+                          ))}
+                      </ul>
+                      <button type="button" className="ghost"
+                        onClick={() => { setAddExtraOpen(false); setAddExtraQuery(""); }}>
+                        Cancelar
+                      </button>
+                    </div>
+                  )}
+                </div>
+              )}
 
               {dayOwn.length > 0 && (
                 <ul className="items">
@@ -1799,16 +1962,17 @@ export default function Training({ ownerId, onGoPlans, onGoHistory }: {
     const rows: RecordRow[] = entries.map(({ item, payload }) => ({
       id: recordOf(item.id)?.id ?? crypto.randomUUID(),
       owner_id: data.ownerId, execution_day_id: execDay.id,
-      plan_item_id: item.id, exercise_id: item.exercise_id,
+      plan_item_id: item.is_extra ? null : item.id,
+      extra_exercise_id: item.is_extra ? item.id : null,
+      exercise_id: item.exercise_id,
       status: payload.status, techniques: payload.techniques,
       sets: payload.sets, comment: payload.comment,
       recorded_on: todayIso(), updated_at: new Date().toISOString(),
     }));
-    const rowByItem = new Map(rows.map((r) => [r.plan_item_id, r]));
+    const rowById = new Map(rows.map((r) => [r.id, r]));
     const records = [
-      ...data.records.map((r) => rowByItem.get(r.plan_item_id) ?? r),
-      ...rows.filter((r) => !data.records.some((x) => x.plan_item_id === r.plan_item_id
-        && x.execution_day_id === execDay.id)),
+      ...data.records.map((r) => rowById.get(r.id) ?? r),
+      ...rows.filter((r) => !data.records.some((x) => x.id === r.id)),
     ];
     // Todos os exercícios encerrados: os registros já estão salvos
     // e o modal de celebração pede a confirmação do dia (29/12/2026).
@@ -1817,7 +1981,10 @@ export default function Training({ ownerId, onGoPlans, onGoHistory }: {
     const autoComplete = dayAutoCompletes(
       execDay.status, dayItems.map((i) => i.id),
       records.filter((r) => r.execution_day_id === execDay.id)
-        .map((r) => ({ planItemId: r.plan_item_id, status: r.status })));
+        .map((r) => ({
+          planItemId: r.plan_item_id ?? r.extra_exercise_id ?? "",
+          status: r.status,
+        })));
     mutate({ ...data, records }, rows.map((row) =>
       ["execution_records", "upsert", { ...row }] as [string, "upsert", Record<string, unknown>]));
     if (!autoComplete) return;

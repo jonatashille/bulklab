@@ -2,7 +2,8 @@
 // montagem, em dois níveis decididos por Jonatas em 27/12/2026:
 // - por planilha: vídeo do exercício, vídeo da técnica, descrição da
 //   técnica, comentário, carga máxima, sugestão da última vez, descanso
-//   sugerido, copiar série anterior e série extra;
+//   sugerido, copiar série anterior, série extra e adicionar exercício
+//   extra ao fim do dia (29/12/2026, nasce ligado);
 // - por exercício: editar técnicas feitas, adicionar queda, outro
 //   lado e aquecimento. As quedas prescritas na técnica sempre
 //   aparecem no registro; o interruptor controla só o botão de
@@ -25,11 +26,12 @@ export const RECORD_FIELD_LABELS = {
     techniqueVideo: "Vídeo da técnica",
     personalRecord: "Carga máxima de referência",
     restHint: "Descanso entre séries",
+    extraExercise: "Adicionar exercício ao dia",
 };
 export const PLAN_RECORD_FIELDS = [
     "exerciseVideo", "techniqueVideo", "techniqueInfo", "comment",
     "personalRecord", "lastSuggestion", "restHint", "copyPrevious",
-    "extraSet",
+    "extraSet", "extraExercise",
 ];
 export const EXERCISE_RECORD_FIELDS = [
     "editTechniques", "drops", "otherSide", "warmup",
@@ -74,6 +76,7 @@ export function defaultRecordDisplay(techniques, exerciseName = "") {
         techniqueVideo: true,
         personalRecord: false,
         restHint: false,
+        extraExercise: true,
     };
 }
 /** Padrão dos campos de planilha, sem depender de um exercício. */
@@ -88,6 +91,7 @@ export function defaultPlanRecordDisplay() {
         techniqueVideo: true,
         personalRecord: false,
         restHint: false,
+        extraExercise: true,
     };
 }
 const applyFields = (config, fields, overrides) => {

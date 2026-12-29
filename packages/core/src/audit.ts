@@ -13,7 +13,8 @@ export type AuditAction =
   | "execution_resumed" | "plan_created" | "model_created"
   | "model_published" | "model_edited"
   | "plan_deleted" | "model_deleted" | "record_deleted"
-  | "maximum_reset";
+  | "maximum_reset" | "extra_exercise_added"
+  | "extra_exercise_deleted";
 
 export type AuditFeature = "acessos" | "modelos" | "planilhas" | "exclusoes";
 export type AuditSeverity = "normal" | "atencao" | "critico";
@@ -64,6 +65,8 @@ export const AUDIT_ACTION_META: Record<AuditAction, AuditActionMeta> = {
   model_deleted: { feature: "exclusoes", severity: "critico" },
   record_deleted: { feature: "exclusoes", severity: "critico" },
   maximum_reset: { feature: "exclusoes", severity: "critico" },
+  extra_exercise_added: { feature: "planilhas", severity: "normal" },
+  extra_exercise_deleted: { feature: "exclusoes", severity: "critico" },
 };
 
 /** Meta da ação; ação desconhecida (banco mais novo) cai em normal. */
@@ -289,6 +292,18 @@ export function auditSummary(event: AuditEvent): string {
       const when = recordedOn ? ` de ${fmtIsoDate(recordedOn)}` : "";
       const where = plan ? ` (${plan})` : "";
       return `${who} apagou o registro de ${item}${when}${where}`;
+    }
+    case "extra_exercise_added": {
+      const plan = detailText(event, "plan_name");
+      return plan
+        ? `${who} adicionou o exercício extra ${item} ao dia (${plan})`
+        : `${who} adicionou o exercício extra ${item} ao dia`;
+    }
+    case "extra_exercise_deleted": {
+      const plan = detailText(event, "plan_name");
+      return plan
+        ? `${who} removeu o exercício extra ${item} do dia (${plan})`
+        : `${who} removeu o exercício extra ${item} do dia`;
     }
     case "maximum_reset": {
       const combo = detailText(event, "combo_label");

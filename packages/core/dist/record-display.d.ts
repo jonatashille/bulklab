@@ -1,5 +1,5 @@
 import { type PrescribedTechnique } from "./plans.js";
-export type PlanRecordField = "extraSet" | "copyPrevious" | "lastSuggestion" | "comment" | "exerciseVideo" | "techniqueInfo" | "techniqueVideo" | "personalRecord" | "restHint";
+export type PlanRecordField = "extraSet" | "copyPrevious" | "lastSuggestion" | "comment" | "exerciseVideo" | "techniqueInfo" | "techniqueVideo" | "personalRecord" | "restHint" | "extraExercise";
 export type ExerciseRecordField = "drops" | "otherSide" | "warmup" | "editTechniques";
 export type RecordField = PlanRecordField | ExerciseRecordField;
 export type RecordDisplayConfig = Record<RecordField, boolean>;

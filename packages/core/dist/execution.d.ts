@@ -260,6 +260,20 @@ export declare function dayAutoCompletes(dayStatus: DayStatus, itemIds: string[]
     planItemId: string;
     status: RecordStatus;
 }[]): boolean;
+/**
+ * Exercício extra ao fim do dia (29/12/2026): fora da prescrição,
+ * adicionado no treino quando a flag da planilha está ligada. Dia
+ * pendente recebe direto; dia já concluído reabre para o extra
+ * (continuar treinando), sem apagar celebração nem registro. Dia
+ * pulado/incompleto e semana bloqueada não recebem extra.
+ */
+export declare function canAddExtraExercise(input: {
+    enabled: boolean;
+    weekUnlocked: boolean;
+    dayStatus: DayStatus;
+}): boolean;
+/** Adicionar extra num dia concluído reabre o dia. */
+export declare function extraExerciseReopensDay(dayStatus: DayStatus): boolean;
 export type CelebrationLevel = "day" | "week" | "plan";
 /**
  * Qual celebração mostrar quando um dia é concluído (29/12/2026):

@@ -12,14 +12,16 @@ const tech = (name: string, kind: string, params: Record<string, unknown> = {}):
 });
 
 describe("padrão derivado da técnica", () => {
-  it("sem técnica: só o essencial e o botão de vídeo do exercício", () => {
-    // Vídeo nasce ligado (29/12/2026): botão dentro da folha de
-    // registro, não só no card. O resto continua desligado.
+  it("sem técnica: só o essencial, vídeo e exercício extra ao dia", () => {
+    // Vídeo e adicionar exercício ao dia nascem ligados (29/12/2026).
+    // O resto continua desligado.
     const config = defaultRecordDisplay([], "Supino Reto");
     expect(config.exerciseVideo).toBe(true);
     expect(config.techniqueVideo).toBe(true);
+    expect(config.extraExercise).toBe(true);
     expect(RECORD_FIELDS
-      .filter((f) => f !== "exerciseVideo" && f !== "techniqueVideo")
+      .filter((f) => f !== "exerciseVideo" && f !== "techniqueVideo"
+        && f !== "extraExercise")
       .every((f) => config[f] === false)).toBe(true);
   });
 
@@ -81,7 +83,7 @@ describe("níveis da configuração", () => {
     expect(PLAN_RECORD_FIELDS).toEqual([
       "exerciseVideo", "techniqueVideo", "techniqueInfo", "comment",
       "personalRecord", "lastSuggestion", "restHint", "copyPrevious",
-      "extraSet",
+      "extraSet", "extraExercise",
     ]);
     expect(EXERCISE_RECORD_FIELDS).toEqual([
       "editTechniques", "drops", "otherSide", "warmup",
@@ -123,6 +125,16 @@ describe("configuração em dois níveis", () => {
     expect(planRecordDisplayOverrides({
       ...defaultPlanRecordDisplay(), exerciseVideo: false,
     })).toEqual({ exerciseVideo: false });
+  });
+
+  it("adicionar exercício ao dia nasce ligado e a planilha pode desligar", () => {
+    expect(resolveRecordDisplay([], null, null, "Supino").extraExercise).toBe(true);
+    expect(defaultPlanRecordDisplay().extraExercise).toBe(true);
+    expect(resolveRecordDisplay([], { extraExercise: false }, null).extraExercise)
+      .toBe(false);
+    expect(planRecordDisplayOverrides({
+      ...defaultPlanRecordDisplay(), extraExercise: false,
+    })).toEqual({ extraExercise: false });
   });
 
   it("planilha pode desligar a descrição da técnica", () => {

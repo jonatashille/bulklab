@@ -2,7 +2,8 @@
 // montagem, em dois níveis decididos por Jonatas em 27/12/2026:
 // - por planilha: vídeo do exercício, vídeo da técnica, descrição da
 //   técnica, comentário, carga máxima, sugestão da última vez, descanso
-//   sugerido, copiar série anterior e série extra;
+//   sugerido, copiar série anterior, série extra e adicionar exercício
+//   extra ao fim do dia (29/12/2026, nasce ligado);
 // - por exercício: editar técnicas feitas, adicionar queda, outro
 //   lado e aquecimento. As quedas prescritas na técnica sempre
 //   aparecem no registro; o interruptor controla só o botão de
@@ -16,7 +17,7 @@ import { techniqueRecordFields, type PrescribedTechnique } from "./plans.js";
 export type PlanRecordField =
   | "extraSet" | "copyPrevious" | "lastSuggestion" | "comment"
   | "exerciseVideo" | "techniqueInfo" | "techniqueVideo"
-  | "personalRecord" | "restHint";
+  | "personalRecord" | "restHint" | "extraExercise";
 
 export type ExerciseRecordField =
   | "drops" | "otherSide" | "warmup" | "editTechniques";
@@ -49,12 +50,13 @@ export const RECORD_FIELD_LABELS: Record<RecordField, string> = {
   techniqueVideo: "Vídeo da técnica",
   personalRecord: "Carga máxima de referência",
   restHint: "Descanso entre séries",
+  extraExercise: "Adicionar exercício ao dia",
 };
 
 export const PLAN_RECORD_FIELDS: PlanRecordField[] = [
   "exerciseVideo", "techniqueVideo", "techniqueInfo", "comment",
   "personalRecord", "lastSuggestion", "restHint", "copyPrevious",
-  "extraSet",
+  "extraSet", "extraExercise",
 ];
 
 export const EXERCISE_RECORD_FIELDS: ExerciseRecordField[] = [
@@ -107,6 +109,7 @@ export function defaultRecordDisplay(
     techniqueVideo: true,
     personalRecord: false,
     restHint: false,
+    extraExercise: true,
   };
 }
 
@@ -122,6 +125,7 @@ export function defaultPlanRecordDisplay(): Record<PlanRecordField, boolean> {
     techniqueVideo: true,
     personalRecord: false,
     restHint: false,
+    extraExercise: true,
   };
 }
 

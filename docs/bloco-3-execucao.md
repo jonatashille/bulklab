@@ -683,3 +683,12 @@ Correções:
    Histórico (que só anota "treino de X" quando o registro foi
    feito em dia diferente do planejado). O `day_key` continua sendo
    a identidade do dia na planilha; só não é o rótulo exibido.
+4. **Exercício extra ao fim do dia (29/12/2026)**: flag "Adicionar
+   exercício ao dia" nas configurações da planilha, nascendo
+   ligada. Botão "+ Adicionar exercício" no fim da lista do dia,
+   busca no catálogo por nome/grupo, card extra com selo "extra" e
+   registro aberto direto. Conta no progresso, volume, histórico,
+   máxima e celebração como registro feito; dia concluído reabre
+   para receber o extra. Remover pelo menu do card, com
+   confirmação se já tiver registro. Migração
+   `20251229000005_exercicio_extra_dia.sql`.

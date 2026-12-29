@@ -26,7 +26,7 @@ describe("criticidade e funcionalidade por ação", () => {
         const normal = [
             "plan_cloned", "execution_started", "execution_paused",
             "execution_resumed", "plan_created", "model_created",
-            "model_published", "model_edited",
+            "model_published", "model_edited", "extra_exercise_added",
         ];
         for (const action of normal) {
             expect(AUDIT_ACTION_META[action].severity).toBe("normal");
@@ -50,6 +50,7 @@ describe("criticidade e funcionalidade por ação", () => {
     it("crítico: excluir, apagar registro e reset de máxima", () => {
         const critical = [
             "plan_deleted", "model_deleted", "record_deleted", "maximum_reset",
+            "extra_exercise_deleted",
         ];
         for (const action of critical) {
             expect(AUDIT_ACTION_META[action]).toEqual({
@@ -186,6 +187,22 @@ describe("frase legível do evento", () => {
         expect(auditSummary(event({
             action: "maximum_reset", itemName: "Supino Reto",
         }))).toBe("Jonatas Hille resetou a máxima de Supino Reto");
+        expect(auditSummary(event({
+            action: "extra_exercise_added", itemName: "Rosca Direta",
+            details: { plan_name: "Protocol Black - Jonatas" },
+        }))).toBe("Jonatas Hille adicionou o exercício extra Rosca Direta "
+            + "ao dia (Protocol Black - Jonatas)");
+        expect(auditSummary(event({
+            action: "extra_exercise_added", itemName: "Rosca Direta",
+        }))).toBe("Jonatas Hille adicionou o exercício extra Rosca Direta ao dia");
+        expect(auditSummary(event({
+            action: "extra_exercise_deleted", itemName: "Rosca Direta",
+            details: { plan_name: "Protocol Black - Jonatas" },
+        }))).toBe("Jonatas Hille removeu o exercício extra Rosca Direta "
+            + "do dia (Protocol Black - Jonatas)");
+        expect(auditSummary(event({
+            action: "extra_exercise_deleted", itemName: "Rosca Direta",
+        }))).toBe("Jonatas Hille removeu o exercício extra Rosca Direta do dia");
     });
     it("quem fez sem nome cai no e-mail; sem conta, Alguém", () => {
         expect(auditActorLabel(event({ actorName: "  " })))

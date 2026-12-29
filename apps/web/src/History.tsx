@@ -37,7 +37,7 @@ export interface HistoryExecDay {
 }
 export interface HistoryRecordRow {
   id: string; owner_id: string; execution_day_id: string;
-  plan_item_id: string; exercise_id: number; status: RecordStatus;
+  plan_item_id: string | null; extra_exercise_id?: string | null; exercise_id: number; status: RecordStatus;
   techniques: { id: number; name: string; kind: string; params: Record<string, unknown> }[];
   sets: RecordedSet[]; comment: string; recorded_on: string;
   updated_at: string;

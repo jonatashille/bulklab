@@ -302,3 +302,34 @@ homologação antes do próximo:
   edição seguindo o padrão atual (convidado aprovado edita só as
   colunas de vídeo) e conferência embutida. As colunas antigas
   seguem espelhando o YouTube.
+
+## Exercício extra ao fim do dia (29/12/2026)
+
+- Pedido do dono durante o treino: no painel antigo dava para
+  adicionar exercício adicional ao fim do dia, fora da prescrição;
+  no app só havia série extra dentro do exercício. A opção virou
+  flag nas **configurações da planilha** — "Adicionar exercício ao
+  dia", na mesma tela dos campos por planilha — e **nasce ligada**,
+  para a planilha dele enxergar a opção sem caçar configuração.
+  Desligar esconde o botão, sem apagar extra já adicionado.
+- No dia do treino, botão **"+ Adicionar exercício"** no fim da
+  lista abre busca no catálogo (nome ou grupo muscular); escolher
+  entra como card extra no fim do dia, com selo "extra", e abre
+  direto o registro (3 séries, descanso 60–90s). Registro normal:
+  séries/reps/carga, técnicas conforme a configuração, comentário,
+  vídeo e descanso; histórico, máxima, volume, progresso e
+  celebração contam o extra como registro feito.
+- Dia já concluído recebe extra reabrindo (continuar treinando);
+  execução concluída volta a ativa junto. Dia pulado/incompleto e
+  semana bloqueada não recebem. Remover o extra pelo menu do card
+  pede confirmação se já tiver registro; prescrito não se apaga
+  por esse caminho.
+- Banco: tabela `execution_extra_exercises` (dono, dia, exercício,
+  posição) e `execution_records.extra_exercise_id` — registro
+  aponta para o item prescrito OU para o extra, nunca os dois.
+  O extra mora na execução, não na planilha: clonar, publicar
+  modelo e outras execuções não enxergam, e a prescrição não muda.
+  Offline entra na fila como o resto (apagar o extra tira o
+  registro pendente dele da fila). Auditoria pelo banco: adicionar
+  é normal em Planilhas, remover é crítico em Exclusões, sem
+  duplicar o evento de apagar registro na cascata.

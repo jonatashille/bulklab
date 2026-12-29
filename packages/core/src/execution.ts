@@ -610,6 +610,27 @@ export function dayAutoCompletes(
     records.some((r) => r.planItemId === itemId && isRecordConcluded(r.status)));
 }
 
+/**
+ * Exercício extra ao fim do dia (29/12/2026): fora da prescrição,
+ * adicionado no treino quando a flag da planilha está ligada. Dia
+ * pendente recebe direto; dia já concluído reabre para o extra
+ * (continuar treinando), sem apagar celebração nem registro. Dia
+ * pulado/incompleto e semana bloqueada não recebem extra.
+ */
+export function canAddExtraExercise(input: {
+  enabled: boolean;
+  weekUnlocked: boolean;
+  dayStatus: DayStatus;
+}): boolean {
+  return input.enabled && input.weekUnlocked
+    && (input.dayStatus === "pending" || input.dayStatus === "completed");
+}
+
+/** Adicionar extra num dia concluído reabre o dia. */
+export function extraExerciseReopensDay(dayStatus: DayStatus): boolean {
+  return dayStatus === "completed";
+}
+
 export type CelebrationLevel = "day" | "week" | "plan";
 
 /**
@@ -761,7 +782,13 @@ export function orderSyncOps(queue: SyncOp[]): SyncOp[] {
  */
 export function enqueueOp(queue: SyncOp[], op: SyncOp): SyncOp[] {
   const rowId = op.row.id;
-  const rest = queue.filter((q) => !(q.table === op.table && q.row.id === rowId));
+  const rest = queue.filter((q) => !(q.table === op.table && q.row.id === rowId)
+    // Apagar o exercício extra leva o registro dele junto no banco
+    // (cascade): upsert pendente desse registro não pode sobrar na
+    // fila, senão sincroniza apontando para um extra que não existe.
+    && !(op.table === "execution_extra_exercises" && op.kind === "delete"
+      && q.table === "execution_records"
+      && q.row.extra_exercise_id === rowId));
   return orderSyncOps([...rest, op]);
 }
 

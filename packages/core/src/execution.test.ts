@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   addDays, chooseActiveExecution, cleanSets, clusterReading, copyPreviousSeries,
-  celebrationLevel, countedSets, displayDayKey, dayAutoCompletes, dequeueOp, enqueueOp, ensureOtherSidePerSet,
+  canAddExtraExercise, celebrationLevel, countedSets, displayDayKey, dayAutoCompletes, dequeueOp, enqueueOp, ensureOtherSidePerSet, extraExerciseReopensDay,
   initialSets, initialTrainingDay, orderSyncOps, resolveTrainingExecution,
   isExecutionFinished, isRecordComplete, isRecordConcluded, isWeekClosed, isWeekUnlocked,
   ladderMetric, ladderShownSteps, ladderTotal, lastRecordFor, maxLoad,
@@ -505,6 +505,56 @@ describe("dia fecha sozinho", () => {
     expect(dayAutoCompletes("completed", ["a", "b"], records)).toBe(false);
     expect(dayAutoCompletes("skipped", ["a", "b"], records)).toBe(false);
     expect(dayAutoCompletes("incomplete", ["a", "b"], records)).toBe(false);
+  });
+});
+
+describe("exercício extra ao fim do dia", () => {
+  it("flag ligada e semana aberta: pendente e concluído recebem", () => {
+    expect(canAddExtraExercise(
+      { enabled: true, weekUnlocked: true, dayStatus: "pending" })).toBe(true);
+    expect(canAddExtraExercise(
+      { enabled: true, weekUnlocked: true, dayStatus: "completed" })).toBe(true);
+    expect(extraExerciseReopensDay("completed")).toBe(true);
+    expect(extraExerciseReopensDay("pending")).toBe(false);
+  });
+  it("flag desligada, semana bloqueada ou dia pulado/incompleto: não", () => {
+    expect(canAddExtraExercise(
+      { enabled: false, weekUnlocked: true, dayStatus: "pending" })).toBe(false);
+    expect(canAddExtraExercise(
+      { enabled: true, weekUnlocked: false, dayStatus: "pending" })).toBe(false);
+    expect(canAddExtraExercise(
+      { enabled: true, weekUnlocked: true, dayStatus: "skipped" })).toBe(false);
+    expect(canAddExtraExercise(
+      { enabled: true, weekUnlocked: true, dayStatus: "incomplete" })).toBe(false);
+    expect(extraExerciseReopensDay("skipped")).toBe(false);
+  });
+  it("extra conta para fechar o dia como item do dia", () => {
+    const records = [
+      { planItemId: "a", status: "done" as const },
+      { planItemId: "extra-1", status: "done" as const },
+    ];
+    expect(dayAutoCompletes("pending", ["a", "extra-1"], records)).toBe(true);
+    expect(dayAutoCompletes("pending", ["a", "extra-1"], [records[0]])).toBe(false);
+  });
+  it("apagar extra offline tira o registro pendente dele da fila", () => {
+    const extra: SyncOp = {
+      id: "extra", table: "execution_extra_exercises", kind: "upsert",
+      row: { id: "extra-1" }, queuedAt: 1,
+    };
+    const record: SyncOp = {
+      id: "registro", table: "execution_records", kind: "upsert",
+      row: { id: "rec-1", extra_exercise_id: "extra-1" }, queuedAt: 2,
+    };
+    const other: SyncOp = {
+      id: "outro", table: "execution_records", kind: "upsert",
+      row: { id: "rec-2", plan_item_id: "a" }, queuedAt: 3,
+    };
+    const del: SyncOp = {
+      id: "del-extra", table: "execution_extra_exercises", kind: "delete",
+      row: { id: "extra-1" }, queuedAt: 4,
+    };
+    expect(enqueueOp([extra, record, other], del).map((q) => q.id))
+      .toEqual(["outro", "del-extra"]);
   });
 });
 

@@ -978,3 +978,15 @@ li.card { padding: 8px 8px 8px 16px; }
 @media (min-width: 640px) {
   .video-choice-overlay { align-items: center; }
 }
+
+/* Exercício extra ao fim do dia: selo discreto e busca no catálogo. */
+.extra-badge { display: inline-block; margin-left: 8px; padding: 1px 8px;
+  border-radius: 999px; border: 1px solid var(--border-strong);
+  color: var(--muted); font-size: .75rem; font-weight: 700;
+  vertical-align: 2px; }
+.add-extra { margin-top: 14px; }
+.add-extra-button { width: 100%; padding: 14px; border-radius: 14px;
+  border: 1px dashed var(--border-strong); font-weight: 700; }
+.add-extra-results { max-height: 320px; overflow-y: auto; }
+.add-extra-option { width: 100%; text-align: left; padding: 12px;
+  border-radius: 12px; }
