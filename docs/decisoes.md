@@ -155,3 +155,23 @@ homologação antes do próximo:
   ser limpa/ignorada: os dados reais vêm do painel pessoal. A
   migração é no-op num banco sem essa planilha do admin (produção) e
   idempotente pelo comentário-marcador.
+
+## Limpeza + ensaio de migração na homologação (29/12/2026)
+
+- Pedido do dono: ambiente real ainda em homologação para validar nos
+  treinos desta e da próxima semana, antes da virada definitiva.
+- Migração `20251229000001_limpeza_e_migracao_ensaio.sql`: apaga
+  todos os dados de treino do dono na homologação (massa de teste,
+  planilhas próprias/clonadas, registros e resets de máxima),
+  deixando só os modelos de seed e o catálogo; convites/admin e
+  dados de outro usuário intactos. No-op em banco novo/produção e
+  idempotente depois do ensaio.
+- Clona o modelo Protocol Black como **"Protocol Black - Jonatas"**
+  e copia os dados reais do painel pessoal: execução ativa desde
+  20/12/2026, 72 dias (7 concluídos, 2 pulados com motivo, 63
+  pendentes), 67 registros, 2 itens de aeróbico, troca de dias das
+  semanas 1 e 2 como datas planejadas trocadas, comentários e
+  exercícios extras como itens no fim do dia.
+- O painel pessoal continua oficial até a virada; a homologação é
+  ensaio de validação. Na virada, recopiar/conferir o que tiver
+  sido registrado nos dois lados.
