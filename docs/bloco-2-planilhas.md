@@ -129,3 +129,25 @@ nome ("uma hora abre uma, outra hora abre outra"):
   (`20251228000006_reparo_execucao_em_uso.sql`): ativa zerada com
   pausada com registro na mesma planilha troca o "em uso" para a
   registrada, e modelo de seed sem registro volta a ser modelo.
+
+## Modelo em branco e data do Histórico (28/12/2026, noite)
+
+- **"Protocol Black" em branco que não apagava**: era o modelo de
+  seed com uma execução pausada sem registro. A lista promovia
+  qualquer execução pausada a "planilha com treino"
+  (`planHasTraining` no core) e o modelo caía em "Minhas
+  planilhas", mas modelo não exclui — clicava e ela ficava lá.
+  Correção: pausada zerada não é treino (registro ou execução
+  ativa/concluída é); migração
+  `20251228000007_modelo_sem_treino.sql` arquiva execução não
+  ativa zerada de modelo, sem apagar nada. Planilha própria vazia
+  continua em Minhas e pode ser excluída.
+- **Data do Histórico ainda lida como errada**: o título já era a
+  data real com o dia certo ("27/12/2026 · Domingo"), mas o
+  subtítulo "dia da planilha: Segunda-feira" logo abaixo lia como
+  rótulo da data. Agora o dia da planilha só aparece quando difere
+  do dia real, como "treino de Segunda-feira da planilha". E o PWA
+  atualiza sozinho ao abrir/voltar (service worker sem cache HTTP,
+  `updateViaCache: "none"`, recarrega uma vez quando a versão nova
+  assume, `_headers` com no-cache para sw.js/index) — ninguém
+  precisa limpar cache na mão para receber correção.

@@ -1,7 +1,7 @@
 // Service worker do BulkLab: app shell em cache para abrir offline
 // depois do primeiro acesso. Só a própria origem — chamadas à API e
 // ao banco nunca passam pelo cache (a fila offline do app cuida disso).
-const CACHE = "bulklab-v3";
+const CACHE = "bulklab-v4";
 const SHELL = [
   "/",
   "/manifest.webmanifest",
@@ -42,7 +42,7 @@ self.addEventListener("fetch", (event) => {
   // Navegação: rede primeiro (versão nova quando houver), cache offline.
   if (event.request.mode === "navigate") {
     event.respondWith(
-      fetch(event.request)
+      fetch(event.request, { cache: "no-store" })
         .then((res) => {
           const copy = res.clone();
           caches.open(CACHE).then((c) => c.put("/", copy));

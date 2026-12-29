@@ -4,7 +4,7 @@ import {
   RECORD_FIELD_LABELS, dayFocusLabel, defaultPlanRecordDisplay,
   exerciseRecordDisplayOverrides, filterExercises, muscleGroups,
   canStartPlan, chooseActiveExecution, isPlanNameTaken, orderPlansActiveFirst,
-  canDeletePlan, planListSection,
+  canDeletePlan, planHasTraining, planListSection,
   planRecordDisplayOverrides, planWarnings, suggestUniquePlanName,
   prescriptionLabel, techniqueTagLabel,
   resolveRecordDisplay, validatePrescription, withTechniqueParamDefaults,
@@ -210,14 +210,14 @@ export default function Plans({ ownerId, onGoTraining }: {
   // Planilha com treino (execução viva/concluída ou registro) nunca
   // some de "Minhas planilhas", mesmo com dado antigo marcando
   // modelo/arquivada — era o sumiço das semanas registradas.
-  const planHasTraining = (planId: string): boolean =>
-    executionsOf(planId).some((e) =>
-      e.status === "active" || e.status === "paused"
-      || e.status === "completed" || recordsOfExecution(e.id) > 0);
+  const planHasTrainingOf = (planId: string): boolean =>
+    planHasTraining(executionsOf(planId).map((e) => ({
+      status: e.status, recordCount: recordsOfExecution(e.id),
+    })));
   const sectionOf = (target: Plan) => planListSection(
     { kind: planKind(target), archivedAt: target.archived_at ?? null,
       deletedAt: target.deleted_at ?? null },
-    planHasTraining(target.id));
+    planHasTrainingOf(target.id));
   const executionWeek = (execution: Execution): number | null => {
     const ownDays = executionDays.filter((d) => d.execution_id === execution.id);
     if (ownDays.length === 0) return null;
@@ -453,12 +453,13 @@ export default function Plans({ ownerId, onGoTraining }: {
     const target = deleteTarget;
     if (!target) return;
     if (!canDeletePlan(
-      { kind: planHasTraining(target.id) ? "own" : planKind(target),
-        deletedAt: target.deleted_at ?? null },
+      { kind: planKind(target), deletedAt: target.deleted_at ?? null },
       activeExecution?.plan_id === target.id)) {
       setMessage(activeExecution?.plan_id === target.id
         ? "Pause a execução em uso antes de excluir a planilha."
-        : "Esta planilha não pode ser excluída.");
+        : isModel(target)
+          ? "Modelo não se exclui: ele fica em Modelos, só para ver a prescrição."
+          : "Esta planilha não pode ser excluída.");
       setDeleteTarget(null);
       return;
     }
@@ -640,7 +641,7 @@ export default function Plans({ ownerId, onGoTraining }: {
 
 
   const planActions = (target: Plan) => {
-    if (isModel(target) && !planHasTraining(target.id)) {
+    if (isModel(target) && !planHasTrainingOf(target.id)) {
       return target.availability === "unavailable" ? [] : [
         { label: "Criar minha planilha",
           onClick: () => openNameModal({ kind: "from-model", plan: target }) },
@@ -858,7 +859,7 @@ export default function Plans({ ownerId, onGoTraining }: {
 
   const renderExecutionPanel = () => {
     if (!plan) return null;
-    if (isModel(plan) && !planHasTraining(plan.id)) {
+    if (isModel(plan) && !planHasTrainingOf(plan.id)) {
       return plan.availability === "unavailable" ? null : (
         <div className="card">
           <h3>Modelo</h3>

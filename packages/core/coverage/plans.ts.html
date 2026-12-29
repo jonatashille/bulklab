@@ -25,28 +25,28 @@
             <div class='fl pad1y space-right2'>
                 <span class="strong">100% </span>
                 <span class="quiet">Statements</span>
-                <span class='fraction'>265/265</span>
+                <span class='fraction'>271/271</span>
             </div>
         
             
             <div class='fl pad1y space-right2'>
                 <span class="strong">100% </span>
                 <span class="quiet">Branches</span>
-                <span class='fraction'>145/145</span>
+                <span class='fraction'>149/149</span>
             </div>
         
             
             <div class='fl pad1y space-right2'>
                 <span class="strong">100% </span>
                 <span class="quiet">Functions</span>
-                <span class='fraction'>28/28</span>
+                <span class='fraction'>29/29</span>
             </div>
         
             
             <div class='fl pad1y space-right2'>
                 <span class="strong">100% </span>
                 <span class="quiet">Lines</span>
-                <span class='fraction'>265/265</span>
+                <span class='fraction'>271/271</span>
             </div>
         
             
@@ -532,7 +532,25 @@
 <a name='L467'></a><a href='#L467'>467</a>
 <a name='L468'></a><a href='#L468'>468</a>
 <a name='L469'></a><a href='#L469'>469</a>
-<a name='L470'></a><a href='#L470'>470</a></td><td class="line-coverage quiet"><span class="cline-any cline-neutral">&nbsp;</span>
+<a name='L470'></a><a href='#L470'>470</a>
+<a name='L471'></a><a href='#L471'>471</a>
+<a name='L472'></a><a href='#L472'>472</a>
+<a name='L473'></a><a href='#L473'>473</a>
+<a name='L474'></a><a href='#L474'>474</a>
+<a name='L475'></a><a href='#L475'>475</a>
+<a name='L476'></a><a href='#L476'>476</a>
+<a name='L477'></a><a href='#L477'>477</a>
+<a name='L478'></a><a href='#L478'>478</a>
+<a name='L479'></a><a href='#L479'>479</a>
+<a name='L480'></a><a href='#L480'>480</a>
+<a name='L481'></a><a href='#L481'>481</a>
+<a name='L482'></a><a href='#L482'>482</a>
+<a name='L483'></a><a href='#L483'>483</a>
+<a name='L484'></a><a href='#L484'>484</a>
+<a name='L485'></a><a href='#L485'>485</a>
+<a name='L486'></a><a href='#L486'>486</a>
+<a name='L487'></a><a href='#L487'>487</a>
+<a name='L488'></a><a href='#L488'>488</a></td><td class="line-coverage quiet"><span class="cline-any cline-neutral">&nbsp;</span>
 <span class="cline-any cline-neutral">&nbsp;</span>
 <span class="cline-any cline-neutral">&nbsp;</span>
 <span class="cline-any cline-neutral">&nbsp;</span>
@@ -953,6 +971,24 @@
 <span class="cline-any cline-neutral">&nbsp;</span>
 <span class="cline-any cline-neutral">&nbsp;</span>
 <span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-yes">1x</span>
+<span class="cline-any cline-yes">6x</span>
+<span class="cline-any cline-yes">6x</span>
+<span class="cline-any cline-yes">6x</span>
+<span class="cline-any cline-yes">6x</span>
+<span class="cline-any cline-yes">6x</span>
 <span class="cline-any cline-neutral">&nbsp;</span>
 <span class="cline-any cline-neutral">&nbsp;</span>
 <span class="cline-any cline-neutral">&nbsp;</span>
@@ -1423,9 +1459,27 @@ export function orderPlansActiveFirst&lt;T extends { id: string }&gt;(
 /** Seção da lista de planilhas onde a planilha aparece. */
 export type PlanListSection = "own" | "model" | "archived" | "hidden";
 &nbsp;
+export interface PlanExecutionLike {
+  status: string;
+  recordCount: number;
+}
+&nbsp;
 /**
- * Onde a planilha aparece na lista. Planilha com treino (execução
- * ativa/pausada/concluída ou registro) NUNCA some da lista principal:
+ * A planilha tem treino de verdade? Registro feito/em andamento ou
+ * execução ativa/concluída. Execução pausada ZERADA não conta: era o
+ * modelo de seed com uma execução pausada sem registro aparecendo em
+ * "Minhas planilhas" como planilha em branco que não apagava.
+ */
+export function planHasTraining(
+  executions: PlanExecutionLike[],
+): boolean {
+  return executions.some((e) =&gt;
+    e.recordCount &gt; 0 || e.status === "active" || e.status === "completed");
+}
+&nbsp;
+/**
+ * Onde a planilha aparece na lista. Planilha com treino (registro ou
+ * execução ativa/concluída) NUNCA some da lista principal:
  * mesmo que um dado antigo a marque como modelo ou arquivada, ela é
  * planilha da pessoa e fica em "Minhas planilhas", com a execução
  * acessível. Sem treino, vale o tipo: modelo em "Modelos", própria
@@ -1477,7 +1531,7 @@ export function canDeletePlan(
             <div class='footer quiet pad2 space-top1 center small'>
                 Code coverage generated by
                 <a href="https://istanbul.js.org/" target="_blank" rel="noopener noreferrer">istanbul</a>
-                at 2026-12-28T23:50:49.303Z
+                at 2026-12-29T00:26:25.808Z
             </div>
         <script src="prettify.js"></script>
         <script>

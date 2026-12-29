@@ -158,7 +158,7 @@ test("bloco 4: histórico, gráfico, máxima/reset, volume e perfil", async ({ p
   await expect(history.getByRole("button", { name: "⚠️ Contração de Pico (2)" }))
     .toHaveAttribute("aria-pressed", "true");
   await expect(history.getByText("Máxima nesta combinação: 80 kg")).toBeVisible();
-  await expect(history.getByText(/22\/12\/2026 · Terça-feira · Planilha A · Semana 1 · dia da planilha: Sexta-feira/))
+  await expect(history.getByText(/22\/12\/2026 · Terça-feira · Planilha A · Semana 1 · treino de Sexta-feira da planilha/))
     .toBeVisible();
   await expect(history.getByText(/200 kg|300 kg/)).toHaveCount(0);
 

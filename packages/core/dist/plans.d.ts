@@ -168,9 +168,20 @@ export declare function orderPlansActiveFirst<T extends {
 }>(plans: T[], activePlanId: string | null): T[];
 /** Seção da lista de planilhas onde a planilha aparece. */
 export type PlanListSection = "own" | "model" | "archived" | "hidden";
+export interface PlanExecutionLike {
+    status: string;
+    recordCount: number;
+}
 /**
- * Onde a planilha aparece na lista. Planilha com treino (execução
- * ativa/pausada/concluída ou registro) NUNCA some da lista principal:
+ * A planilha tem treino de verdade? Registro feito/em andamento ou
+ * execução ativa/concluída. Execução pausada ZERADA não conta: era o
+ * modelo de seed com uma execução pausada sem registro aparecendo em
+ * "Minhas planilhas" como planilha em branco que não apagava.
+ */
+export declare function planHasTraining(executions: PlanExecutionLike[]): boolean;
+/**
+ * Onde a planilha aparece na lista. Planilha com treino (registro ou
+ * execução ativa/concluída) NUNCA some da lista principal:
  * mesmo que um dado antigo a marque como modelo ou arquivada, ela é
  * planilha da pessoa e fica em "Minhas planilhas", com a execução
  * acessível. Sem treino, vale o tipo: modelo em "Modelos", própria

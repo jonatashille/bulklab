@@ -318,8 +318,17 @@ export function orderPlansActiveFirst(plans, activePlanId) {
     return [...active, ...plans.filter((p) => p.id !== activePlanId)];
 }
 /**
- * Onde a planilha aparece na lista. Planilha com treino (execução
- * ativa/pausada/concluída ou registro) NUNCA some da lista principal:
+ * A planilha tem treino de verdade? Registro feito/em andamento ou
+ * execução ativa/concluída. Execução pausada ZERADA não conta: era o
+ * modelo de seed com uma execução pausada sem registro aparecendo em
+ * "Minhas planilhas" como planilha em branco que não apagava.
+ */
+export function planHasTraining(executions) {
+    return executions.some((e) => e.recordCount > 0 || e.status === "active" || e.status === "completed");
+}
+/**
+ * Onde a planilha aparece na lista. Planilha com treino (registro ou
+ * execução ativa/concluída) NUNCA some da lista principal:
  * mesmo que um dado antigo a marque como modelo ou arquivada, ela é
  * planilha da pessoa e fica em "Minhas planilhas", com a execução
  * acessível. Sem treino, vale o tipo: modelo em "Modelos", própria

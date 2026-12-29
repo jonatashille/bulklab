@@ -131,7 +131,9 @@ export function mapHistoryRecords(data: HistoryData): Mapped[] {
       context: [
         planName ?? "Planilha",
         day ? `Semana ${day.week_number}` : null,
-        day ? `dia da planilha: ${DAY_LABELS[day.day_key] ?? day.day_key}` : null,
+        day && DAY_LABELS[day.day_key] !== weekdayLabel(row.recorded_on)
+          ? `treino de ${DAY_LABELS[day.day_key] ?? day.day_key} da planilha`
+          : null,
       ].filter(Boolean).join(" · "),
       core: {
         id: row.id, exerciseId: row.exercise_id, status: row.status,
@@ -537,7 +539,9 @@ export default function HistoryArea() {
                   {fmtDate(summary.records[0].recordedOn)} · {weekdayLabel(summary.records[0].recordedOn)}
                 </span>
                 <span className="hint">
-                  {planName ?? "Planilha"} · Semana {day.weekNumber} · dia da planilha: {DAY_LABELS[day.day_key] ?? day.day_key}
+                  {planName ?? "Planilha"} · Semana {day.weekNumber}{DAY_LABELS[day.day_key] !== weekdayLabel(summary.records[0].recordedOn)
+                    ? ` · treino de ${DAY_LABELS[day.day_key] ?? day.day_key} da planilha`
+                    : ""}
                   {focus ? ` · ${focus}` : ""}
                 </span>
                 <span className="hint">

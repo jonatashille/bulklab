@@ -25,21 +25,26 @@ test("reparo: registro visível, dia da semana real e excluir mantendo históric
   const tables: Record<string, Record<string, unknown>[]> = {
     plans: [
       // Com registro, mas marcada modelo e arquivada (dado antigo).
-      { id: "own-1", name: "Protocol Black Adaptada", readonly: true,
+      { id: "own-1", name: "Protocol Black Adaptada", readonly: false,
         draft: false, availability: "available", record_display: {},
-        kind: "model", archived_at: "2026-12-28T00:00:00Z", deleted_at: null },
+        kind: "own", archived_at: "2026-12-28T00:00:00Z", deleted_at: null },
+      // Modelo de seed com execução pausada zerada: NÃO pode cair em
+      // Minhas como planilha em branco que não apaga.
+      { id: "model-1", name: "Protocol Black", readonly: true,
+        draft: false, availability: "available", record_display: {},
+        kind: "model", archived_at: null, deleted_at: null },
       { id: "own-2", name: "Protocol Black Adaptada 2", readonly: false,
         draft: true, availability: "available", record_display: {},
         kind: "own", archived_at: null, deleted_at: null },
     ],
-    plan_weeks: ["own-1", "own-2"].map((planId, i) => ({
+    plan_weeks: ["own-1", "own-2", "model-1"].map((planId, i) => ({
       id: `week-${i + 1}`, plan_id: planId, week_number: 1,
     })),
-    plan_days: ["own-1", "own-2"].map((planId, i) => ({
+    plan_days: ["own-1", "own-2", "model-1"].map((planId, i) => ({
       id: `day-${i + 1}`, plan_id: planId, week_id: `week-${i + 1}`,
       day_key: "seg", focus: "Peito", position: 0,
     })),
-    plan_items: ["own-1", "own-2"].map((planId, i) => ({
+    plan_items: ["own-1", "own-2", "model-1"].map((planId, i) => ({
       id: `item-${i + 1}`, plan_id: planId, day_id: `day-${i + 1}`,
       exercise_id: 1, display_name: "Supino Reto", position: 0, sets: 2,
       reps_label: "8-12", rest_min: 60, rest_max: 90, variation: "",
@@ -55,6 +60,9 @@ test("reparo: registro visível, dia da semana real e excluir mantendo históric
         started_on: "2026-11-02", updated_at: "2026-12-28T10:00:00Z" },
       { id: "exec-2", owner_id: owner, plan_id: "own-2", status: "active",
         started_on: "2026-12-28", updated_at: "2026-12-28T11:00:00Z" },
+      { id: "exec-model", owner_id: owner, plan_id: "model-1",
+        status: "paused", started_on: "2026-12-20",
+        updated_at: "2026-12-20T10:00:00Z" },
     ],
     execution_days: [
       // Treino de segunda (planilha) feito no domingo 27/12/2026.
@@ -146,14 +154,28 @@ test("reparo: registro visível, dia da semana real e excluir mantendo históric
   const adaptedCard = page.locator("li.card", { has: page.locator(".item-name", { hasText: /^Protocol Black Adaptada$/ }) });
   await expect(adaptedCard).toContainText("semana 8");
 
+  // O modelo com execução pausada zerada fica em Modelos (não em
+  // Minhas), clicar abre o detalhe e não há Excluir para ele.
+  const modelCard = page.locator("li.card",
+    { has: page.locator(".item-name", { hasText: /^Protocol Black$/ }) });
+  await expect(modelCard).toHaveCount(1);
+  await expect(modelCard).toContainText("modelo");
+  await modelCard.getByRole("button", { name: /^Protocol Black/ }).click();
+  await expect(page.getByRole("heading", { name: "Protocol Black" }))
+    .toBeVisible();
+  await expect(page.getByRole("button", { name: "Criar minha planilha" })
+    .first()).toBeVisible();
+  await page.getByRole("button", { name: "← Planilhas" }).click();
+
   // Histórico: dia da semana é o da data real; dia da planilha é
   // informação separada.
   await page.locator(".area-nav")
     .getByRole("button", { name: "Histórico", exact: true }).click();
   await expect(page.getByText("27/12/2026 · Domingo")).toBeVisible();
   await expect(page.getByText("28/12/2026 · Segunda-feira")).toBeVisible();
-  await expect(page.getByText(/dia da planilha: Segunda-feira/)).toBeVisible();
-  await expect(page.getByText(/dia da planilha: Domingo/)).toBeVisible();
+  await expect(page.getByText(/treino de Segunda-feira da planilha/)).toBeVisible();
+  await expect(page.getByText(/treino de Domingo da planilha/)).toBeVisible();
+  await expect(page.getByText(/27\/12\/2026 · Segunda-feira/)).toHaveCount(0);
 
   // Excluir a planilha com histórico: some da gestão, registros ficam.
   await page.locator(".area-nav")

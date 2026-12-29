@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { canStartPlan, dayFocusLabel, groupSize, isModelPlan, isPlanNameTaken, normalizePlanName, orderPlansActiveFirst, parseWeeksOpenPreference, canDeletePlan, planListSection, weekdayLabel, suggestUniquePlanName, planWarnings, prescriptionLabel, renumberWeeks, restLabel, techniqueAppliesToSet, techniqueParamDefaults, techniqueRecordFields, techniqueTagLabel, weeksOpenPreferenceValue, withTechniqueParamDefaults, validateGroup, validatePrescription, validateTechniques, } from "./plans.js";
+import { canStartPlan, dayFocusLabel, groupSize, isModelPlan, isPlanNameTaken, normalizePlanName, orderPlansActiveFirst, parseWeeksOpenPreference, canDeletePlan, planHasTraining, planListSection, weekdayLabel, suggestUniquePlanName, planWarnings, prescriptionLabel, renumberWeeks, restLabel, techniqueAppliesToSet, techniqueParamDefaults, techniqueRecordFields, techniqueTagLabel, weeksOpenPreferenceValue, withTechniqueParamDefaults, validateGroup, validatePrescription, validateTechniques, } from "./plans.js";
 const tech = (id, kind, scope = "exercise", setIndex = null) => ({ techniqueId: id, name: `T${id}`, kind, scope, setIndex, params: {} });
 describe("validateTechniques", () => {
     it("aceita até 3 técnicas com 1 estrutural", () => {
@@ -342,6 +342,18 @@ describe("planListSection", () => {
         expect(planListSection({ kind: "model", archivedAt: null }, false)).toBe("model");
         expect(planListSection({ kind: "own", archivedAt: "2026-12-28" }, false)).toBe("archived");
         expect(planListSection({ kind: "own", archivedAt: null }, false)).toBe("own");
+    });
+});
+describe("planHasTraining", () => {
+    it("execução pausada zerada não é treino (modelo em branco)", () => {
+        expect(planHasTraining([{ status: "paused", recordCount: 0 }])).toBe(false);
+        expect(planHasTraining([{ status: "archived", recordCount: 0 }])).toBe(false);
+        expect(planHasTraining([])).toBe(false);
+    });
+    it("registro ou execução ativa/concluída é treino", () => {
+        expect(planHasTraining([{ status: "paused", recordCount: 15 }])).toBe(true);
+        expect(planHasTraining([{ status: "active", recordCount: 0 }])).toBe(true);
+        expect(planHasTraining([{ status: "completed", recordCount: 0 }])).toBe(true);
     });
 });
 describe("weekdayLabel", () => {
