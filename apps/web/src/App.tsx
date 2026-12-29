@@ -175,7 +175,23 @@ export default function App() {
   };
 
   if (state.kind === "signed-in") {
-    const go = (next: "catalog" | "plans" | "training" | "history" | "account" | "invites") => { navigatedRef.current = true; setArea(next); };
+    const go = (next: "catalog" | "plans" | "training" | "history" | "account" | "invites") => {
+      navigatedRef.current = true;
+      // Tocar de novo no ícone da área atual volta ao início dela
+      // (29/12/2026): a tela da área fecha sub-telas pelo evento e
+      // a página rola ao topo. Convites é sub-tela do Perfil.
+      if (next === area || (next === "account" && area === "invites")) {
+        if (area === "invites") setArea("account");
+        window.dispatchEvent(new CustomEvent("bulklab:area-home", {
+          detail: next,
+        }));
+        const reduced = window.matchMedia(
+          "(prefers-reduced-motion: reduce)").matches;
+        window.scrollTo({ top: 0, behavior: reduced ? "auto" : "smooth" });
+        return;
+      }
+      setArea(next);
+    };
     const areas = [
       { key: "training" as const, label: "Treino" },
       { key: "plans" as const, label: "Planilhas" },
@@ -195,7 +211,7 @@ export default function App() {
         <div className="app-content">
           {area === "plans"
             ? <Plans ownerId={state.ownerId} onGoTraining={() => go("training")} />
-            : area === "training" ? <Training ownerId={state.ownerId} onGoPlans={() => go("plans")} />
+            : area === "training" ? <Training ownerId={state.ownerId} onGoPlans={() => go("plans")} onGoHistory={() => go("history")} />
             : area === "history" ? <HistoryArea />
             : area === "invites" ? (
               <div className="card account-screen">

@@ -1,7 +1,7 @@
 import { expect, test } from "@playwright/test";
 
-// Bloco 4 com Supabase mockado: histórico do exercício (catálogo e
-// treino), gráfico por combinação exata, máxima/reset, área Histórico
+// Bloco 4 com Supabase mockado: catálogo sem histórico, histórico
+// do exercício (Máximas e treino), gráfico por combinação exata, máxima/reset, área Histórico
 // com volume do dia/semana/grupo e Perfil sem "em breve" nem ícone
 // duplicado. Registro em andamento e dia pulado não contam.
 // Abas do Histórico (28/12/2026): Treino é o de sempre; Máximas
@@ -168,9 +168,23 @@ test("bloco 4: histórico, gráfico, máxima/reset, volume e perfil", async ({ p
   const navLabels = await nav.locator(".area-nav-item span").allTextContents();
   expect(navLabels).toEqual(["Treino", "Planilhas", "Catálogo", "Histórico", "Perfil"]);
 
-  // Histórico pelo catálogo: nasce na combinação mais recente.
+  // Catálogo é só catálogo: detalhe do exercício sem histórico
+  // (29/12/2026); tocar no ícone da área atual volta à lista.
   await nav.getByRole("button", { name: "Catálogo", exact: true }).click();
   await page.getByRole("button", { name: /Supino Reto/ }).first().click();
+  await expect(page.getByRole("heading", { name: "Supino Reto" })).toBeVisible();
+  await expect(page.getByLabel("Histórico de Supino Reto")).toHaveCount(0);
+  await expect(page.getByText("Máxima nesta combinação")).toHaveCount(0);
+  await nav.getByRole("button", { name: "Catálogo", exact: true }).click();
+  await expect(page.getByPlaceholder("Buscar exercício ou apelido…")).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Supino Reto" })).toHaveCount(0);
+
+  // Histórico de Máximas: abrir o exercício nasce na combinação
+  // mais recente.
+  await nav.getByRole("button", { name: "Histórico", exact: true }).click();
+  await page.getByRole("tab", { name: "Histórico de Máximas" }).click();
+  await page.locator(".history-maxima > li > .item")
+    .filter({ hasText: "Supino Reto" }).click();
   const history = page.getByLabel("Histórico de Supino Reto");
   await expect(history).toBeVisible();
   await expect(history.getByRole("button", { name: "⚠️ Contração de Pico (2)" }))
@@ -180,12 +194,23 @@ test("bloco 4: histórico, gráfico, máxima/reset, volume e perfil", async ({ p
     .toBeVisible();
   await expect(history.getByText(/200 kg|300 kg/)).toHaveCount(0);
 
-  // Gráfico: 2 pontos na combinação; tocar mostra o registro completo.
+  // Gráfico: 2 pontos na combinação; tocar mostra o registro
+  // completo dentro do bloco do gráfico, com selo de selecionado,
+  // linha-guia da bolinha e lista de registros separada depois.
   const chart = history.locator(".history-chart");
   await expect(chart.locator(".history-chart-point")).toHaveCount(2);
   await chart.getByRole("button", { name: "20/12/2026: 70 kg" }).click();
-  await expect(history.locator(".history-record-detail").first())
+  const selected = history.locator(".history-chart-box .history-selected");
+  await expect(selected).toBeVisible();
+  await expect(selected).toContainText("Selecionado no gráfico");
+  await expect(selected).toContainText("70 kg");
+  await expect(selected.locator(".history-record-detail"))
     .toContainText("Série 1: 10 × 70 kg");
+  await expect(chart.locator(".history-chart-guide")).toHaveCount(1);
+  await expect(history.getByRole("heading", { name: "Registros" })).toBeVisible();
+  // Trocar de bolinha troca só o detalhe selecionado.
+  await chart.getByRole("button", { name: "22/12/2026: 80 kg" }).click();
+  await expect(selected).toContainText("80 kg");
 
   // Todas: máximas por combinação; sem técnica é outra combinação.
   await history.getByRole("button", { name: "Todas (3)" }).click();
@@ -206,8 +231,10 @@ test("bloco 4: histórico, gráfico, máxima/reset, volume e perfil", async ({ p
   expect(tables.personal_record_resets).toHaveLength(1);
   expect(tables.personal_record_resets[0].technique_combo).toBe("2");
 
-  // Área Histórico: semana, dia, volume e comentário; abrir o dia.
-  await nav.getByRole("button", { name: "Histórico", exact: true }).click();
+  // Área Histórico, aba Treino: semana, dia, volume e comentário;
+  // abrir o dia. Tocar no ícone do Histórico de novo fecha o dia
+  // aberto e volta ao topo da lista.
+  await page.getByRole("tab", { name: "Histórico de Treino" }).click();
   await expect(page.getByRole("heading", { name: "Histórico", exact: true })).toBeVisible();
   await expect(page.getByText(/Semana 1 · Planilha A/)).toBeVisible();
   await expect(page.getByText(/3 dia\(s\) treinado\(s\) · volume 4\.730 kg/)).toBeVisible();
@@ -220,6 +247,12 @@ test("bloco 4: histórico, gráfico, máxima/reset, volume e perfil", async ({ p
   await expect(page.getByText(/Semana 1: 3 dia\(s\) · volume 4\.730 kg/)).toBeVisible();
   await expect(page.getByText("↳ Outro lado: 10 × 80 kg")).toBeVisible();
   await expect(page.getByText(/Extra: 5 × 70 kg/)).toBeVisible();
+
+  // Ícone da área atual de novo: fecha o dia aberto e volta ao topo.
+  await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight));
+  await nav.getByRole("button", { name: "Histórico", exact: true }).click();
+  await expect(page.getByText(/Volume por grupo:/)).toHaveCount(0);
+  await expect.poll(() => page.evaluate(() => window.scrollY)).toBeLessThan(50);
 
   // Abas: Treino é o de sempre; Máximas ordena pelo nome do exercício.
   const treinoTab = page.getByRole("tab", { name: "Histórico de Treino" });
@@ -249,7 +282,8 @@ test("bloco 4: histórico, gráfico, máxima/reset, volume e perfil", async ({ p
   await expect(page.getByText(/Nenhum exercício com máxima encontrado/)).toBeVisible();
   await maximaSearch.fill("");
 
-  // Tocar no exercício abre gráfico, combinações e máximas dele.
+  // Tocar no exercício abre gráfico, combinações e máximas dele
+  // (o area-home de antes fechou o que estava aberto).
   await maximaRows.nth(1).click();
   const maximaDetail = page.getByLabel("Histórico de Supino Reto");
   await expect(maximaDetail).toBeVisible();

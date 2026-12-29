@@ -164,7 +164,11 @@ test("planilhas: lista, detalhe, clone e montador", async ({ page }) => {
   await expect(page.getByText("Exercício salvo.")).toBeVisible();
   expect(savedItem?.record_display).toEqual({ otherSide: true });
 
-  await page.getByRole("button", { name: "← Planilhas" }).click();
+  // Ícone de Planilhas de novo volta à lista, sem o detalhe aberto.
+  await page.locator(".area-nav")
+    .getByRole("button", { name: "Planilhas", exact: true }).click();
+  await expect(page.getByRole("heading", { name: "Minhas planilhas" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "← Planilhas" })).toHaveCount(0);
   await page.getByRole("button", { name: "+ Nova planilha" }).click();
   await page.getByLabel("Nome da planilha").fill("modelo teste");
   await expect(page.getByText(/Já existe uma planilha sua com esse nome/)).toBeVisible();

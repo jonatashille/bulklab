@@ -12,7 +12,6 @@ import {
 } from "@bulklab/core";
 import { supabase } from "./supabase";
 import { Collapsible } from "./ui";
-import { ExerciseHistory } from "./History";
 
 interface ExerciseRow {
   id: number;
@@ -142,6 +141,17 @@ export default function Catalog({ embedded = false }: { embedded?: boolean }) {
     void load();
   }, []);
 
+  // Ícone da área atual tocado de novo: volta à lista do catálogo.
+  useEffect(() => {
+    const onHome = (event: Event) => {
+      if ((event as CustomEvent<string>).detail === "catalog") {
+        setSelected(null);
+      }
+    };
+    window.addEventListener("bulklab:area-home", onHome);
+    return () => window.removeEventListener("bulklab:area-home", onHome);
+  }, []);
+
   const groups = useMemo(() => muscleGroups(exercises), [exercises]);
   const visibleExercises = useMemo(
     () => filterExercises(exercises, query, group),
@@ -251,10 +261,8 @@ export default function Catalog({ embedded = false }: { embedded?: boolean }) {
           {descriptionMessage && <p className="hint">{descriptionMessage}</p>}
         </>
       )}
-      {selected.type === "exercise" && (
-        <ExerciseHistory exerciseId={selected.item.id}
-          exerciseName={selected.item.name} />
-      )}
+      {/* Catálogo é só catálogo (29/12/2026): histórico e máximas
+          moram na área Histórico, não no detalhe do exercício. */}
       {selected.item.aliases.length > 0 && (
         <p className="hint">Também conhecido como: {selected.item.aliases.join(", ")}</p>
       )}

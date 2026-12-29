@@ -457,10 +457,17 @@ test("treino: execução, registro com drop, semana seguinte e offline", async (
   await page.getByRole("button", { name: "Salvar Supino Reto" }).click();
   await page.getByRole("button", { name: "Concluir registro" }).click();
   await expect(page.getByText(/1\/1 exercícios/)).toBeVisible();
-  // Todos os exercícios feitos: o dia conclui sozinho, sem encerrar
-  // na mão, e continua na tela (extra só reabrindo o dia).
-  await expect(page.getByText(/dia concluído automaticamente/)).toBeVisible();
-  await expect(page.getByText(/Peito · \d{2}\/\d{2}\/\d{4} · concluído/)).toBeVisible();
+  // Todos os exercícios feitos: modal de celebração pede a
+  // confirmação do dia, com exercícios/séries/reps/volume. O dia
+  // ainda não fechou: "Continuar treinando" mantém aberto.
+  const dayCelebration = page.getByRole("dialog", { name: "Treino concluído" });
+  await expect(dayCelebration).toBeVisible();
+  await expect(dayCelebration).toContainText("24");
+  await expect(dayCelebration).toContainText("reps");
+  await expect(dayCelebration).toContainText(/1\.800 kg|1800 kg/);
+  await dayCelebration.getByRole("button", { name: "Continuar treinando" }).click();
+  await expect(dayCelebration).toHaveCount(0);
+  await expect(page.getByText(/Peito · \d{2}\/\d{2}\/\d{4} · pendente/)).toBeVisible();
   // Comentário do dia sempre visível no fim da tela do treino.
   await page.getByLabel("Comentário do dia").fill("Treino forte hoje");
   await page.getByRole("button", { name: "Salvar comentário do dia" }).click();
@@ -474,7 +481,17 @@ test("treino: execução, registro com drop, semana seguinte e offline", async (
   await page.getByRole("button", { name: "Marcar feito" }).click();
   await expect(page.getByText(/Bike.*feito/)).toBeVisible();
 
-  // Dia já concluído sozinho liberou a semana 2; comentário gravado.
+  // Concluir pelo menu do dia fecha a semana 1: modal da semana
+  // com os dias e o volume; "Ver a Semana 2" leva à semana liberada.
+  await page.getByRole("button", { name: "Ações do dia" }).click();
+  await page.getByRole("menuitem", { name: "Encerrar concluído" }).click();
+  await page.getByRole("button", { name: "Encerrar concluído" }).click();
+  const weekCelebration = page.getByRole("dialog", { name: "Semana 1 concluída" });
+  await expect(weekCelebration).toBeVisible();
+  await expect(weekCelebration).toContainText(/1\.800 kg|1800 kg/);
+  await weekCelebration.getByRole("button", { name: "Ver a Semana 2" }).click();
+  await expect(weekCelebration).toHaveCount(0);
+  // Comentário gravado no dia da semana 1.
   expect(tables.execution_days.some((d) => d.comment === "Treino forte hoje")).toBe(true);
   // Semana 1 concluída na grade (✓) e clique na 2 abre a semana.
   await expect(page.getByRole("button", { name: "Semana 1, concluída" })).toHaveText("1✓");
@@ -516,13 +533,22 @@ test("treino: execução, registro com drop, semana seguinte e offline", async (
   await expect(page.getByLabel("Repetições da série 2")).toHaveValue("");
   await expect(page.getByLabel("Repetições da queda 1 da série 2")).toBeVisible();
   await page.getByRole("button", { name: "Concluir registro" }).click();
+  // Modal do dia também offline; concluir fecha dia, semana e
+  // planilha, com confete na tela toda por cima do modal.
+  const lastDay = page.getByRole("dialog", { name: "Treino concluído" });
+  await expect(lastDay).toBeVisible();
+  await lastDay.getByRole("button", { name: "Concluir treino" }).click();
+  const planCelebration = page.getByRole("dialog",
+    { name: "Planilha Teste concluída" });
+  await expect(planCelebration).toBeVisible();
+  await expect(page.locator(".confetti")).toBeVisible();
+  await expect(planCelebration).toContainText("registros");
   await expect(page.getByText(/aguardando sincronização/)).toBeVisible();
   await context.setOffline(false);
   await expect(page.getByText(/aguardando sincronização/)).toBeHidden({ timeout: 15_000 });
   expect(tables.execution_records.length).toBe(2);
-
-  // Semana 2 também concluiu sozinha: planilha inteira concluída.
-  await expect(page.getByText(/Dia e planilha concluídos/)).toBeVisible();
+  await planCelebration
+    .getByRole("button", { name: "Escolher a próxima planilha" }).click();
   await page.reload();
   // Sem execução ativa, abre em Planilhas (gestão mora lá).
   await expect(page.getByRole("heading", { name: "Minhas planilhas" })).toBeVisible();

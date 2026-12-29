@@ -173,6 +173,22 @@ export function setsVolume(sets) {
 export function countedSets(sets) {
     return sets.filter((s) => s.kind !== "warmup" && s.reps !== null).length;
 }
+/**
+ * Reps feitas nas séries válidas, incluindo quedas, outro lado e
+ * extras; aquecimento fora. É a mesma base do volume, sem a carga:
+ * peso corporal conta reps, e a escada já grava o total em reps.
+ */
+export function setsReps(sets) {
+    let total = 0;
+    for (const set of sets) {
+        if (set.kind === "warmup")
+            continue;
+        total += set.reps ?? 0;
+        for (const drop of set.drops)
+            total += drop.reps ?? 0;
+    }
+    return total;
+}
 /** Maior carga do registro, sem aquecimento. null se peso corporal. */
 export function maxLoad(sets) {
     let max = null;
@@ -436,6 +452,23 @@ export function dayAutoCompletes(dayStatus, itemIds, records) {
     if (dayStatus !== "pending" || itemIds.length === 0)
         return false;
     return itemIds.every((itemId) => records.some((r) => r.planItemId === itemId && isRecordConcluded(r.status)));
+}
+/**
+ * Qual celebração mostrar quando um dia é concluído (29/12/2026):
+ * o maior feito manda — planilha > semana > dia — e só na transição
+ * real de concluir. Dia que já estava encerrado (reabrir dia
+ * concluído, massa de teste, só abrir a tela) não celebra; dia sem
+ * nenhum exercício feito (tudo pulado) também não. Semana/planilha
+ * só celebram se este fechamento foi o que as fechou.
+ */
+export function celebrationLevel(input) {
+    if (!input.dayWasPending || !input.hasDoneRecord)
+        return null;
+    if (!input.executionWasFinished && input.executionNowFinished)
+        return "plan";
+    if (!input.weekWasClosed && input.weekNowClosed)
+        return "week";
+    return "day";
 }
 // --- Escada (Tensão Progressiva) ---
 /**

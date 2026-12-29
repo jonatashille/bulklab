@@ -132,6 +132,12 @@ export declare function swapDays<T extends ExecutionDayLike>(days: T[], aId: str
 export declare function setsVolume(sets: RecordedSet[]): number;
 /** Séries que contam no progresso (aquecimento fora). */
 export declare function countedSets(sets: RecordedSet[]): number;
+/**
+ * Reps feitas nas séries válidas, incluindo quedas, outro lado e
+ * extras; aquecimento fora. É a mesma base do volume, sem a carga:
+ * peso corporal conta reps, e a escada já grava o total em reps.
+ */
+export declare function setsReps(sets: RecordedSet[]): number;
 /** Maior carga do registro, sem aquecimento. null se peso corporal. */
 export declare function maxLoad(sets: RecordedSet[]): number | null;
 /**
@@ -239,6 +245,23 @@ export declare function dayAutoCompletes(dayStatus: DayStatus, itemIds: string[]
     planItemId: string;
     status: RecordStatus;
 }[]): boolean;
+export type CelebrationLevel = "day" | "week" | "plan";
+/**
+ * Qual celebração mostrar quando um dia é concluído (29/12/2026):
+ * o maior feito manda — planilha > semana > dia — e só na transição
+ * real de concluir. Dia que já estava encerrado (reabrir dia
+ * concluído, massa de teste, só abrir a tela) não celebra; dia sem
+ * nenhum exercício feito (tudo pulado) também não. Semana/planilha
+ * só celebram se este fechamento foi o que as fechou.
+ */
+export declare function celebrationLevel(input: {
+    dayWasPending: boolean;
+    hasDoneRecord: boolean;
+    weekWasClosed: boolean;
+    weekNowClosed: boolean;
+    executionWasFinished: boolean;
+    executionNowFinished: boolean;
+}): CelebrationLevel | null;
 /**
  * Total de reps da escada: soma dos degraus fechados (1+2+…+step)
  * mais o parcial onde quebrou. Sem degrau fechado, só o parcial.

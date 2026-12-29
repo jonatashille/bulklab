@@ -6,20 +6,20 @@ import { createPortal } from "react-dom";
 import {
   DAY_LABELS, INITIAL_REST_BUBBLE_FLAGS, REST_BEEP_PARTIALS,
   REST_TIMER_PRESETS, REST_TIMER_STEP_SEC,
-  adjustRemainingSeconds, clampRestBubblePosition, chooseActiveExecution, cleanSets, clusterReading,
+  adjustRemainingSeconds, celebrationLevel, clampRestBubblePosition, chooseActiveExecution, cleanSets, clusterReading,
   copyPreviousSeries,
   countedSets, dayAutoCompletes, dayFocusLabel, ensureOtherSidePerSet,
   exerciseHistory, filterByCombo, formatRestClock, historyMaximum,
   historyVolume, initialSets, initialTrainingDay, isExecutionFinished,
   isRecordComplete,
-  isRecordConcluded, isWeekUnlocked, ladderShownSteps, ladderTotal,
+  isRecordConcluded, isWeekClosed, isWeekUnlocked, ladderShownSteps, ladderTotal,
   latestReset, maxLoad, nextRestBubbleFlags, openWeek,
   parseRestBubblePosition,
   parseWeeksOpenPreference,
   prescriptionLabel, pushWeek,
   recordSaveStatus, resolveRecordDisplay, restBeepPlan,
   restBubbleMode, restBubblePositionValue, restTimerProgress,
-  seriesNumberForRow, setDividerAfter, skipWeek,
+  seriesNumberForRow, setDividerAfter, setsReps, setsVolume, skipWeek,
   suggestedRestSeconds, swapDays, techniqueAppliesToRow, techniqueComboKey,
   techniqueRecordFields, techniqueTagLabel, validateTechniques,
   weekSummary, weeksOpenPreferenceValue, withTechniqueParamDefaults,
@@ -727,14 +727,33 @@ export function RestTimer({ suggestedSeconds, contextKey, visible, onBubbleTap }
   );
 }
 
+// Celebração de conclusão em três níveis (29/12/2026, mock
+// aprovado): dia pede confirmação, semana e planilha comemoram o
+// fechamento que o dia causou. Os números são fotografados na
+// transição, para o modal não mudar embaixo da pessoa.
+type Celebration =
+  | {
+      kind: "day"; dayId: string;
+      exercises: number; sets: number; reps: number; volume: number;
+    }
+  | {
+      kind: "week"; dayId: string; weekNumber: number;
+      days: { dayKey: string; status: DayStatus }[];
+      volume: number;
+    }
+  | {
+      kind: "plan"; dayId: string; planName: string;
+      days: number; records: number; weeks: number;
+    };
+
 // ---------------- Tela de treino ----------------
 
 // Seleção inicial (dia de hoje) só na abertura do app: trocar de área e
 // voltar não arranca o usuário do dia que ele estava vendo.
 let initialDayChosen = false;
 
-export default function Training({ ownerId, onGoPlans }: {
-  ownerId: string; onGoPlans?: () => void;
+export default function Training({ ownerId, onGoPlans, onGoHistory }: {
+  ownerId: string; onGoPlans?: () => void; onGoHistory?: () => void;
 }) {
   const [data, setData] = useState<Snapshot>(() => {
     // Cache só do dono e só como ponto de partida offline. Com rede,
@@ -774,6 +793,13 @@ export default function Training({ ownerId, onGoPlans }: {
     } catch { /* aparelho sem armazenamento: vale só nesta sessão */ }
   };
   const [closeComment, setCloseComment] = useState("");
+  // Celebração de conclusão (29/12/2026): o modal do dia é a
+  // confirmação — registros já salvos, dia só fecha no "Concluir
+  // treino"; "Continuar treinando" mantém aberto para extra/aeróbico.
+  const [celebration, setCelebration] = useState<Celebration | null>(null);
+  // Salvar o último exercício dentro da folha não joga a celebração
+  // por cima do editor: ela espera a folha fechar.
+  const pendingCelebration = useRef<Celebration | null>(null);
   const dataRef = useRef(data);
   dataRef.current = data;
   const scrollBeforeModal = useRef<number | null>(null);
@@ -851,6 +877,10 @@ export default function Training({ ownerId, onGoPlans }: {
   };
   const closeEditor = useCallback(() => {
     setEditing(null);
+    if (pendingCelebration.current) {
+      setCelebration(pendingCelebration.current);
+      pendingCelebration.current = null;
+    }
     const y = scrollBeforeModal.current;
     scrollBeforeModal.current = null;
     if (y !== null) requestAnimationFrame(() => window.scrollTo(0, y));
@@ -895,6 +925,23 @@ export default function Training({ ownerId, onGoPlans }: {
       window.dispatchEvent(new CustomEvent("bulklab:sheet", { detail: false }));
     };
   }, [editing, historyExercise]);
+
+  // Ícone do Treino tocado de novo: fecha sub-telas (histórico,
+  // troca/encerramento) e a folha passa pela pergunta de salvar,
+  // para não perder registro digitado. A rolagem ao topo é do App.
+  useEffect(() => {
+    const onHome = (event: Event) => {
+      if ((event as CustomEvent<string>).detail !== "training") return;
+      setHistoryExercise(null);
+      setSwapWith(null);
+      setCloseMode(null);
+      if (editing && editorRequestClose.current) {
+        editorRequestClose.current();
+      }
+    };
+    window.addEventListener("bulklab:area-home", onHome);
+    return () => window.removeEventListener("bulklab:area-home", onHome);
+  }, [editing]);
 
   // Modal aberto: trava a rolagem da lista atrás; Esc fecha.
   useEffect(() => {
@@ -1076,12 +1123,108 @@ export default function Training({ ownerId, onGoPlans }: {
     }
   };
 
+  // Volume/reps de registros feitos, mesma base do histórico:
+  // quedas, outro lado e extras dentro; aquecimento e peso
+  // corporal fora do volume (reps do peso corporal contam).
+  const recordsVolume = (rows: RecordRow[]) => rows
+    .filter((r) => r.status === "done"
+      && exerciseById.get(r.exercise_id)?.modality !== "peso corporal")
+    .reduce((acc, r) => acc + setsVolume(r.sets), 0);
+
+  /**
+   * Fecha o dia como concluído e decide a celebração pela transição
+   * (core celebrationLevel). `fromDayModal` = veio do modal do dia,
+   * que já comemorou: só semana/planilha abrem modal novo. Manual
+   * pelo menu idem. Sem exercício feito, fecha sem comemorar.
+   */
+  const concludeDay = (day: ExecDay, comment: string) => {
+    const closedDay: ExecDay = {
+      ...day, status: "completed", comment,
+      closed_at: new Date().toISOString(),
+    };
+    const nextDays = data.execDays.map((d) =>
+      d.id === closedDay.id ? closedDay : d);
+    const core = (days: ExecDay[]) => days
+      .filter((d) => d.execution_id === execution?.id)
+      .map((d) => ({
+        id: d.id, weekNumber: d.week_number, dayKey: d.day_key,
+        plannedDate: d.planned_date, status: d.status,
+      }));
+    const before = core(data.execDays);
+    const after = core(nextDays);
+    const finished = isExecutionFinished(after);
+    const level = celebrationLevel({
+      dayWasPending: day.status === "pending",
+      hasDoneRecord: data.records.some((r) =>
+        r.execution_day_id === day.id && r.status === "done"),
+      weekWasClosed: isWeekClosed(before, day.week_number),
+      weekNowClosed: isWeekClosed(after, day.week_number),
+      executionWasFinished: isExecutionFinished(before),
+      executionNowFinished: finished,
+    });
+    const executions = finished && execution
+      && execution.status !== "completed"
+      ? data.executions.map((e) => e.id === execution.id
+        ? { ...e, status: "completed" as ExecutionStatus, updated_at: new Date().toISOString() } : e)
+      : data.executions;
+    mutate(
+      { ...data, execDays: nextDays, executions },
+      [
+        ["execution_days", "upsert", { ...closedDay }],
+        ...executions
+          .filter((e) => data.executions.find((x) => x.id === e.id)?.status !== e.status)
+          .map((e) => ["executions", "upsert", { ...e }] as [string, "upsert", Record<string, unknown>]),
+      ],
+    );
+    setWeekNumber(closedDay.week_number);
+    setExecDayId(closedDay.id);
+    if (finished) setFinishedExecId(execution?.id ?? null);
+    if (level === "plan" && execution) {
+      const execDayIds = new Set(execDays.map((d) => d.id));
+      setCelebration({
+        kind: "plan", dayId: day.id,
+        planName: planById.get(execution.plan_id)?.name ?? "Planilha",
+        days: execDays.filter((d) => d.status !== "pending").length + 1,
+        records: data.records.filter((r) =>
+          execDayIds.has(r.execution_day_id) && r.status === "done").length,
+        weeks: Math.max(
+          data.weeks.filter((w) => w.plan_id === execution.plan_id).length,
+          ...execDays.map((d) => d.week_number), 1),
+      });
+      setMessage(null);
+    } else if (level === "week") {
+      const weekDayIds = new Set(execDays
+        .filter((d) => d.week_number === day.week_number).map((d) => d.id));
+      setCelebration({
+        kind: "week", dayId: day.id, weekNumber: day.week_number,
+        days: execDays
+          .filter((d) => d.week_number === day.week_number)
+          .map((d) => ({
+            dayKey: d.day_key,
+            status: d.id === day.id ? "completed" as DayStatus : d.status,
+          })),
+        volume: recordsVolume(data.records.filter((r) =>
+          weekDayIds.has(r.execution_day_id))),
+      });
+      setMessage(null);
+    } else {
+      setCelebration(null);
+      setMessage("Dia concluído. Bom trabalho!");
+    }
+  };
+
   const closeDay = (status: DayStatus) => {
     if (!execDay) return;
+    setCloseMode(null);
+    const comment = closeComment;
+    setCloseComment("");
+    if (status === "completed") {
+      concludeDay(execDay, comment);
+      return;
+    }
     const next = execDays.map((d) => d.id === execDay.id
-      ? { ...d, status, comment: closeComment, closed_at: new Date().toISOString() } : d);
+      ? { ...d, status, comment, closed_at: new Date().toISOString() } : d);
     updateDays(next, `Dia ${STATUS_LABEL[status]}.`);
-    setCloseMode(null); setCloseComment("");
     afterDayChange(next);
   };
 
@@ -1558,6 +1701,49 @@ export default function Training({ ownerId, onGoPlans }: {
         </div>
       )}
 
+      {celebration && (
+        <CelebrationModal
+          celebration={celebration}
+          onConcludeDay={() => {
+            const day = data.execDays.find((d) => d.id === celebration.dayId);
+            if (day) concludeDay(day, day.comment);
+          }}
+          onContinue={() => {
+            // Dia: continua aberto (ainda não fechou). Semana: reabre
+            // o dia que fechou a semana, para extra/aeróbico.
+            if (celebration.kind === "week") {
+              const day = data.execDays.find((d) => d.id === celebration.dayId);
+              if (day) reopenDay(day);
+            } else {
+              setMessage("Dia aberto para extra ou aeróbico. "
+                + "Conclua pelo menu do dia ou ao salvar de novo.");
+            }
+            setCelebration(null);
+          }}
+          onNextWeek={() => {
+            if (celebration.kind !== "week") return;
+            const nextWeek = celebration.weekNumber + 1;
+            const firstPending = execDays.find((d) =>
+              d.week_number === nextWeek && d.status === "pending");
+            setWeekNumber(nextWeek);
+            setExecDayId(firstPending?.id ?? null);
+            setCelebration(null);
+            window.scrollTo({ top: 0 });
+          }}
+          onGoPlans={() => { setCelebration(null); onGoPlans?.(); }}
+          onGoHistory={() => { setCelebration(null); onGoHistory?.(); }}
+          onDismiss={() => {
+            // Tocar fora/Esc no dia = continuar treinando (nada fecha
+            // sem escolha); semana/planilha já fecharam, só dispensa.
+            if (celebration.kind === "day") {
+              setMessage("Dia aberto para extra ou aeróbico. "
+                + "Conclua pelo menu do dia ou ao salvar de novo.");
+            }
+            setCelebration(null);
+          }}
+        />
+      )}
+
     </div>
   );
 
@@ -1581,51 +1767,192 @@ export default function Training({ ownerId, onGoPlans }: {
       ...rows.filter((r) => !data.records.some((x) => x.plan_item_id === r.plan_item_id
         && x.execution_day_id === execDay.id)),
     ];
-    // Dia conclui sozinho: todos os exercícios concluídos (done ou
-    // pulado) encerram o dia como concluído, sem clicar em encerrar.
-    // O dia continua na tela — exercício extra depois disso só entra
-    // reabrindo o dia, nunca cai no dia seguinte sem perceber.
+    // Todos os exercícios encerrados: os registros já estão salvos
+    // e o modal de celebração pede a confirmação do dia (29/12/2026).
+    // O dia só fecha no "Concluir treino"; "Continuar treinando"
+    // mantém aberto para extra/aeróbico, sem cair no dia seguinte.
     const autoComplete = dayAutoCompletes(
       execDay.status, dayItems.map((i) => i.id),
       records.filter((r) => r.execution_day_id === execDay.id)
         .map((r) => ({ planItemId: r.plan_item_id, status: r.status })));
-    if (!autoComplete) {
-      mutate({ ...data, records }, rows.map((row) =>
-        ["execution_records", "upsert", { ...row }] as [string, "upsert", Record<string, unknown>]));
+    mutate({ ...data, records }, rows.map((row) =>
+      ["execution_records", "upsert", { ...row }] as [string, "upsert", Record<string, unknown>]));
+    if (!autoComplete) return;
+    // Fixa semana/dia na tela: sem isso a semana aberta avança e o
+    // dia some debaixo do modal.
+    setWeekNumber(execDay.week_number);
+    setExecDayId(execDay.id);
+    const dayRows = records.filter((r) => r.execution_day_id === execDay.id);
+    const doneRows = dayRows.filter((r) => r.status === "done");
+    if (doneRows.length === 0) {
+      // Tudo pulado: fecha sem comemorar.
+      const closedDay: ExecDay = {
+        ...execDay, status: "completed", closed_at: new Date().toISOString(),
+      };
+      const nextDays = data.execDays.map((d) =>
+        d.id === closedDay.id ? closedDay : d);
+      const finished = isExecutionFinished(nextDays
+        .filter((d) => d.execution_id === execution?.id)
+        .map((d) => ({
+          id: d.id, weekNumber: d.week_number, dayKey: d.day_key,
+          plannedDate: d.planned_date, status: d.status,
+        })));
+      const executions = finished && execution
+        && execution.status !== "completed"
+        ? data.executions.map((e) => e.id === execution.id
+          ? { ...e, status: "completed" as ExecutionStatus, updated_at: new Date().toISOString() } : e)
+        : data.executions;
+      mutate(
+        { ...data, records, execDays: nextDays, executions },
+        [
+          ["execution_days", "upsert", { ...closedDay }],
+          ...executions
+            .filter((e) => data.executions.find((x) => x.id === e.id)?.status !== e.status)
+            .map((e) => ["executions", "upsert", { ...e }] as [string, "upsert", Record<string, unknown>]),
+        ],
+      );
+      if (finished) setFinishedExecId(execution?.id ?? null);
+      setMessage("Todos os exercícios pulados: dia encerrado.");
       return;
     }
-    const closedDay: ExecDay = {
-      ...execDay, status: "completed", closed_at: new Date().toISOString(),
+    const dayCelebration: Celebration = {
+      kind: "day", dayId: execDay.id,
+      exercises: doneRows.length,
+      sets: doneRows.reduce((acc, r) => acc + countedSets(r.sets), 0),
+      reps: doneRows.reduce((acc, r) => acc + setsReps(r.sets), 0),
+      volume: recordsVolume(doneRows),
     };
-    const nextDays = data.execDays.map((d) => d.id === closedDay.id ? closedDay : d);
-    const finished = isExecutionFinished(
-      nextDays.filter((d) => d.execution_id === execution?.id).map((d) => ({
-        id: d.id, weekNumber: d.week_number, dayKey: d.day_key,
-        plannedDate: d.planned_date, status: d.status,
-      })));
-    const executions = finished && execution && execution.status !== "completed"
-      ? data.executions.map((e) => e.id === execution.id
-        ? { ...e, status: "completed" as ExecutionStatus, updated_at: new Date().toISOString() } : e)
-      : data.executions;
-    mutate(
-      { ...data, records, execDays: nextDays, executions },
-      [
-        ...rows.map((row) =>
-          ["execution_records", "upsert", { ...row }] as [string, "upsert", Record<string, unknown>]),
-        ["execution_days", "upsert", { ...closedDay }],
-        ...executions.filter((e) => data.executions.find((x) => x.id === e.id)?.status !== e.status)
-          .map((e) => ["executions", "upsert", { ...e }] as [string, "upsert", Record<string, unknown>]),
-      ],
-    );
-    // Fixa semana/dia concluídos na tela: sem isso a semana aberta
-    // avança e o dia some debaixo do editor ainda aberto.
-    setWeekNumber(closedDay.week_number);
-    setExecDayId(closedDay.id);
-    if (finished) setFinishedExecId(execution?.id ?? null);
-    setMessage(finished
-      ? "Dia e planilha concluídos. Parabéns! 🎉"
-      : "Todos os exercícios feitos: dia concluído automaticamente. Para adicionar algo, reabra o dia.");
+    if (editing) pendingCelebration.current = dayCelebration;
+    else setCelebration(dayCelebration);
+    setMessage(null);
   }
+}
+
+/**
+ * Modal de celebração (29/12/2026): sobe por baixo, selo verde ✓ e
+ * resumo curto; cresce com o feito sem ficar bobo. Na planilha, o
+ * confete cai na tela toda, por cima do modal (CSS respeita
+ * prefers-reduced-motion: sem confete, sem animação).
+ */
+function CelebrationModal({ celebration, onConcludeDay, onContinue,
+  onNextWeek, onGoPlans, onGoHistory, onDismiss }: {
+  celebration: Celebration;
+  onConcludeDay: () => void;
+  onContinue: () => void;
+  onNextWeek: () => void;
+  onGoPlans: () => void;
+  onGoHistory: () => void;
+  onDismiss: () => void;
+}) {
+  useEffect(() => {
+    const esc = (event: KeyboardEvent) => {
+      if (event.key === "Escape") onDismiss();
+    };
+    document.addEventListener("keydown", esc);
+    return () => document.removeEventListener("keydown", esc);
+  }, [onDismiss]);
+
+  const fmt = (value: number) =>
+    value.toLocaleString("pt-BR", { maximumFractionDigits: 1 });
+  const stat = (value: string, label: string) => (
+    <div className="celebration-stat"><strong>{value}</strong><span>{label}</span></div>
+  );
+
+  return createPortal(
+    <>
+      {celebration.kind === "plan" && (
+        <div className="confetti" aria-hidden="true">
+          {Array.from({ length: 36 }, (_, i) => (
+            <i key={i} style={{
+              left: `${(i * 37) % 100}%`,
+              animationDelay: `${(i % 9) * 0.12}s`,
+              animationDuration: `${2.4 + (i % 5) * 0.25}s`,
+            }} />
+          ))}
+        </div>
+      )}
+      <div className="celebration-overlay" onClick={onDismiss}>
+        <section className="celebration-sheet" role="dialog" aria-modal="true"
+          aria-label={celebration.kind === "day" ? "Treino concluído"
+            : celebration.kind === "week"
+              ? `Semana ${celebration.weekNumber} concluída`
+              : `${celebration.planName} concluída`}
+          onClick={(e) => e.stopPropagation()}>
+          <div className="celebration-seal" aria-hidden="true">✓</div>
+          {celebration.kind === "day" && (
+            <>
+              <h3>Treino concluído</h3>
+              <p>Todos os exercícios do dia feitos. Bom trabalho!</p>
+              <div className="celebration-stats">
+                {stat(String(celebration.exercises), "exercícios")}
+                {stat(String(celebration.sets), "séries")}
+                {stat(fmt(celebration.reps), "reps")}
+                {stat(`${fmt(celebration.volume)} kg`, "volume")}
+              </div>
+              <button type="button" autoFocus onClick={onConcludeDay}>
+                Concluir treino
+              </button>
+              <button type="button" className="ghost" onClick={onContinue}>
+                Continuar treinando
+              </button>
+            </>
+          )}
+          {celebration.kind === "week" && (
+            <>
+              <h3>Semana {celebration.weekNumber} concluída</h3>
+              <p>
+                {celebration.days.filter((d) => d.status === "completed").length}
+                /{celebration.days.length} dias concluídos.
+                A semana seguinte já está liberada.
+              </p>
+              <div className="celebration-week" aria-hidden="true">
+                {celebration.days.map((d, i) => (
+                  <span key={i} className={d.status === "completed"
+                    ? "celebration-week-day done" : "celebration-week-day"}>
+                    {DAY_SHORT[d.dayKey]}
+                    {d.status === "completed" ? " ✓"
+                      : d.status === "skipped" ? " ⏭"
+                      : d.status === "incomplete" ? " ◐" : ""}
+                  </span>
+                ))}
+              </div>
+              <div className="celebration-stats">
+                {stat(`${celebration.days.filter((d) => d.status !== "pending").length}/${celebration.days.length}`, "dias fechados")}
+                {stat(`${fmt(celebration.volume)} kg`, "volume da semana")}
+              </div>
+              <button type="button" autoFocus onClick={onNextWeek}>
+                Ver a Semana {celebration.weekNumber + 1}
+              </button>
+              <button type="button" className="ghost" onClick={onContinue}>
+                Continuar treinando
+              </button>
+            </>
+          )}
+          {celebration.kind === "plan" && (
+            <>
+              <h3>{celebration.planName} concluída</h3>
+              <p>
+                {celebration.weeks} semana{celebration.weeks === 1 ? "" : "s"} fechadas.
+                Isso é constância de verdade.
+              </p>
+              <div className="celebration-stats">
+                {stat(String(celebration.days), "dias")}
+                {stat(String(celebration.records), "registros")}
+                {stat(String(celebration.weeks), "semanas")}
+              </div>
+              <button type="button" autoFocus onClick={onGoPlans}>
+                Escolher a próxima planilha
+              </button>
+              <button type="button" className="ghost" onClick={onGoHistory}>
+                Ver meu histórico
+              </button>
+            </>
+          )}
+        </section>
+      </div>
+    </>,
+    document.body,
+  );
 }
 
 /**

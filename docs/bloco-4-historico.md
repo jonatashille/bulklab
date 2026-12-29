@@ -10,7 +10,7 @@ completo de uma vez e ajustar depois do teste no aparelho.
 
 ### US4.1 — Histórico por exercício
 
-Como usuário, quero abrir um exercício no catálogo ou no treino e ver
+Como usuário, quero abrir um exercício no Histórico ou no treino e ver
 todos os registros dele, de qualquer planilha, do mais recente ao mais
 antigo.
 
@@ -34,7 +34,14 @@ diferentes de executar.
   Tensão Progressiva, o ponto é o degrau alcançado; no Cluster, o maior
   total de reps de uma série; em peso corporal, reps (ou segundos, em
   exercício de tempo).
-- Tocar num ponto mostra o registro completo daquele dia.
+- Tocar num ponto mostra o registro completo daquele dia dentro do
+  bloco do gráfico (29/12/2026, mock aprovado): mesmo contêiner com
+  borda de destaque, linha tracejada descendo da bolinha selecionada
+  até o detalhe tingido de verde, selo "● Selecionado no gráfico" +
+  valor, séries completas; trocar de bolinha troca só o detalhe, com
+  transição suave (sem animação com `prefers-reduced-motion`). A
+  lista de registros vem separada depois, com título "Registros";
+  tocar num registro da lista seleciona o mesmo detalhe no gráfico.
 - Gráfico leve em SVG, sem biblioteca nova, legível no celular e nos
   dois temas.
 
@@ -111,13 +118,23 @@ treinados de um lado e as máximas por exercício do outro.
 - Sem biblioteca de gráfico: SVG próprio, pontos tocáveis com alvo de
   toque maior que o ponto desenhado.
 - O histórico lê o mesmo snapshot/cache do treino quando já está em
-  memória e busca as tabelas quando abre direto (catálogo/área), sem
+  memória e busca as tabelas quando abre direto (área Histórico), sem
   travar a tela se a rede falhar e houver cache.
 - A lista da aba de Máximas é regra pura do core
   (`exerciseMaximumSummaries` em `history.ts`, cobertura total):
   ordenação pelo nome, contagens e a maior máxima vigente entre as
   combinações. A aba lembrada mora no aparelho
   (`bulklab-history-tab`), como a preferência das semanas.
+
+## Ajustes de 29/12/2026
+
+- **Catálogo sem histórico**: o detalhe do exercício no Catálogo não
+  mostra mais combinações, máxima, reset nem gráfico. Catálogo é só
+  catálogo (nome, grupo, vídeo, descrição e edição); histórico e
+  máximas moram na área Histórico e na folha do treino.
+- **Ponto selecionado integrado ao gráfico** (US4.2 acima) e **tocar
+  no ícone da área atual volta ao topo** fechando dia/exercício
+  abertos no Histórico (detalhe no bloco 3).
 
 ## Fora do escopo deste bloco
 

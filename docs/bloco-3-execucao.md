@@ -328,6 +328,8 @@ Nove ajustes anotados por Jonatas testando, implementados de uma vez:
    depois disso só entra reabrindo o dia — nunca cai no dia seguinte
    sem perceber. Apagar registro de dia concluído reabre o dia.
    Regra pura `dayAutoCompletes` no core, com testes.
+   (29/12/2026: o fechamento virou confirmação no modal de
+   celebração — ver "Lista de 29/12/2026" no fim deste documento.)
 6. **Editar descrição das técnicas** no catálogo, incluindo
    preencher as vazias (grant de coluna + RLS de convidado aprovado,
    como o vídeo).
@@ -621,3 +623,39 @@ Correções:
   de planilha/execução com registros é bloqueado — arquiva, porque
   o histórico de cargas é do exercício, para sempre, entre
   planilhas; o registro guarda a planilha de origem como etiqueta.
+
+## Lista de 29/12/2026 (antes do Bloco 5)
+
+1. **Celebração de conclusão em três níveis** (mock aprovado):
+   avisar e congratular ao fechar dia, semana e planilha, crescendo
+   com o feito, sem ser bobo. Regra pura `celebrationLevel` no core
+   (planilha > semana > dia, só na transição real de concluir; dia
+   já encerrado, tudo pulado, massa de teste e só abrir a tela não
+   celebram) e `setsReps` para as reps do dia (quedas, outro lado e
+   extras dentro; aquecimento fora — mesma base do volume).
+   - **Dia**: ao concluir o último exercício, os registros já estão
+     salvos e sobe o modal "Treino concluído" (selo verde ✓,
+     exercícios, séries, reps e volume). O modal é a confirmação:
+     **Concluir treino** fecha o dia (tag verde ✓); **Continuar
+     treinando** (ou tocar fora/Esc) mantém o dia aberto para extra
+     ou aeróbico — concluir depois pelo menu do dia ou ao salvar de
+     novo, nunca caindo no dia seguinte sem perceber. Salvar o
+     último exercício dentro da folha não joga o modal por cima do
+     editor: ele espera a folha fechar.
+   - **Semana**: se o fechamento do dia fechou a semana, modal
+     "Semana X concluída" com os dias (✓/⏭/◐), volume da semana,
+     **Ver a Semana X+1** e **Continuar treinando** (reabre o dia).
+     Vale também concluindo pelo menu do dia; pular semana/dia não
+     comemora.
+   - **Planilha**: se fechou a última semana, confete discreto na
+     tela toda, por cima do modal também, selo, totais (dias,
+     registros, semanas), **Escolher a próxima planilha** e **Ver
+     meu histórico**. `prefers-reduced-motion`: sem confete nem
+     animação.
+2. **Tocar no ícone da área atual volta ao topo**: barra inferior e
+   coluna em tela larga (Treino, Planilhas, Catálogo, Histórico,
+   Perfil). Já estando na área, fecha sub-telas (detalhe de
+   planilha, exercício/dia no Histórico, detalhe no Catálogo,
+   Convites volta ao Perfil) e rola ao início, suave ou direto com
+   `prefers-reduced-motion`. No Treino, a folha de registro aberta
+   passa pela pergunta de salvar antes de fechar.

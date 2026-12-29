@@ -11,9 +11,10 @@ import { supabase } from "./supabase";
 import { loadCache, queueMutation } from "./sync";
 
 // Bloco 4 — Histórico e máximas. A mesma tela de histórico do
-// exercício abre do catálogo, do treino (menu do card) e da área
-// Histórico; as regras (o que conta, combinação exata, métrica,
-// máxima/reset, volume) moram no core (history.ts).
+// exercício abre do treino (menu do card) e da área Histórico —
+// catálogo é só catálogo, sem histórico (29/12/2026); as regras
+// (o que conta, combinação exata, métrica, máxima/reset, volume)
+// moram no core (history.ts).
 
 export interface HistoryPlan { id: string; name: string }
 export interface HistoryPlanDay {
@@ -221,6 +222,11 @@ function EvolutionChart({ points, selectedId, onSelect }: {
         <polyline className="history-chart-line" fill="none"
           points={points.map((p, i) => `${x(i)},${y(p.metric.value)}`).join(" ")} />
       )}
+      {points.map((point, i) => point.record.id === selectedId && (
+        <line key={`guide-${point.record.id}`}
+          className="history-chart-guide"
+          x1={x(i)} x2={x(i)} y1={y(point.metric.value)} y2={height} />
+      ))}
       {points.map((point, i) => (
         <g key={point.record.id}
           className={point.record.id === selectedId
@@ -398,25 +404,55 @@ export function ExerciseHistory({ exerciseId, exerciseName, data: given, onReset
       {message && <p className="hint" role="status">{message}</p>}
 
       {points.length > 0 ? (
-        <>
+        <div className="history-chart-box">
           <EvolutionChart points={points} selectedId={selectedId}
             onSelect={setSelectedId} />
-          <p className="hint">
-            Toque num ponto para ver o registro completo.
-            {mixedUnits ? " Atenção: combinações com métricas diferentes estão no mesmo gráfico." : ""}
-          </p>
-        </>
-      ) : (
-        <p className="hint">Sem ponto de gráfico nesta combinação.</p>
-      )}
-      {selected && filtered.some((r) => r.id === selected.core.id) && (
-        <div className="card">
-          <strong>{fmtDate(selected.core.recordedOn)}
-            {recordMetric(selected.core) ? ` · ${recordMetric(selected.core)!.label}` : ""}
-          </strong>
-          <RecordDetail mapped={selected} />
+          {selected && filtered.some((r) => r.id === selected.core.id) ? (
+            <div key={selected.core.id} className="history-selected"
+              aria-label="Registro selecionado no gráfico">
+              <div className="history-selected-head">
+                <span className="history-selected-tag">
+                  ● Selecionado no gráfico
+                </span>
+                {recordMetric(selected.core) && (
+                  <strong>{recordMetric(selected.core)!.label}</strong>
+                )}
+              </div>
+              <RecordDetail mapped={selected} />
+            </div>
+          ) : (
+            <p className="hint history-chart-hint">
+              Toque num ponto para ver o registro completo aqui.
+              {mixedUnits ? " Atenção: combinações com métricas diferentes estão no mesmo gráfico." : ""}
+            </p>
+          )}
+          {selected && mixedUnits && (
+            <p className="hint history-chart-hint">
+              Atenção: combinações com métricas diferentes estão no mesmo gráfico.
+            </p>
+          )}
         </div>
+      ) : (
+        <>
+          <p className="hint">Sem ponto de gráfico nesta combinação.</p>
+          {selected && filtered.some((r) => r.id === selected.core.id) && (
+            <div key={selected.core.id} className="history-chart-box">
+              <div className="history-selected"
+                aria-label="Registro selecionado">
+                <div className="history-selected-head">
+                  <span className="history-selected-tag">● Selecionado</span>
+                  {recordMetric(selected.core) && (
+                    <strong>{recordMetric(selected.core)!.label}</strong>
+                  )}
+                </div>
+                <RecordDetail mapped={selected} />
+              </div>
+            </div>
+          )}
+        </>
       )}
+
+      <h4 className="history-records-title">Registros</h4>
 
       <ul className="items history-list">
         {filtered.map((record) => {
@@ -440,7 +476,6 @@ export function ExerciseHistory({ exerciseId, exerciseName, data: given, onReset
                   {record.comment ? ` · “${record.comment}”` : ""}
                 </span>
               </button>
-              {open && <RecordDetail mapped={entry} />}
             </li>
           );
         })}
@@ -481,6 +516,20 @@ export default function HistoryArea() {
     let alive = true;
     void loadHistoryData().then((loaded) => { if (alive) setData(loaded); });
     return () => { alive = false; };
+  }, []);
+
+  // Ícone da área atual tocado de novo: fecha dia/exercício abertos
+  // e volta à lista da aba (a aba lembrada continua).
+  useEffect(() => {
+    const onHome = (event: Event) => {
+      if ((event as CustomEvent<string>).detail !== "history") return;
+      setOpenDayId(null);
+      setOpenExerciseId(null);
+      setOpenMaximumId(null);
+      setQuery("");
+    };
+    window.addEventListener("bulklab:area-home", onHome);
+    return () => window.removeEventListener("bulklab:area-home", onHome);
   }, []);
 
   const mapped = useMemo(() => (data ? mapHistoryRecords(data) : []), [data]);

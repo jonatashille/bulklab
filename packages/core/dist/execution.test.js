@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { addDays, chooseActiveExecution, cleanSets, clusterReading, copyPreviousSeries, countedSets, dayAutoCompletes, dequeueOp, enqueueOp, ensureOtherSidePerSet, initialSets, initialTrainingDay, orderSyncOps, resolveTrainingExecution, isExecutionFinished, isRecordComplete, isRecordConcluded, isWeekClosed, isWeekUnlocked, ladderMetric, ladderShownSteps, ladderTotal, lastRecordFor, maxLoad, nextOp, openWeek, personalRecord, plannedDate, pushWeek, recordSaveStatus, seriesNumberForRow, setDividerAfter, setsVolume, skipWeek, swapDays, techniqueAppliesToRow, techniqueComboKey, weekSummary, } from "./execution.js";
+import { addDays, chooseActiveExecution, cleanSets, clusterReading, copyPreviousSeries, celebrationLevel, countedSets, dayAutoCompletes, dequeueOp, enqueueOp, ensureOtherSidePerSet, initialSets, initialTrainingDay, orderSyncOps, resolveTrainingExecution, isExecutionFinished, isRecordComplete, isRecordConcluded, isWeekClosed, isWeekUnlocked, ladderMetric, ladderShownSteps, ladderTotal, lastRecordFor, maxLoad, nextOp, openWeek, personalRecord, plannedDate, pushWeek, recordSaveStatus, seriesNumberForRow, setDividerAfter, setsReps, setsVolume, skipWeek, swapDays, techniqueAppliesToRow, techniqueComboKey, weekSummary, } from "./execution.js";
 const day = (id, weekNumber, status, planned = "2026-12-28") => ({ id, weekNumber, dayKey: "seg", plannedDate: planned, status });
 const set = (partial) => ({ kind: "normal", reps: null, loadKg: null, drops: [], ...partial });
 describe("datas planejadas", () => {
@@ -104,6 +104,12 @@ describe("volume, séries e carga máxima", () => {
     });
     it("séries contadas excluem aquecimento e em branco", () => {
         expect(countedSets(sets)).toBe(4);
+    });
+    it("reps feitas somam válidas com drops, outro lado, extras e peso corporal; fora aquecimento", () => {
+        expect(setsReps(sets)).toBe(8 + 6 + 8 + 5 + 12);
+        expect(setsReps([])).toBe(0);
+        expect(setsReps([set({ kind: "warmup", reps: 10 })])).toBe(0);
+        expect(setsReps([set({ reps: 5, drops: [{ reps: null, loadKg: 10, pauseSec: 0 }] })])).toBe(5);
     });
     it("carga máxima ignora aquecimento", () => {
         expect(maxLoad(sets)).toBe(100);
@@ -416,6 +422,32 @@ describe("dia fecha sozinho", () => {
         expect(dayAutoCompletes("completed", ["a", "b"], records)).toBe(false);
         expect(dayAutoCompletes("skipped", ["a", "b"], records)).toBe(false);
         expect(dayAutoCompletes("incomplete", ["a", "b"], records)).toBe(false);
+    });
+});
+describe("celebração de conclusão", () => {
+    const base = {
+        dayWasPending: true, hasDoneRecord: true,
+        weekWasClosed: false, weekNowClosed: false,
+        executionWasFinished: false, executionNowFinished: false,
+    };
+    it("dia comum celebra o dia", () => {
+        expect(celebrationLevel(base)).toBe("day");
+    });
+    it("fechar a semana celebra a semana; fechar a planilha, a planilha", () => {
+        expect(celebrationLevel({ ...base, weekNowClosed: true })).toBe("week");
+        expect(celebrationLevel({
+            ...base, weekNowClosed: true, executionNowFinished: true,
+        })).toBe("plan");
+    });
+    it("semana/planilha já fechadas antes não sobem o nível", () => {
+        expect(celebrationLevel({
+            ...base, weekWasClosed: true, weekNowClosed: true,
+            executionWasFinished: true, executionNowFinished: true,
+        })).toBe("day");
+    });
+    it("dia já encerrado ou sem exercício feito não celebra", () => {
+        expect(celebrationLevel({ ...base, dayWasPending: false })).toBeNull();
+        expect(celebrationLevel({ ...base, hasDoneRecord: false })).toBeNull();
     });
 });
 describe("escada da Tensão Progressiva", () => {

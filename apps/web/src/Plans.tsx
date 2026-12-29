@@ -145,6 +145,23 @@ export default function Plans({ ownerId, onGoTraining }: {
   const [ownKind, setOwnKind] = useState("aerobico");
   const [ownMinutes, setOwnMinutes] = useState("");
   const [dupTargetWeek, setDupTargetWeek] = useState<number>(1);
+  // Ícone da área atual tocado de novo: volta à lista de planilhas,
+  // fechando detalhe/edição/modais abertos.
+  useEffect(() => {
+    const onHome = (event: Event) => {
+      if ((event as CustomEvent<string>).detail !== "plans") return;
+      setSelectedPlanId(null);
+      setEditingItemId(null);
+      setVideoItemId(null);
+      setShowCreate(false);
+      setNameModal(null);
+      setStartTarget(null);
+      setDeleteTarget(null);
+      setSwitchAction(null);
+    };
+    window.addEventListener("bulklab:area-home", onHome);
+    return () => window.removeEventListener("bulklab:area-home", onHome);
+  }, []);
   const reload = useCallback(async () => {
     if (!supabase) return;
     try {
