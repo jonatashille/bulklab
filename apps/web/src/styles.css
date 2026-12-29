@@ -729,3 +729,21 @@ li.card { padding: 8px 8px 8px 16px; }
 .execution-row { padding: 10px 0; border-top: 1px solid var(--border); }
 .execution-row:first-of-type { border-top: 0; }
 .execution-row .item-name { margin: 0; }
+
+/* Convites no Perfil, só para o dono (28/12/2026). */
+.invites { margin-top: 10px; border-top: 1px solid var(--border);
+  padding-top: 12px; display: flex; flex-direction: column; gap: 10px; }
+.invites h2 { margin: 0; font-size: 1.05rem; }
+.invites-form { display: flex; gap: 8px; align-items: end; flex-wrap: wrap; }
+.invites-form label { flex: 1 1 200px; display: flex; flex-direction: column;
+  gap: 4px; font-weight: 600; font-size: 0.92rem; }
+.invites-form input { width: 100%; box-sizing: border-box; }
+.invites-error { margin: 0; color: var(--danger, #b3261e); font-weight: 600; }
+.invites-notice { margin: 0; color: var(--accent); font-weight: 600; }
+.invites-list { list-style: none; margin: 0; padding: 0;
+  display: flex; flex-direction: column; }
+.invites-item { display: flex; align-items: center; gap: 10px;
+  padding: 10px 0; border-top: 1px solid var(--border); }
+.invites-who { flex: 1 1 auto; min-width: 0; display: flex;
+  flex-direction: column; gap: 2px; }
+.invites-email { font-weight: 700; overflow-wrap: anywhere; }

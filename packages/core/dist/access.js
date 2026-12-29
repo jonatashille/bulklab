@@ -72,3 +72,46 @@ export function profileIdentity(user) {
     }
     return { name, avatarUrl };
 }
+const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
+/** Formato de e-mail aceito para convite, já normalizado. */
+export function isValidEmail(email) {
+    const normalized = normalizeEmail(email);
+    return normalized.length <= 254 && EMAIL_PATTERN.test(normalized);
+}
+/**
+ * Valida um convite novo contra os existentes: formato, caixa
+ * normalizada e duplicado. Convite revogado não é duplicado —
+ * convidar de novo reativa o acesso da pessoa.
+ */
+export function validateInviteEmail(input, existing) {
+    const email = normalizeEmail(input);
+    if (!isValidEmail(email))
+        return { ok: false, error: "invalid" };
+    const found = existing.find((invite) => normalizeEmail(invite.email) === email);
+    if (found && found.status !== "revoked") {
+        return { ok: false, error: "duplicate" };
+    }
+    return { ok: true, email, reactivate: found !== undefined };
+}
+/** Só o dono (admin) gerencia convites; convidado comum, não. */
+export function canManageInvites(isAdmin) {
+    return isAdmin;
+}
+/**
+ * Revogar vale para convite ativo de outra pessoa. O dono não
+ * revoga a si mesmo nem outro admin pela tela — isso travaria o
+ * acesso de quem gerencia os convites.
+ */
+export function canRevokeInvite(invite, currentEmail) {
+    return invite.status !== "revoked"
+        && !invite.isAdmin
+        && normalizeEmail(invite.email) !== normalizeEmail(currentEmail);
+}
+/** Rótulo do convite na lista do Perfil. */
+export function inviteStatusLabel(invite) {
+    if (invite.status === "revoked")
+        return "revogado";
+    if (invite.status === "pending")
+        return "aguardando aprovação";
+    return invite.hasEntered ? "já entrou" : "aguardando entrar";
+}

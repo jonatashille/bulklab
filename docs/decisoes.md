@@ -56,3 +56,29 @@ homologação antes do próximo:
   traço verde menta, nos tamanhos any/maskable do manifest e no
   favicon. `assets/logo.png` e `apps/web/public/logo.png` são essa
   mesma versão; regenerar com `scripts/gerar-icones.py`.
+
+## Convites no Perfil (28/12/2026)
+
+- O dono convida pelo app: seção **Convites** dentro do Perfil, com
+  campo de e-mail e botão Convidar. O convite nasce **aprovado** e a
+  pessoa entra com o Google daquele e-mail. **Sem e-mail automático**:
+  o dono avisa a pessoa e manda o endereço do app.
+- Quem é o dono: tabela `app_admins`, sem e-mail pessoal no
+  repositório. Na primeira aplicação da migração, o dono é o convite
+  aprovado mais antigo; num banco novo (produção), o dono entra na
+  mão uma única vez — convite aprovado + linha em `app_admins` pelo
+  painel — e daí em diante convida pelo app.
+- Segurança no banco, não só na tela: `app_admins` com RLS sem
+  política (cliente não lê nem escreve direto) e gestão por RPCs
+  `security definer` (`is_app_admin`, `list_invites`, `invite_user`,
+  `revoke_invite`) que conferem o admin antes de qualquer leitura ou
+  escrita. Convidado comum não vê a seção e, chamando a função,
+  recebe erro sem enxergar linha alguma.
+- Duplicado aprovado/pendente é barrado com mensagem clara; convite
+  revogado convidado de novo é **reativado**. A lista mostra e-mail,
+  status (aguardando entrar / já entrou / revogado), data do convite
+  e o selo de dono.
+- **Revogar** pede confirmação, bloqueia novos logins e **não apaga
+  dado nenhum**: planilhas e registros da pessoa ficam guardados e
+  voltam se ela for reconvidada. O dono não revoga a si mesmo nem
+  outro admin pela tela.

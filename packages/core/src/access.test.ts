@@ -94,3 +94,71 @@ describe("profileIdentity", () => {
     })).toEqual({ name: null, avatarUrl: null });
   });
 });
+
+import {
+  canManageInvites, canRevokeInvite, inviteStatusLabel, isValidEmail,
+  validateInviteEmail, type ManagedInvite,
+} from "./access.js";
+
+describe("isValidEmail", () => {
+  it("aceita e-mail comum, ignorando caixa e espaços", () => {
+    expect(isValidEmail(" Pessoa@Example.com ")).toBe(true);
+  });
+  it("recusa formato inválido", () => {
+    for (const email of ["", "sem-arroba", "a@b", "a b@c.com", "@c.com", "a@.com"]) {
+      expect(isValidEmail(email)).toBe(false);
+    }
+    expect(isValidEmail(`${"a".repeat(250)}@b.com`)).toBe(false);
+  });
+});
+
+describe("validateInviteEmail", () => {
+  const existing = [
+    { email: "dentro@example.com", status: "approved" as const },
+    { email: "pendente@example.com", status: "pending" as const },
+    { email: "fora@example.com", status: "revoked" as const },
+  ];
+  it("normaliza e aceita e-mail novo", () => {
+    expect(validateInviteEmail(" Novo@Example.com ", existing))
+      .toEqual({ ok: true, email: "novo@example.com", reactivate: false });
+  });
+  it("barra duplicado aprovado ou pendente, em qualquer caixa", () => {
+    expect(validateInviteEmail("DENTRO@example.com", existing))
+      .toEqual({ ok: false, error: "duplicate" });
+    expect(validateInviteEmail("pendente@example.com", existing))
+      .toEqual({ ok: false, error: "duplicate" });
+  });
+  it("convidar revogado de novo reativa", () => {
+    expect(validateInviteEmail("fora@example.com", existing))
+      .toEqual({ ok: true, email: "fora@example.com", reactivate: true });
+  });
+  it("barra formato inválido", () => {
+    expect(validateInviteEmail("não é e-mail", existing))
+      .toEqual({ ok: false, error: "invalid" });
+  });
+});
+
+describe("convites no Perfil: quem pode e rótulos", () => {
+  const base: ManagedInvite = {
+    email: "pessoa@example.com", status: "approved",
+    createdAt: "2026-12-28T12:00:00Z", hasEntered: false, isAdmin: false,
+  };
+  it("só admin gerencia convites", () => {
+    expect(canManageInvites(true)).toBe(true);
+    expect(canManageInvites(false)).toBe(false);
+  });
+  it("revoga convite ativo de outra pessoa", () => {
+    expect(canRevokeInvite(base, "dono@example.com")).toBe(true);
+  });
+  it("não revoga a si mesmo, outro admin nem já revogado", () => {
+    expect(canRevokeInvite(base, " Pessoa@Example.com ")).toBe(false);
+    expect(canRevokeInvite({ ...base, isAdmin: true }, "dono@example.com")).toBe(false);
+    expect(canRevokeInvite({ ...base, status: "revoked" }, "dono@example.com")).toBe(false);
+  });
+  it("rótulo por status e uso", () => {
+    expect(inviteStatusLabel(base)).toBe("aguardando entrar");
+    expect(inviteStatusLabel({ ...base, hasEntered: true })).toBe("já entrou");
+    expect(inviteStatusLabel({ ...base, status: "pending" })).toBe("aguardando aprovação");
+    expect(inviteStatusLabel({ ...base, status: "revoked", hasEntered: true })).toBe("revogado");
+  });
+});

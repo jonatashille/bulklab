@@ -7,6 +7,7 @@ import {
 import { supabase } from "./supabase";
 import Catalog from "./Catalog";
 import HistoryArea from "./History";
+import Invites from "./Invites";
 import Plans from "./Plans";
 import Training, { RestTimer, type ExerciseTimerContext } from "./Training";
 import { BrandLockup, LogoMark } from "./Logo";
@@ -209,6 +210,7 @@ export default function App() {
                     <p className="hint">{state.email}</p>
                   </div>
                 </div>
+                <Invites currentEmail={state.email} />
                 <div className="account-theme">
                   <span>Tema</span>
                   <ThemePicker value={theme} onChange={chooseTheme} />
