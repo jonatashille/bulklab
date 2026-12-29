@@ -190,8 +190,12 @@ test("bloco 4: histórico, gráfico, máxima/reset, volume e perfil", async ({ p
   await expect(history.getByRole("button", { name: "⚠️ Contração de Pico (2)" }))
     .toHaveAttribute("aria-pressed", "true");
   await expect(history.getByText("Máxima nesta combinação: 80 kg")).toBeVisible();
-  await expect(history.getByText(/22\/12\/2026 · Terça-feira · Planilha A · Semana 1 · treino de Sexta-feira da planilha/))
+  // Dia exibido é o da data planejada: treino de sexta caindo na
+  // terça aparece como terça, sem "treino de Sexta-feira" vazando
+  // da troca de dias (29/12/2026).
+  await expect(history.getByText(/22\/12\/2026 · Terça-feira · Planilha A · Semana 1/))
     .toBeVisible();
+  await expect(history.getByText(/treino de Sexta-feira/)).toHaveCount(0);
   await expect(history.getByText(/200 kg|300 kg/)).toHaveCount(0);
 
   // Gráfico: 2 pontos na combinação; tocar mostra o registro

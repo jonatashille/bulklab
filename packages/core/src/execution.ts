@@ -231,6 +231,32 @@ export function pushWeek<T extends ExecutionDayLike>(days: T[], weekNumber: numb
   );
 }
 
+/**
+ * Dia da semana em que o treino cai na exibição: o da data planejada,
+ * não o dia original da planilha (dayKey). Com troca de dias, o treino
+ * de terça feito na segunda aparece como Segunda — a terça não vai na
+ * frente da segunda na fileira (correção de 29/12/2026). O dayKey
+ * continua sendo a identidade do dia na planilha, só não é o rótulo.
+ */
+export function displayDayKey(day: Pick<ExecutionDayLike, "plannedDate">): string {
+  return DAY_ORDER[parseDate(day.plannedDate).getUTCDay()];
+}
+
+/**
+ * Ordem de exibição dos dias da execução: semana, depois o dia da
+ * semana da data planejada (Domingo a Sábado), sempre nessa ordem —
+ * a troca de dias muda qual treino cai em cada dia, não a posição do
+ * dia na fileira. Desempate pela data e pelo id, determinístico.
+ */
+export function sortExecutionDays<T extends ExecutionDayLike>(days: T[]): T[] {
+  return [...days].sort((a, b) =>
+    a.weekNumber - b.weekNumber
+    || DAY_ORDER.indexOf(displayDayKey(a) as (typeof DAY_ORDER)[number])
+      - DAY_ORDER.indexOf(displayDayKey(b) as (typeof DAY_ORDER)[number])
+    || a.plannedDate.localeCompare(b.plannedDate)
+    || a.id.localeCompare(b.id));
+}
+
 /** Troca de dias: os dois dias trocam a data planejada entre si. */
 export function swapDays<T extends ExecutionDayLike>(days: T[], aId: string, bId: string): T[] {
   const a = days.find((d) => d.id === aId);

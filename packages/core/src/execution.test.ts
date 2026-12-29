@@ -1,12 +1,12 @@
 import { describe, expect, it } from "vitest";
 import {
   addDays, chooseActiveExecution, cleanSets, clusterReading, copyPreviousSeries,
-  celebrationLevel, countedSets, dayAutoCompletes, dequeueOp, enqueueOp, ensureOtherSidePerSet,
+  celebrationLevel, countedSets, displayDayKey, dayAutoCompletes, dequeueOp, enqueueOp, ensureOtherSidePerSet,
   initialSets, initialTrainingDay, orderSyncOps, resolveTrainingExecution,
   isExecutionFinished, isRecordComplete, isRecordConcluded, isWeekClosed, isWeekUnlocked,
   ladderMetric, ladderShownSteps, ladderTotal, lastRecordFor, maxLoad,
   nextOp, openWeek, personalRecord, plannedDate, pushWeek, recordSaveStatus,
-  seriesNumberForRow, setDividerAfter, setsReps, setsVolume, skipWeek, swapDays,
+  seriesNumberForRow, setDividerAfter, sortExecutionDays, setsReps, setsVolume, skipWeek, swapDays,
   techniqueAppliesToRow, techniqueComboKey, weekSummary,
   type ExecutionDayLike, type RecordedSet, type SyncOp,
 } from "./execution.js";
@@ -106,6 +106,47 @@ describe("pular, empurrar e trocar dias", () => {
     expect(out[2].plannedDate).toBe("2026-12-30");
     expect(swapDays(days, "a", "a")).toBe(days);
     expect(swapDays(days, "a", "zzz")).toBe(days);
+  });
+});
+
+describe("ordem de exibição com troca de dias", () => {
+  // Semana de 20/12/2026 (domingo) com troca seg↔ter e qui↔sex:
+  // segunda cai o treino de terça, terça o de segunda, quinta o de
+  // sexta e sexta o de quinta (caso real de 29/12/2026).
+  const swapped: ExecutionDayLike[] = [
+    { id: "sex", weekNumber: 1, dayKey: "sex", plannedDate: "2026-12-24", status: "completed" },
+    { id: "ter", weekNumber: 1, dayKey: "ter", plannedDate: "2026-12-21", status: "completed" },
+    { id: "dom", weekNumber: 1, dayKey: "dom", plannedDate: "2026-12-20", status: "completed" },
+    { id: "qui", weekNumber: 1, dayKey: "qui", plannedDate: "2026-12-25", status: "skipped" },
+    { id: "seg", weekNumber: 1, dayKey: "seg", plannedDate: "2026-12-22", status: "completed" },
+    { id: "qua", weekNumber: 1, dayKey: "qua", plannedDate: "2026-12-23", status: "completed" },
+    { id: "s2-ter", weekNumber: 2, dayKey: "ter", plannedDate: "2026-12-28", status: "completed" },
+    { id: "s2-seg", weekNumber: 2, dayKey: "seg", plannedDate: "2026-12-29", status: "pending" },
+  ];
+  it("rótulo exibido é o dia da semana da data planejada, não o da planilha", () => {
+    expect(displayDayKey(swapped[1])).toBe("seg");
+    expect(displayDayKey(swapped[4])).toBe("ter");
+    expect(displayDayKey(swapped[0])).toBe("qui");
+    expect(displayDayKey(swapped[3])).toBe("sex");
+    expect(displayDayKey(swapped[2])).toBe("dom");
+  });
+  it("fileira sai Dom, Seg, Ter, Qua, Qui, Sex com o treino trocado em cada dia", () => {
+    const out = sortExecutionDays(swapped);
+    expect(out.map((d) => displayDayKey(d))).toEqual(
+      ["dom", "seg", "ter", "qua", "qui", "sex", "seg", "ter"]);
+    // O treino em cada posição continua sendo o trocado.
+    expect(out.map((d) => d.id)).toEqual(
+      ["dom", "ter", "seg", "qua", "sex", "qui", "s2-ter", "s2-seg"]);
+    expect(swapped[0].id).toBe("sex"); // não muta a entrada
+  });
+  it("sem troca, ordem é a da semana; desempate por data e id", () => {
+    const days: ExecutionDayLike[] = [
+      { id: "b", weekNumber: 1, dayKey: "seg", plannedDate: "2026-12-28", status: "pending" },
+      { id: "a", weekNumber: 1, dayKey: "seg", plannedDate: "2026-12-28", status: "pending" },
+      { id: "c", weekNumber: 1, dayKey: "dom", plannedDate: "2026-12-27", status: "pending" },
+    ];
+    expect(sortExecutionDays(days).map((d) => d.id)).toEqual(["c", "a", "b"]);
+    expect(sortExecutionDays([])).toEqual([]);
   });
 });
 

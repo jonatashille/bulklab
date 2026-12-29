@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import {
-  DAY_LABELS, chartPoints, weekdayLabel, comboLabel, comboOptions, dayFocusLabel,
+  chartPoints, weekdayLabel, comboLabel, comboOptions, dayFocusLabel,
   exerciseHistory, exerciseMaximumSummaries, filterByCombo,
   historyDaySummaries, historyMaximum, historyWeekSummary, latestReset,
   normalizeText, recordMetric,
@@ -133,8 +133,11 @@ export function mapHistoryRecords(data: HistoryData): Mapped[] {
       context: [
         planName ?? "Planilha",
         day ? `Semana ${day.week_number}` : null,
-        day && DAY_LABELS[day.day_key] !== weekdayLabel(row.recorded_on)
-          ? `treino de ${DAY_LABELS[day.day_key] ?? day.day_key} da planilha`
+        // Dia exibido é o da data planejada (troca de dias muda o
+        // treino de dia, não o rótulo); só anota quando o registro
+        // foi feito em dia diferente do planejado.
+        day && weekdayLabel(day.planned_date) !== weekdayLabel(row.recorded_on)
+          ? `treino de ${weekdayLabel(day.planned_date)}`
           : null,
       ].filter(Boolean).join(" · "),
       core: {
@@ -706,8 +709,8 @@ export default function HistoryArea() {
                   {fmtDate(summary.records[0].recordedOn)} · {weekdayLabel(summary.records[0].recordedOn)}
                 </span>
                 <span className="hint">
-                  {planName ?? "Planilha"} · Semana {day.weekNumber}{DAY_LABELS[day.day_key] !== weekdayLabel(summary.records[0].recordedOn)
-                    ? ` · treino de ${DAY_LABELS[day.day_key] ?? day.day_key} da planilha`
+                  {planName ?? "Planilha"} · Semana {day.weekNumber}{weekdayLabel(day.planned_date) !== weekdayLabel(summary.records[0].recordedOn)
+                    ? ` · treino de ${weekdayLabel(day.planned_date)}`
                     : ""}
                   {focus ? ` · ${focus}` : ""}
                 </span>

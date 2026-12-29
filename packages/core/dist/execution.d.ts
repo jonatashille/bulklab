@@ -122,6 +122,21 @@ export declare function skipWeek<T extends ExecutionDayLike>(days: T[], weekNumb
  * Nada vira pulado.
  */
 export declare function pushWeek<T extends ExecutionDayLike>(days: T[], weekNumber: number): T[];
+/**
+ * Dia da semana em que o treino cai na exibição: o da data planejada,
+ * não o dia original da planilha (dayKey). Com troca de dias, o treino
+ * de terça feito na segunda aparece como Segunda — a terça não vai na
+ * frente da segunda na fileira (correção de 29/12/2026). O dayKey
+ * continua sendo a identidade do dia na planilha, só não é o rótulo.
+ */
+export declare function displayDayKey(day: Pick<ExecutionDayLike, "plannedDate">): string;
+/**
+ * Ordem de exibição dos dias da execução: semana, depois o dia da
+ * semana da data planejada (Domingo a Sábado), sempre nessa ordem —
+ * a troca de dias muda qual treino cai em cada dia, não a posição do
+ * dia na fileira. Desempate pela data e pelo id, determinístico.
+ */
+export declare function sortExecutionDays<T extends ExecutionDayLike>(days: T[]): T[];
 /** Troca de dias: os dois dias trocam a data planejada entre si. */
 export declare function swapDays<T extends ExecutionDayLike>(days: T[], aId: string, bId: string): T[];
 /**

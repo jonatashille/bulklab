@@ -8,7 +8,7 @@ import {
   REST_TIMER_PRESETS, REST_TIMER_STEP_SEC,
   adjustRemainingSeconds, celebrationLevel, clampRestBubblePosition, chooseActiveExecution, cleanSets, clusterReading,
   copyPreviousSeries,
-  countedSets, dayAutoCompletes, dayFocusLabel, ensureOtherSidePerSet,
+  countedSets, dayAutoCompletes, displayDayKey, dayFocusLabel, ensureOtherSidePerSet,
   exerciseHistory, filterByCombo, formatRestClock, historyMaximum,
   historyVolume, initialSets, initialTrainingDay, isExecutionFinished,
   isRecordComplete,
@@ -19,7 +19,7 @@ import {
   prescriptionLabel, pushWeek,
   recordSaveStatus, resolveRecordDisplay, restBeepPlan,
   restBubbleMode, restBubblePositionValue, restTimerProgress,
-  seriesNumberForRow, setDividerAfter, setsReps, setsVolume, skipWeek,
+  seriesNumberForRow, setDividerAfter, sortExecutionDays, setsReps, setsVolume, skipWeek,
   suggestedRestSeconds, swapDays, techniqueAppliesToRow, techniqueComboKey,
   techniqueRecordFields, techniqueTagLabel, validateTechniques,
   weekSummary, weeksOpenPreferenceValue, withTechniqueParamDefaults,
@@ -102,6 +102,10 @@ const EMPTY: Snapshot = {
 const DAY_SHORT: Record<string, string> = {
   dom: "Dom", seg: "Seg", ter: "Ter", qua: "Qua", qui: "Qui", sex: "Sex", sab: "Sáb",
 };
+/** Rótulo do dia na execução: dia da semana da data planejada. */
+const displayKey = (d: { planned_date: string }): string =>
+  displayDayKey({ plannedDate: d.planned_date });
+
 const STATUS_LABEL: Record<DayStatus, string> = {
   pending: "pendente", completed: "concluído", incomplete: "incompleto", skipped: "pulado",
 };
@@ -989,11 +993,17 @@ export default function Training({ ownerId, onGoPlans, onGoHistory }: {
   const active = chooseActiveExecution(data.executions);
   const execution = active
     ?? data.executions.find((e) => e.id === finishedExecId) ?? null;
-  const execDays = useMemo(
-    () => data.execDays.filter((d) => d.execution_id === execution?.id)
-      .sort((a, b) => a.week_number - b.week_number || a.planned_date.localeCompare(b.planned_date)),
-    [data.execDays, execution],
-  );
+  // Ordem de exibição (core sortExecutionDays): semana e dia da
+  // semana da data planejada, Dom a Sex sempre nessa ordem. Com
+  // troca de dias o treino muda de dia, a posição na fileira não.
+  const execDays = useMemo(() => {
+    const rows = data.execDays.filter((d) => d.execution_id === execution?.id);
+    const order = new Map(sortExecutionDays(rows.map((d) => ({
+      id: d.id, weekNumber: d.week_number, dayKey: d.day_key,
+      plannedDate: d.planned_date, status: d.status,
+    }))).map((d, i) => [d.id, i]));
+    return rows.sort((a, b) => (order.get(a.id) ?? 0) - (order.get(b.id) ?? 0));
+  }, [data.execDays, execution]);
   const coreDays = execDays.map((d) => ({
     id: d.id, weekNumber: d.week_number, dayKey: d.day_key,
     plannedDate: d.planned_date, status: d.status,
@@ -1205,7 +1215,7 @@ export default function Training({ ownerId, onGoPlans, onGoHistory }: {
         days: execDays
           .filter((d) => d.week_number === day.week_number)
           .map((d) => ({
-            dayKey: d.day_key,
+            dayKey: displayKey(d),
             status: d.id === day.id ? "completed" as DayStatus : d.status,
           })),
         volume: recordsVolume(data.records.filter((r) =>
@@ -1360,7 +1370,7 @@ export default function Training({ ownerId, onGoPlans, onGoHistory }: {
                 aria-selected={execDay?.id === d.id}
                 className={execDay?.id === d.id ? "day-tab active" : "day-tab"}
                 onClick={() => { setExecDayId(d.id); setEditing(null); }}>
-                {DAY_SHORT[d.day_key]}{d.status === "completed" ? " ✓" : d.status === "skipped" ? " ⏭" : d.status === "incomplete" ? " ◐" : ""}
+                {DAY_SHORT[displayKey(d)]}{d.status === "completed" ? " ✓" : d.status === "skipped" ? " ⏭" : d.status === "incomplete" ? " ◐" : ""}
               </button>
             ))}
           </div>
@@ -1368,7 +1378,7 @@ export default function Training({ ownerId, onGoPlans, onGoHistory }: {
           {execDay && (
             <section className="day-section">
               <div className="row-between">
-                <h3 className="day-title">{DAY_LABELS[execDay.day_key].replace("-feira", "")}</h3>
+                <h3 className="day-title">{DAY_LABELS[displayKey(execDay)].replace("-feira", "")}</h3>
                 <ContextMenu label="Ações do dia" actions={[
                   ...(execDay.status === "pending" && weekUnlocked ? [
                     { label: "Trocar com outro dia…", onClick: () => setSwapWith("") },
@@ -1396,13 +1406,13 @@ export default function Training({ ownerId, onGoPlans, onGoHistory }: {
 
               {swapWith !== null && (
                 <div className="form" role="dialog" aria-label="Trocar dias">
-                  <p>Trocar <strong>{DAY_LABELS[execDay.day_key]} ({fmtDate(execDay.planned_date)})</strong> com:</p>
+                  <p>Trocar <strong>{DAY_LABELS[displayKey(execDay)]} ({fmtDate(execDay.planned_date)})</strong> com:</p>
                   <select aria-label="Dia para trocar" value={swapWith}
                     onChange={(e) => setSwapWith(e.target.value)}>
                     <option value="">Escolha o outro dia…</option>
                     {weekDays.filter((d) => d.id !== execDay.id).map((d) => (
                       <option key={d.id} value={d.id}>
-                        {DAY_LABELS[d.day_key]} ({fmtDate(d.planned_date)})
+                        {DAY_LABELS[displayKey(d)]} ({fmtDate(d.planned_date)})
                       </option>
                     ))}
                   </select>
@@ -1410,8 +1420,8 @@ export default function Training({ ownerId, onGoPlans, onGoHistory }: {
                     const other = weekDays.find((d) => d.id === swapWith)!;
                     return (
                       <p className="hint">
-                        Confirmar troca: {DAY_LABELS[execDay.day_key]} vai para {fmtDate(other.planned_date)} e{" "}
-                        {DAY_LABELS[other.day_key]} vai para {fmtDate(execDay.planned_date)}.
+                        Confirmar troca: {DAY_LABELS[displayKey(execDay)]} vai para {fmtDate(other.planned_date)} e{" "}
+                        {DAY_LABELS[displayKey(other)]} vai para {fmtDate(execDay.planned_date)}.
                       </p>
                     );
                   })()}

@@ -671,3 +671,15 @@ Correções:
    Convites volta ao Perfil) e rola ao início, suave ou direto com
    `prefers-reduced-motion`. No Treino, a folha de registro aberta
    passa pela pergunta de salvar antes de fechar.
+3. **Ordem dos dias com troca (29/12/2026, print do Jonatas)**: a
+   troca de dias muda qual treino cai em cada dia e a data
+   planejada, não a posição do dia na fileira. Exibição sempre
+   Domingo a Sexta nessa ordem, com o rótulo sendo o dia da semana
+   da data planejada (regras puras `displayDayKey` e
+   `sortExecutionDays` no core): segunda com o treino de terça
+   aparece como "Seg", terça com o de segunda como "Ter" — a terça
+   não vai na frente da segunda. Vale para fileira de dias,
+   cabeçalho do dia, diálogo de troca, celebração da semana e
+   Histórico (que só anota "treino de X" quando o registro foi
+   feito em dia diferente do planejado). O `day_key` continua sendo
+   a identidade do dia na planilha; só não é o rótulo exibido.

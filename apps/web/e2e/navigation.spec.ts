@@ -162,7 +162,11 @@ test("lote 1: navegação, cronômetro entre áreas, semanas e em uso", async ({
   // Cabeçalho curto: planilha · semana, dia, foco derivado + data,
   // progresso em linha.
   await expect(page.getByRole("heading", { name: /Planilha B · Semana 1 de 1/ })).toBeVisible();
-  await expect(page.locator(".day-title")).toHaveText("Segunda");
+  // Rótulo é o dia da semana da data planejada (hoje), não o
+  // day_key original da planilha (29/12/2026).
+  const weekdayNames = ["Domingo", "Segunda", "Terça", "Quarta", "Quinta", "Sexta", "Sábado"];
+  await expect(page.locator(".day-title"))
+    .toHaveText(weekdayNames[new Date().getDay()]);
   await expect(page.getByText(/Peitoral e Ombro · \d{2}\/\d{2}\/\d{4} · pendente/)).toBeVisible();
   await expect(page.getByText(/0\/2 exercícios · 0 séries · volume 0 kg/)).toBeVisible();
   await expect(page.getByText(/na planilha original/)).toHaveCount(0);

@@ -167,14 +167,14 @@ test("reparo: registro visível, dia da semana real e excluir mantendo históric
     .first()).toBeVisible();
   await page.getByRole("button", { name: "← Planilhas" }).click();
 
-  // Histórico: dia da semana é o da data real; dia da planilha é
-  // informação separada.
+  // Histórico: dia da semana é o da data real; "treino de X" só
+  // quando feito em dia diferente do planejado (29/12/2026).
   await page.locator(".area-nav")
     .getByRole("button", { name: "Histórico", exact: true }).click();
   await expect(page.getByText("27/12/2026 · Domingo")).toBeVisible();
   await expect(page.getByText("28/12/2026 · Segunda-feira")).toBeVisible();
-  await expect(page.getByText(/treino de Segunda-feira da planilha/)).toBeVisible();
-  await expect(page.getByText(/treino de Domingo da planilha/)).toBeVisible();
+  await expect(page.getByText(/treino de Segunda-feira/)).toBeVisible();
+  await expect(page.getByText(/treino de Domingo/)).toBeVisible();
   await expect(page.getByText(/27\/12\/2026 · Segunda-feira/)).toHaveCount(0);
 
   // Excluir a planilha com histórico: some da gestão, registros ficam.
