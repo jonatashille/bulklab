@@ -542,7 +542,19 @@ test("treino: execução, registro com drop, semana seguinte e offline", async (
     { name: "Planilha Teste concluída" });
   await expect(planCelebration).toBeVisible();
   await expect(page.locator(".confetti")).toBeVisible();
+  // Resumo da planilha (29/12/2026): anel 100%, 2/2 treinos,
+  // registros/séries/reps somados, volume total e a nova máxima
+  // (85 kg superando os 80 kg da semana 1; a primeira marca não conta).
+  await expect(planCelebration).toContainText("100%");
+  await expect(planCelebration).toContainText("2/2 treinos");
+  await expect(planCelebration).toContainText("2 concluídos · 0 pulados");
+  await expect(planCelebration).toContainText("2/2 semanas");
   await expect(planCelebration).toContainText("registros");
+  await expect(planCelebration).toContainText("33");
+  await expect(planCelebration).toContainText("reps");
+  await expect(planCelebration).toContainText(/2\.565 kg|2565 kg/);
+  await expect(planCelebration).toContainText("volume total levantado");
+  await expect(planCelebration).toContainText("novas máximas no caminho");
   await expect(page.getByText(/aguardando sincronização/)).toBeVisible();
   await context.setOffline(false);
   await expect(page.getByText(/aguardando sincronização/)).toBeHidden({ timeout: 15_000 });

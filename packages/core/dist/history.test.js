@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { chartPoints, comboLabel, comboOptions, countsAfterReset, exerciseHistory, exerciseMaximumSummaries, filterByCombo, historyDaySummaries, historyMaximum, historyVolume, historyWeekSummary, isHistoryRecord, latestReset, recordComboKey, recordMetric, volumeByMuscleGroup, } from "./history.js";
+import { chartPoints, comboLabel, comboOptions, countsAfterReset, exerciseHistory, exerciseMaximumSummaries, filterByCombo, historyDaySummaries, historyMaximum, historyVolume, historyWeekSummary, isHistoryRecord, latestReset, planCompletionSummary, recordComboKey, recordMetric, volumeByMuscleGroup, } from "./history.js";
 const set = (partial) => ({
     kind: "normal", reps: null, loadKg: null, drops: [], ...partial,
 });
@@ -409,5 +409,80 @@ describe("dias e semana do histórico", () => {
             executionId: "e1", weekNumber: 9, dayCount: 0, volume: 0,
             muscleVolumes: [],
         });
+    });
+});
+describe("resumo da planilha concluída", () => {
+    const day = (weekNumber, status, plannedDate = "2026-10-04") => ({ weekNumber, status, plannedDate });
+    it("tudo feito: 100%, período, somas e novas máximas", () => {
+        const days = [
+            day(1, "completed", "2026-10-04"), day(1, "completed", "2026-10-05"),
+            day(2, "completed", "2026-12-24"), day(2, "completed", "2026-12-25"),
+        ];
+        const records = [
+            // Primeira marca da combinação estabelece, não conta.
+            record({ recordedOn: "2026-10-04", sets: [
+                    set({ kind: "warmup", reps: 15, loadKg: 20 }),
+                    set({ reps: 10, loadKg: 50, drops: [{ reps: 8, loadKg: 40, pauseSec: 0 }] }),
+                    set({ kind: "other_side", reps: 10, loadKg: 50 }),
+                ] }),
+            // Empate não conta; reps/volume somam quedas e outro lado.
+            record({ recordedOn: "2026-10-05", sets: [set({ reps: 10, loadKg: 50 })] }),
+            // Superou: conta 1. Outra combinação estabelece a dela.
+            record({ recordedOn: "2026-12-24", sets: [set({ reps: 8, loadKg: 55 })] }),
+            record({ recordedOn: "2026-12-24", techniques: [pico],
+                sets: [set({ reps: 8, loadKg: 70 })] }),
+            // Peso corporal: reps contam, volume não; superar reps conta.
+            record({ exerciseId: 9, modality: "peso corporal", recordedOn: "2026-12-24",
+                sets: [set({ reps: 12, loadKg: null })] }),
+            record({ exerciseId: 9, modality: "peso corporal", recordedOn: "2026-12-25",
+                sets: [set({ kind: "extra", reps: 15, loadKg: null })] }),
+            // Fora das somas: em andamento e dia pulado.
+            record({ status: "in_progress", recordedOn: "2026-12-25",
+                sets: [set({ reps: 99, loadKg: 999 })] }),
+            record({ dayStatus: "skipped", recordedOn: "2026-12-25",
+                sets: [set({ reps: 99, loadKg: 999 })] }),
+        ];
+        expect(planCompletionSummary(days, records, 2)).toEqual({
+            totalWorkouts: 4, completedWorkouts: 4, skippedWorkouts: 0,
+            incompleteWorkouts: 0, percent: 100,
+            closedWeeks: 2, totalWeeks: 2,
+            firstOn: "2026-10-04", lastOn: "2026-12-25",
+            records: 6, sets: 7, reps: 81,
+            volume: 10 * 50 + 8 * 40 + 10 * 50 + 10 * 50 + 8 * 55 + 8 * 70,
+            newMaximums: 2,
+        });
+    });
+    it("parte pulada: porcentagem arredondada e semanas", () => {
+        const days = [
+            ...Array.from({ length: 60 }, () => day(1, "completed")),
+            ...Array.from({ length: 10 }, () => day(2, "skipped")),
+            day(2, "incomplete"), day(2, "incomplete"),
+        ];
+        const summary = planCompletionSummary(days, [], 3);
+        expect(summary.totalWorkouts).toBe(72);
+        expect(summary.completedWorkouts).toBe(60);
+        expect(summary.skippedWorkouts).toBe(10);
+        expect(summary.incompleteWorkouts).toBe(2);
+        expect(summary.percent).toBe(83);
+        // Semana 3 sem dia na execução não fecha, mas fica no total.
+        expect(summary.closedWeeks).toBe(2);
+        expect(summary.totalWeeks).toBe(3);
+        // Sem registro feito, período cai para os dias concluídos.
+        expect(summary.firstOn).toBe("2026-10-04");
+        expect(summary.lastOn).toBe("2026-10-04");
+        expect(summary.records).toBe(0);
+        expect(summary.newMaximums).toBe(0);
+    });
+    it("sem dias nem registros: zeros e período nulo", () => {
+        expect(planCompletionSummary([], [], 0)).toEqual({
+            totalWorkouts: 0, completedWorkouts: 0, skippedWorkouts: 0,
+            incompleteWorkouts: 0, percent: 0, closedWeeks: 0, totalWeeks: 0,
+            firstOn: null, lastOn: null, records: 0, sets: 0, reps: 0,
+            volume: 0, newMaximums: 0,
+        });
+        // Semana pendente não fecha.
+        const pending = planCompletionSummary([day(1, "pending")], [], 1);
+        expect(pending.closedWeeks).toBe(0);
+        expect(pending.firstOn).toBeNull();
     });
 });

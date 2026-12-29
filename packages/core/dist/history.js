@@ -2,7 +2,7 @@
 // Nada aqui depende de rede; a tela monta os registros a partir do
 // snapshot (execuções, dias, registros, exercícios) e estas regras
 // decidem o que conta, como ordena e qual número cada registro vale.
-import { countedSets, ladderMetric, maxLoad, setsVolume, techniqueComboKey, } from "./execution.js";
+import { countedSets, ladderMetric, maxLoad, setsReps, setsVolume, techniqueComboKey, } from "./execution.js";
 /**
  * O que conta como feito no histórico: registro concluído ("done")
  * fora de dia pulado. Em andamento e exercício pulado ficam fora do
@@ -257,5 +257,62 @@ export function historyWeekSummary(summaries, executionId, weekNumber) {
         dayCount: week.length,
         volume: historyVolume(records),
         muscleVolumes: volumeByMuscleGroup(records),
+    };
+}
+/**
+ * Resumo da planilha concluída para a celebração (29/12/2026):
+ * anel de porcentagem (concluídos/total), período, semanas fechadas,
+ * registros/séries/reps/volume somados e novas máximas. Só registro
+ * feito fora de dia pulado conta (isHistoryRecord); reps incluem
+ * quedas, outro lado e extras, fora aquecimento (setsReps).
+ * `totalWeeks` é o total de semanas da planilha; semana sem dia na
+ * execução não fecha nem some do total.
+ */
+export function planCompletionSummary(days, records, totalWeeks) {
+    const done = records.filter(isHistoryRecord);
+    const completedWorkouts = days.filter((d) => d.status === "completed").length;
+    const totalWorkouts = days.length;
+    const weeks = Math.max(totalWeeks, ...days.map((d) => d.weekNumber), 0);
+    let closedWeeks = 0;
+    for (let week = 1; week <= weeks; week += 1) {
+        const weekDays = days.filter((d) => d.weekNumber === week);
+        if (weekDays.length > 0 && weekDays.every((d) => d.status !== "pending")) {
+            closedWeeks += 1;
+        }
+    }
+    const dates = done.map((r) => r.recordedOn).sort();
+    const fallback = days
+        .filter((d) => d.status === "completed")
+        .map((d) => d.plannedDate).sort();
+    const period = dates.length > 0 ? dates : fallback;
+    const best = new Map();
+    let newMaximums = 0;
+    for (const point of chartPoints(done)) {
+        const key = `${point.record.exerciseId}|${recordComboKey(point.record)}|${point.metric.unit}`;
+        const previous = best.get(key);
+        if (previous === undefined) {
+            best.set(key, point.metric.value);
+        }
+        else if (point.metric.value > previous) {
+            best.set(key, point.metric.value);
+            newMaximums += 1;
+        }
+    }
+    return {
+        totalWorkouts,
+        completedWorkouts,
+        skippedWorkouts: days.filter((d) => d.status === "skipped").length,
+        incompleteWorkouts: days.filter((d) => d.status === "incomplete").length,
+        percent: totalWorkouts === 0
+            ? 0 : Math.round((completedWorkouts / totalWorkouts) * 100),
+        closedWeeks,
+        totalWeeks: weeks,
+        firstOn: period[0] ?? null,
+        lastOn: period.at(-1) ?? null,
+        records: done.length,
+        sets: done.reduce((acc, r) => acc + countedSets(r.sets), 0),
+        reps: done.reduce((acc, r) => acc + setsReps(r.sets), 0),
+        volume: historyVolume(done),
+        newMaximums,
     };
 }

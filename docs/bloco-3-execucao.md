@@ -648,10 +648,22 @@ Correções:
      Vale também concluindo pelo menu do dia; pular semana/dia não
      comemora.
    - **Planilha**: se fechou a última semana, confete discreto na
-     tela toda, por cima do modal também, selo, totais (dias,
-     registros, semanas), **Escolher a próxima planilha** e **Ver
-     meu histórico**. `prefers-reduced-motion`: sem confete nem
-     animação.
+     tela toda, por cima do modal também, selo, **Escolher a
+     próxima planilha** e **Ver meu histórico**.
+     `prefers-reduced-motion`: sem confete nem animação.
+     Resumo com mais dados (29/12/2026, mock aprovado; regra pura
+     `planCompletionSummary` no core, dos registros reais da
+     execução): anel de porcentagem em SVG próprio (treinos
+     concluídos sobre o total, ex.: 72/72 = 100%, 60/72 = 83%),
+     "X/Y treinos", "X concluídos · Z pulados" (incompletos só se
+     houver), período do primeiro ao último treino feito, semanas
+     fechadas sobre o total, registros/séries/reps somados (reps
+     com quedas, outro lado e extras, fora aquecimento), volume
+     total levantado em kg (regra do Bloco 4) e novas máximas no
+     caminho — quantas vezes um registro superou a marca anterior
+     da mesma combinação exata dentro da execução, em ordem
+     cronológica; a primeira marca de uma combinação estabelece a
+     referência e não conta, empatar não conta. Números em pt-BR.
 2. **Tocar no ícone da área atual volta ao topo**: barra inferior e
    coluna em tela larga (Treino, Planilhas, Catálogo, Histórico,
    Perfil). Já estando na área, fecha sub-telas (detalhe de

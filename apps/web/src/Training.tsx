@@ -15,7 +15,7 @@ import {
   isRecordConcluded, isWeekClosed, isWeekUnlocked, ladderShownSteps, ladderTotal,
   latestReset, maxLoad, nextRestBubbleFlags, openWeek,
   parseRestBubblePosition,
-  parseWeeksOpenPreference,
+  parseWeeksOpenPreference, planCompletionSummary,
   prescriptionLabel, pushWeek,
   recordSaveStatus, resolveRecordDisplay, restBeepPlan,
   restBubbleMode, restBubblePositionValue, restTimerProgress,
@@ -24,7 +24,8 @@ import {
   techniqueRecordFields, techniqueTagLabel, validateTechniques,
   weekSummary, weeksOpenPreferenceValue, withTechniqueParamDefaults,
   youtubeEmbedUrl,
-  type DayStatus, type ExecutionStatus, type PrescribedTechnique,
+  type DayStatus, type ExecutionStatus, type PlanCompletionSummary,
+  type PrescribedTechnique,
   type RecordDisplayOverrides, type RecordedSet, type RecordStatus,
   type RestBubbleFlags, type RestBubblePosition, type RestTimerPhase,
   type SetKind, type TechniqueScope,
@@ -743,7 +744,7 @@ type Celebration =
     }
   | {
       kind: "plan"; dayId: string; planName: string;
-      days: number; records: number; weeks: number;
+      summary: PlanCompletionSummary;
     };
 
 // ---------------- Tela de treino ----------------
@@ -1184,12 +1185,16 @@ export default function Training({ ownerId, onGoPlans, onGoHistory }: {
       setCelebration({
         kind: "plan", dayId: day.id,
         planName: planById.get(execution.plan_id)?.name ?? "Planilha",
-        days: execDays.filter((d) => d.status !== "pending").length + 1,
-        records: data.records.filter((r) =>
-          execDayIds.has(r.execution_day_id) && r.status === "done").length,
-        weeks: Math.max(
+        // Resumo fotografado na transição, dos registros reais da
+        // execução (core planCompletionSummary): anel de
+        // porcentagem, período, somas e novas máximas.
+        summary: planCompletionSummary(
+          after,
+          mapHistoryRecords(historyData)
+            .filter((m) => execDayIds.has(m.row.execution_day_id))
+            .map((m) => m.core),
           data.weeks.filter((w) => w.plan_id === execution.plan_id).length,
-          ...execDays.map((d) => d.week_number), 1),
+        ),
       });
       setMessage(null);
     } else if (level === "week") {
@@ -1932,13 +1937,59 @@ function CelebrationModal({ celebration, onConcludeDay, onContinue,
             <>
               <h3>{celebration.planName} concluída</h3>
               <p>
-                {celebration.weeks} semana{celebration.weeks === 1 ? "" : "s"} fechadas.
+                {celebration.summary.closedWeeks}
+                {" "}semana{celebration.summary.closedWeeks === 1 ? "" : "s"} fechadas.
                 Isso é constância de verdade.
               </p>
-              <div className="celebration-stats">
-                {stat(String(celebration.days), "dias")}
-                {stat(String(celebration.records), "registros")}
-                {stat(String(celebration.weeks), "semanas")}
+              <div className="celebration-ringwrap">
+                <svg className="celebration-ring" width="76" height="76"
+                  viewBox="0 0 76 76" role="img"
+                  aria-label={`${celebration.summary.percent}% da planilha concluída`}>
+                  <circle cx="38" cy="38" r="32" fill="none"
+                    stroke="var(--border)" strokeWidth="8" />
+                  <circle cx="38" cy="38" r="32" fill="none"
+                    stroke="var(--accent)" strokeWidth="8"
+                    strokeLinecap="round"
+                    strokeDasharray={2 * Math.PI * 32}
+                    strokeDashoffset={2 * Math.PI * 32
+                      * (1 - celebration.summary.percent / 100)}
+                    transform="rotate(-90 38 38)" />
+                  <text x="38" y="44" textAnchor="middle" fontSize="17"
+                    fontWeight="800" fill="var(--text)">
+                    {celebration.summary.percent}%
+                  </text>
+                </svg>
+                <div className="celebration-ringtext">
+                  <strong>
+                    {celebration.summary.completedWorkouts}
+                    /{celebration.summary.totalWorkouts} treinos
+                  </strong>
+                  <span>
+                    {celebration.summary.completedWorkouts} concluídos
+                    {" · "}{celebration.summary.skippedWorkouts} pulados
+                    {celebration.summary.incompleteWorkouts > 0
+                      ? ` · ${celebration.summary.incompleteWorkouts} incompletos`
+                      : ""}
+                  </span>
+                  <span>
+                    {celebration.summary.firstOn && celebration.summary.lastOn
+                      ? `${fmtDate(celebration.summary.firstOn)} a ${fmtDate(celebration.summary.lastOn)} · `
+                      : ""}
+                    {celebration.summary.closedWeeks}
+                    /{celebration.summary.totalWeeks} semanas
+                  </span>
+                </div>
+              </div>
+              <div className="celebration-stats celebration-stats-3">
+                {stat(fmt(celebration.summary.records), "registros")}
+                {stat(fmt(celebration.summary.sets), "séries")}
+                {stat(fmt(celebration.summary.reps), "reps")}
+              </div>
+              <div className="celebration-stats celebration-stats-2">
+                {stat(`${fmt(celebration.summary.volume)} kg`,
+                  "volume total levantado")}
+                {stat(fmt(celebration.summary.newMaximums),
+                  "novas máximas no caminho")}
               </div>
               <button type="button" autoFocus onClick={onGoPlans}>
                 Escolher a próxima planilha

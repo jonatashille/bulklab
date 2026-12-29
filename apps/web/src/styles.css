@@ -835,6 +835,25 @@ li.card { padding: 8px 8px 8px 16px; }
 }
 .celebration-stat strong { font-size: 1.05rem; overflow-wrap: anywhere; }
 .celebration-stat span { font-size: .72rem; color: var(--muted); }
+/* Conclusão da planilha com mais dados (29/12/2026, mock aprovado):
+   anel de porcentagem + treinos/período, somas em grade. */
+.celebration-ringwrap {
+  display: flex; align-items: center; gap: 14px; text-align: left;
+  background: color-mix(in srgb, var(--accent) 9%, var(--surface));
+  border-radius: 16px; padding: 12px 14px;
+}
+.celebration-ring { flex: 0 0 auto; }
+.celebration-ringtext {
+  display: flex; flex-direction: column; gap: 2px; min-width: 0;
+}
+.celebration-ringtext strong { font-size: 1.15rem; }
+.celebration-ringtext span {
+  color: var(--muted); font-size: .85rem; line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+.celebration-stats-3, .celebration-stats-2 { display: grid; }
+.celebration-stats-3 { grid-template-columns: repeat(3, 1fr); }
+.celebration-stats-2 { grid-template-columns: repeat(2, 1fr); }
 .celebration-week {
   display: grid; grid-template-columns: repeat(auto-fit, minmax(52px, 1fr));
   gap: 6px;

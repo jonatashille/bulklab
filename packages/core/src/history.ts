@@ -3,7 +3,7 @@
 // snapshot (execuções, dias, registros, exercícios) e estas regras
 // decidem o que conta, como ordena e qual número cada registro vale.
 import {
-  countedSets, ladderMetric, maxLoad, setsVolume, techniqueComboKey,
+  countedSets, ladderMetric, maxLoad, setsReps, setsVolume, techniqueComboKey,
   type DayStatus, type RecordStatus, type RecordedSet,
 } from "./execution.js";
 
@@ -402,5 +402,100 @@ export function historyWeekSummary<T extends HistoryDayLike>(
     dayCount: week.length,
     volume: historyVolume(records),
     muscleVolumes: volumeByMuscleGroup(records),
+  };
+}
+
+export interface PlanCompletionDayLike {
+  weekNumber: number;
+  plannedDate: string; // AAAA-MM-DD
+  status: DayStatus;
+}
+
+export interface PlanCompletionSummary {
+  /** Treinos da planilha (dias da execução). */
+  totalWorkouts: number;
+  completedWorkouts: number;
+  skippedWorkouts: number;
+  incompleteWorkouts: number;
+  /** Concluídos sobre o total, arredondado (60/72 = 83). */
+  percent: number;
+  closedWeeks: number;
+  totalWeeks: number;
+  /** Primeiro e último treino feito (data real do registro). */
+  firstOn: string | null;
+  lastOn: string | null;
+  records: number;
+  sets: number;
+  reps: number;
+  /** Volume total levantado em kg (regra do Bloco 4). */
+  volume: number;
+  /**
+   * Novas máximas no caminho: quantas vezes um registro superou a
+   * marca anterior da mesma combinação exata (exercício + técnicas +
+   * unidade da métrica) dentro da execução, em ordem cronológica.
+   * A primeira marca de uma combinação estabelece a referência e
+   * NÃO conta — só superar conta; empatar não conta.
+   */
+  newMaximums: number;
+}
+
+/**
+ * Resumo da planilha concluída para a celebração (29/12/2026):
+ * anel de porcentagem (concluídos/total), período, semanas fechadas,
+ * registros/séries/reps/volume somados e novas máximas. Só registro
+ * feito fora de dia pulado conta (isHistoryRecord); reps incluem
+ * quedas, outro lado e extras, fora aquecimento (setsReps).
+ * `totalWeeks` é o total de semanas da planilha; semana sem dia na
+ * execução não fecha nem some do total.
+ */
+export function planCompletionSummary(
+  days: PlanCompletionDayLike[],
+  records: HistoryRecord[],
+  totalWeeks: number,
+): PlanCompletionSummary {
+  const done = records.filter(isHistoryRecord);
+  const completedWorkouts = days.filter((d) => d.status === "completed").length;
+  const totalWorkouts = days.length;
+  const weeks = Math.max(totalWeeks, ...days.map((d) => d.weekNumber), 0);
+  let closedWeeks = 0;
+  for (let week = 1; week <= weeks; week += 1) {
+    const weekDays = days.filter((d) => d.weekNumber === week);
+    if (weekDays.length > 0 && weekDays.every((d) => d.status !== "pending")) {
+      closedWeeks += 1;
+    }
+  }
+  const dates = done.map((r) => r.recordedOn).sort();
+  const fallback = days
+    .filter((d) => d.status === "completed")
+    .map((d) => d.plannedDate).sort();
+  const period = dates.length > 0 ? dates : fallback;
+  const best = new Map<string, number>();
+  let newMaximums = 0;
+  for (const point of chartPoints(done)) {
+    const key = `${point.record.exerciseId}|${recordComboKey(point.record)}|${point.metric.unit}`;
+    const previous = best.get(key);
+    if (previous === undefined) {
+      best.set(key, point.metric.value);
+    } else if (point.metric.value > previous) {
+      best.set(key, point.metric.value);
+      newMaximums += 1;
+    }
+  }
+  return {
+    totalWorkouts,
+    completedWorkouts,
+    skippedWorkouts: days.filter((d) => d.status === "skipped").length,
+    incompleteWorkouts: days.filter((d) => d.status === "incomplete").length,
+    percent: totalWorkouts === 0
+      ? 0 : Math.round((completedWorkouts / totalWorkouts) * 100),
+    closedWeeks,
+    totalWeeks: weeks,
+    firstOn: period[0] ?? null,
+    lastOn: period.at(-1) ?? null,
+    records: done.length,
+    sets: done.reduce((acc, r) => acc + countedSets(r.sets), 0),
+    reps: done.reduce((acc, r) => acc + setsReps(r.sets), 0),
+    volume: historyVolume(done),
+    newMaximums,
   };
 }
