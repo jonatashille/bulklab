@@ -104,7 +104,7 @@ test("celular: planilhas, montador, edição de item e catálogo sem overflow", 
   await expect(page.locator(".account-screen")).toContainText(email);
   await expect(page.locator(".profile-avatar")).toHaveCount(0);
   await expect(page.locator(".account-title")).toHaveText("BulkLab");
-  await expect(page.locator(".account-head img")).toHaveCount(1);
+  await expect(page.locator(".account-head .logo-mark")).toHaveCount(1);
   await expect(page.locator(".timer")).toBeHidden();
   await expect(page.getByRole("button", { name: "Sair", exact: true })).toBeVisible();
   await expect(page.locator(".theme-toggle")).toBeVisible();

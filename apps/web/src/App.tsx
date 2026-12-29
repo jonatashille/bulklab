@@ -9,6 +9,7 @@ import Catalog from "./Catalog";
 import HistoryArea from "./History";
 import Plans from "./Plans";
 import Training, { RestTimer, type ExerciseTimerContext } from "./Training";
+import { BrandLockup, LogoMark } from "./Logo";
 import { setSyncOwner } from "./sync";
 import {
   applyTheme, loadThemePreference, saveThemePreference, watchSystemTheme,
@@ -181,7 +182,7 @@ export default function App() {
             : area === "training" ? "Treino"
             : area === "history" ? "Histórico"
             : area === "account" ? "Perfil" : "Catálogo"}</h1>
-          <img className="logo-mini" src="/logo.png" alt="" />
+          <LogoMark size={36} className="logo-mini" />
         </header>
         <div className="app-content">
           {area === "plans"
@@ -199,7 +200,7 @@ export default function App() {
                       referrerPolicy="no-referrer"
                       onError={() => setAvatarFailed(true)} />
                   ) : (
-                    <img className="logo-small" src="/logo.png" alt="BulkLab" />
+                    <LogoMark size={56} title="BulkLab" className="logo-small" />
                   )}
                   <div className="account-identity">
                     <p className="account-title">
@@ -231,8 +232,7 @@ export default function App() {
             apitos agendados sobrevivem. */}
         <nav className="area-nav" aria-label="Áreas do app">
           <div className="area-nav-brand">
-            <img className="logo-small" src="/logo.png" alt="" />
-            <span>BulkLab</span>
+            <BrandLockup size={44} />
           </div>
           {areas.map((item) => (
             <button key={item.key} type="button"
@@ -284,7 +284,7 @@ export default function App() {
 
   return (
     <main className="screen">
-      <img className="logo" src="/logo.png" alt="BulkLab" />
+      <div className="login-brand"><BrandLockup size={120} title="BulkLab" /></div>
       {state.kind === "loading" && <p>Carregando…</p>}
       {state.kind === "signed-out" && (
         <>

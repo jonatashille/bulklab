@@ -1,7 +1,7 @@
 // Service worker do BulkLab: app shell em cache para abrir offline
 // depois do primeiro acesso. Só a própria origem — chamadas à API e
 // ao banco nunca passam pelo cache (a fila offline do app cuida disso).
-const CACHE = "bulklab-v4";
+const CACHE = "bulklab-v5";
 const SHELL = [
   "/",
   "/manifest.webmanifest",

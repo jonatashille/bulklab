@@ -46,3 +46,13 @@ homologação antes do próximo:
 3. Execução e registro (offline)
 4. Histórico e máximas
 5. Migração de dados e virada
+
+## Marca em traço (28/12/2026)
+
+- A marca do app é o hexágono com haltere **em traço**, sem o
+  quadrado preto da marca antiga: verde escuro no tema claro, verde
+  menta no escuro, acompanhando o tema (`apps/web/src/Logo.tsx`).
+- O **ícone do PWA é a versão escura** da mesma marca: fundo escuro,
+  traço verde menta, nos tamanhos any/maskable do manifest e no
+  favicon. `assets/logo.png` e `apps/web/public/logo.png` são essa
+  mesma versão; regenerar com `scripts/gerar-icones.py`.
