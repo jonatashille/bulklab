@@ -692,3 +692,12 @@ Correções:
    para receber o extra. Remover pelo menu do card, com
    confirmação se já tiver registro. Migração
    `20251229000005_exercicio_extra_dia.sql`.
+5. **Técnica no exercício extra (29/12/2026)**: só o extra escolhe
+   técnica na folha (campo Técnica com busca, até 3, 1 estrutural,
+   exercício inteiro); estrutura monta na hora como no prescrito
+   (quedas, Cluster com parâmetros e leitura, escada, outro lado,
+   ⚠️/etiqueta/vídeo/descrição), trocar preserva o digitado e avisa
+   o que saiu. Escolha guardada na linha do extra e gravada na hora
+   pela fila offline; registro salvo leva a mesma combinação para
+   máxima/histórico/volume. Prescrito não muda. Migração
+   `20251229000006_tecnica_exercicio_extra.sql`.

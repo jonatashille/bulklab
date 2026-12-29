@@ -6,7 +6,7 @@ import { createPortal } from "react-dom";
 import {
   DAY_LABELS, INITIAL_REST_BUBBLE_FLAGS, REST_BEEP_PARTIALS,
   REST_TIMER_PRESETS, REST_TIMER_STEP_SEC,
-  adjustRemainingSeconds, canAddExtraExercise, celebrationLevel, clampRestBubblePosition, chooseActiveExecution, cleanSets, clusterReading,
+  adjustRemainingSeconds, applyTechniqueStructure, canAddExtraExercise, celebrationLevel, clampRestBubblePosition, chooseActiveExecution, cleanSets, clusterReading,
   copyPreviousSeries,
   countedSets, dayAutoCompletes, displayDayKey, dayFocusLabel, ensureOtherSidePerSet, extraExerciseReopensDay,
   exerciseHistory, filterByCombo, formatRestClock, historyMaximum,
@@ -21,6 +21,7 @@ import {
   restBubbleMode, restBubblePositionValue, restTimerProgress,
   seriesNumberForRow, setDividerAfter, sortExecutionDays, setsReps, setsVolume, skipWeek,
   suggestedRestSeconds, swapDays, techniqueAppliesToRow, techniqueComboKey,
+  toggleExtraTechnique,
   techniqueRecordFields, techniqueTagLabel, validateTechniques,
   weekSummary, weeksOpenPreferenceValue, withTechniqueParamDefaults,
   availableVideoSources,
@@ -105,6 +106,8 @@ interface ExecOwn {
 interface ExtraExercise {
   id: string; owner_id: string; execution_day_id: string;
   exercise_id: number; position: number; created_at?: string;
+  /** Técnica escolhida na hora, só do extra (29/12/2026). */
+  techniques?: DoneTechnique[];
 }
 interface Snapshot {
   ownerId: string; plans: Plan[]; weeks: Week[]; planDays: PlanDay[];
@@ -1118,15 +1121,26 @@ export default function Training({ ownerId, onGoPlans, onGoHistory }: {
   const dayOwn = data.execOwn.filter((o) => o.execution_day_id === execDay?.id)
     .sort((a, b) => a.position - b.position);
 
-  const techsOf = useCallback((itemId: string): PrescribedTechnique[] =>
-    data.itemTechs.filter((t) => t.item_id === itemId).sort((a, b) => a.position - b.position)
+  const techsOf = useCallback((itemId: string): PrescribedTechnique[] => {
+    // Exercício extra não tem prescrição: a técnica dele é a que a
+    // pessoa escolheu na folha, guardada na linha do extra.
+    const extra = data.extraExercises.find((x) => x.id === itemId);
+    if (extra) {
+      return (extra.techniques ?? []).map((t) => withTechniqueParamDefaults({
+        techniqueId: t.id, name: t.name, kind: t.kind,
+        scope: "exercise" as TechniqueScope, setIndex: null,
+        params: { ...(techniqueById.get(t.id)?.params ?? {}), ...(t.params ?? {}) },
+      }));
+    }
+    return data.itemTechs.filter((t) => t.item_id === itemId).sort((a, b) => a.position - b.position)
       .map((t) => withTechniqueParamDefaults({
         techniqueId: t.technique_id,
         name: techniqueById.get(t.technique_id)?.name ?? "Técnica",
         kind: techniqueById.get(t.technique_id)?.kind ?? "",
         scope: t.scope, setIndex: t.set_index,
         params: { ...(techniqueById.get(t.technique_id)?.params ?? {}), ...(t.params ?? {}) },
-      })), [data.itemTechs, techniqueById]);
+      }));
+  }, [data.itemTechs, data.extraExercises, techniqueById]);
 
   // ---- ações de execução ----
 
@@ -1313,6 +1327,7 @@ export default function Training({ ownerId, onGoPlans, onGoHistory }: {
       id: crypto.randomUUID(), owner_id: data.ownerId,
       execution_day_id: execDay.id, exercise_id: exercise.id,
       position: dayExtras.length, created_at: new Date().toISOString(),
+      techniques: [],
     };
     // Dia concluído reabre para o extra (continuar treinando);
     // execução concluída volta a ativa junto.
@@ -1373,6 +1388,24 @@ export default function Training({ ownerId, onGoPlans, onGoHistory }: {
       [["execution_extra_exercises", "delete", { id: item.id }]],
     );
     setMessage(`Exercício extra ${name} removido.`);
+  };
+
+  // Escolha/troca de técnica do extra grava na hora (fila offline
+  // como o resto): fechar a folha sem salvar o registro não perde
+  // a técnica, e o card já mostra ⚠️ e a etiqueta.
+  const updateExtraTechniques = (extraId: string, techniques: DoneTechnique[]) => {
+    const current = dataRef.current;
+    const row = current.extraExercises.find((x) => x.id === extraId);
+    if (!row) return;
+    const next = { ...row, techniques };
+    mutate(
+      {
+        ...current,
+        extraExercises: current.extraExercises.map(
+          (x) => x.id === extraId ? next : x),
+      },
+      [["execution_extra_exercises", "upsert", { ...next }]],
+    );
   };
 
   // ---- progresso do dia ----
@@ -1619,9 +1652,15 @@ export default function Training({ ownerId, onGoPlans, onGoHistory }: {
                             const record = recordOf(item.id);
                             const techs = techsOf(item.id);
                             const canRegister = weekUnlocked && execDay.status === "pending";
-                            const display = resolveRecordDisplay(
+                            const baseCardDisplay = resolveRecordDisplay(
                               techs, planById.get(item.plan_id)?.record_display,
                               item.record_display, name);
+                            // Técnica do extra foi escolhida na hora:
+                            // etiqueta e ⚠️ aparecem no card mesmo se
+                            // a planilha esconde a descrição.
+                            const display = item.is_extra && techs.length > 0
+                              ? { ...baseCardDisplay, techniqueInfo: true }
+                              : baseCardDisplay;
                             const pr = display.personalRecord
                               ? maximumFor(item.exercise_id,
                                   techs.map((t) => t.techniqueId))
@@ -1867,6 +1906,7 @@ export default function Training({ ownerId, onGoPlans, onGoHistory }: {
                 allRecords={data.records}
                 historyData={historyData}
                 planDisplay={execution ? planById.get(execution.plan_id)?.record_display ?? null : null}
+                onExtraTechniquesChange={updateExtraTechniques}
                 onCancel={closeEditor}
                 onRegisterClose={(fn) => { editorRequestClose.current = fn; }}
                 onSave={(itemId, payload) => {
@@ -1985,8 +2025,26 @@ export default function Training({ ownerId, onGoPlans, onGoHistory }: {
           planItemId: r.plan_item_id ?? r.extra_exercise_id ?? "",
           status: r.status,
         })));
-    mutate({ ...data, records }, rows.map((row) =>
-      ["execution_records", "upsert", { ...row }] as [string, "upsert", Record<string, unknown>]));
+    // Extra salvo leva a técnica junto na linha dele, para card e
+    // folha reabrirem na mesma combinação do registro.
+    const extraUpdates: ExtraExercise[] = entries
+      .filter(({ item }) => item.is_extra)
+      .flatMap(({ item, payload }) => {
+        const row = data.extraExercises.find((x) => x.id === item.id);
+        return row ? [{ ...row, techniques: payload.techniques }] : [];
+      });
+    mutate(
+      {
+        ...data, records,
+        extraExercises: data.extraExercises.map((x) =>
+          extraUpdates.find((u) => u.id === x.id) ?? x),
+      },
+      [
+        ...rows.map((row) =>
+          ["execution_records", "upsert", { ...row }] as [string, "upsert", Record<string, unknown>]),
+        ...extraUpdates.map((row) =>
+          ["execution_extra_exercises", "upsert", { ...row }] as [string, "upsert", Record<string, unknown>]),
+      ]);
     if (!autoComplete) return;
     // Fixa semana/dia na tela: sem isso a semana aberta avança e o
     // dia some debaixo do modal.
@@ -2013,7 +2071,11 @@ export default function Training({ ownerId, onGoPlans, onGoHistory }: {
           ? { ...e, status: "completed" as ExecutionStatus, updated_at: new Date().toISOString() } : e)
         : data.executions;
       mutate(
-        { ...data, records, execDays: nextDays, executions },
+        {
+          ...data, records, execDays: nextDays, executions,
+          extraExercises: data.extraExercises.map((x) =>
+            extraUpdates.find((u) => u.id === x.id) ?? x),
+        },
         [
           ["execution_days", "upsert", { ...closedDay }],
           ...executions
@@ -2307,7 +2369,8 @@ interface ItemEditorApi {
 }
 
 function RecordEditor({ items, exerciseById, techniqueById, allTechniques, techsOf,
-  recordOf, allRecords, historyData, planDisplay, onCancel, onRegisterClose, onSave, onSaveAll, onDone }: {
+  recordOf, allRecords, historyData, planDisplay, onExtraTechniquesChange,
+  onCancel, onRegisterClose, onSave, onSaveAll, onDone }: {
   items: Item[];
   exerciseById: Map<number, Exercise>;
   techniqueById: Map<number, Technique>;
@@ -2317,6 +2380,7 @@ function RecordEditor({ items, exerciseById, techniqueById, allTechniques, techs
   allRecords: RecordRow[];
   historyData: HistoryData;
   planDisplay: RecordDisplayOverrides | null;
+  onExtraTechniquesChange: (extraId: string, techniques: DoneTechnique[]) => void;
   onCancel: () => void;
   onRegisterClose: (fn: () => void) => void;
   onSave: (itemId: string, payload: EditorPayload) => void;
@@ -2358,6 +2422,7 @@ function RecordEditor({ items, exerciseById, techniqueById, allTechniques, techs
           allRecords={allRecords}
           historyData={historyData}
           planDisplay={planDisplay}
+          onExtraTechniquesChange={onExtraTechniquesChange}
           registerApi={(api) => { apis.current.set(item.id, api); }}
           onSave={(payload) => onSave(item.id, payload)} />
       ))}
@@ -2400,7 +2465,8 @@ function RecordEditor({ items, exerciseById, techniqueById, allTechniques, techs
 }
 
 function ItemEditor({ item, exercise, prescribed, existing, allTechniques,
-  techniqueById, allRecords, historyData, planDisplay, registerApi, onSave }: {
+  techniqueById, allRecords, historyData, planDisplay,
+  onExtraTechniquesChange, registerApi, onSave }: {
   item: Item;
   exercise: Exercise | undefined;
   prescribed: PrescribedTechnique[];
@@ -2410,23 +2476,55 @@ function ItemEditor({ item, exercise, prescribed, existing, allTechniques,
   allRecords: RecordRow[];
   historyData: HistoryData;
   planDisplay: RecordDisplayOverrides | null;
+  onExtraTechniquesChange: (extraId: string, techniques: DoneTechnique[]) => void;
   registerApi: (api: ItemEditorApi) => void;
   onSave: (payload: EditorPayload) => void;
 }) {
   const [techniqueIds, setTechniqueIds] = useState<number[]>(
     existing ? existing.techniques.map((t) => t.id) : prescribed.map((t) => t.techniqueId),
   );
+  // Parâmetros por técnica (Cluster no extra ajusta blocos/pausa;
+  // prescrito mantém o da planilha).
+  const [techniqueParams, setTechniqueParams] = useState<
+    Record<number, Record<string, unknown>>>(() => Object.fromEntries([
+      ...prescribed.map((t) => [t.techniqueId, t.params] as const),
+      ...(existing?.techniques.map((t) => [t.id, t.params] as const) ?? []),
+    ]));
+  const [techNote, setTechNote] = useState<string | null>(null);
+  // Técnica que monta a folha: no extra, a escolhida na hora
+  // (exercício inteiro); no prescrito, a da planilha, como sempre.
+  const effective: PrescribedTechnique[] = item.is_extra
+    ? techniqueIds.flatMap((id) => {
+        const tech = techniqueById.get(id);
+        return tech ? [withTechniqueParamDefaults({
+          techniqueId: id, name: tech.name, kind: tech.kind,
+          scope: "exercise" as TechniqueScope, setIndex: null,
+          params: techniqueParams[id] ?? tech.params ?? {},
+        })] : [];
+      })
+    : prescribed;
   // Tela clean: só o configurado na planilha aparece. Sem "mostrar
   // tudo" — para mudar, edita o exercício na planilha. Dado já gravado
   // em campo escondido continua no estado e é preservado ao salvar.
   // Exceção combinada: técnica que pede campo próprio mostra esse
   // campo mesmo combinada com outras (No-Stop => outro lado,
   // drop-set/rest => quedas, escada, cluster).
-  const fields = techniqueRecordFields(prescribed);
+  const fields = techniqueRecordFields(effective);
   const baseDisplay = resolveRecordDisplay(
-    prescribed, planDisplay, item.record_display,
+    effective, planDisplay, item.record_display,
     item.display_name || exercise?.name || "");
-  const display = { ...baseDisplay, otherSide: baseDisplay.otherSide || fields.otherSide };
+  // No extra, a técnica escolhida sempre mostra descrição, vídeo,
+  // ⚠️ e o botão de queda dela — foi escolha da hora, não da
+  // configuração da planilha.
+  const display = {
+    ...baseDisplay,
+    otherSide: baseDisplay.otherSide || fields.otherSide,
+    ...(item.is_extra ? {
+      techniqueInfo: effective.length > 0,
+      techniqueVideo: true,
+      drops: baseDisplay.drops || fields.drops !== null,
+    } : {}),
+  };
   const [sets, setSets] = useState<RecordedSet[]>(() => {
     const dropSpec = fields.drops;
     const withDrops = (rows: RecordedSet[]): RecordedSet[] => {
@@ -2489,9 +2587,63 @@ function ItemEditor({ item, exercise, prescribed, existing, allTechniques,
     setSets(sets.map((s, i) => i === index
       ? { ...s, drops: s.drops.map((d, j) => (j === dropIndex ? { ...d, ...patch } : d)) } : s));
 
-  const toggleTechnique = (id: number) =>
-    setTechniqueIds(techniqueIds.includes(id)
-      ? techniqueIds.filter((x) => x !== id) : [...techniqueIds, id]);
+  const doneTechniques = (
+    list: PrescribedTechnique[],
+    params: Record<number, Record<string, unknown>> = techniqueParams,
+  ): DoneTechnique[] => list.map((t) => withTechniqueParamDefaults({
+    id: t.techniqueId, name: t.name, kind: t.kind,
+    params: params[t.techniqueId] ?? t.params,
+  }));
+
+  const toggleTechnique = (id: number) => {
+    if (!item.is_extra) {
+      setTechniqueIds(techniqueIds.includes(id)
+        ? techniqueIds.filter((x) => x !== id) : [...techniqueIds, id]);
+      return;
+    }
+    const tech = techniqueById.get(id);
+    if (!tech) return;
+    const candidate: PrescribedTechnique = withTechniqueParamDefaults({
+      techniqueId: id, name: tech.name, kind: tech.kind,
+      scope: "exercise", setIndex: null,
+      params: techniqueParams[id] ?? tech.params ?? {},
+    });
+    const result = toggleExtraTechnique(effective, candidate);
+    if (result.error) {
+      setTechNote(result.error);
+      return;
+    }
+    // Estrutura remonta na hora preservando o digitado; o que sai
+    // (só estrutura em branco) é avisado.
+    const keepOtherSide = resolveRecordDisplay(
+      [], null, null, exercise?.name ?? "").otherSide;
+    const structured = applyTechniqueStructure(
+      sets, result.techniques, { keepOtherSide });
+    setSets(structured.sets);
+    setTechniqueIds(result.techniques.map((t) => t.techniqueId));
+    setTechNote(structured.removed.length > 0
+      ? `Estrutura ajustada: saiu ${structured.removed.join(" e ")}. `
+        + "O que já estava digitado foi mantido."
+      : null);
+    onExtraTechniquesChange(item.id, doneTechniques(result.techniques));
+  };
+
+  // Parâmetro do Cluster no extra: grava junto da escolha.
+  const patchClusterParam = (key: "blockReps" | "blockRestSec", value: number | null) => {
+    const cluster = effective.find((t) => t.name.toLowerCase() === "cluster");
+    if (!cluster || value === null || value < 1) return;
+    const nextParams = {
+      ...techniqueParams,
+      [cluster.techniqueId]: {
+        ...(techniqueParams[cluster.techniqueId] ?? cluster.params),
+        [key]: value,
+      },
+    };
+    setTechniqueParams(nextParams);
+    if (item.is_extra) {
+      onExtraTechniquesChange(item.id, doneTechniques(effective, nextParams));
+    }
+  };
 
   const errors = validateTechniques(techniqueIds.map((id) => ({
     techniqueId: id, name: techniqueById.get(id)?.name ?? "",
@@ -2511,7 +2663,7 @@ function ItemEditor({ item, exercise, prescribed, existing, allTechniques,
       techniques: techniqueIds.map((id) => {
         const tech = techniqueById.get(id)!;
         const fromPrescription = prescribed.find((t) => t.techniqueId === id);
-        return withTechniqueParamDefaults({ id, name: tech.name, kind: tech.kind, params: fromPrescription?.params ?? tech.params ?? {} });
+        return withTechniqueParamDefaults({ id, name: tech.name, kind: tech.kind, params: techniqueParams[id] ?? fromPrescription?.params ?? tech.params ?? {} });
       }),
       // Concluído limpa as linhas em branco; em andamento preserva
       // tudo, para reabrir do mesmo jeito.
@@ -2520,7 +2672,7 @@ function ItemEditor({ item, exercise, prescribed, existing, allTechniques,
     };
   };
 
-  const snapshot = JSON.stringify({ sets, comment, techniqueIds });
+  const snapshot = JSON.stringify({ sets, comment, techniqueIds, techniqueParams });
   const [savedSnapshot, setSavedSnapshot] = useState(snapshot);
   useEffect(() => {
     registerApi({
@@ -2548,7 +2700,7 @@ function ItemEditor({ item, exercise, prescribed, existing, allTechniques,
           {item.note ? ` · ${item.note}` : ""}
         </p>
       )}
-      {display.techniqueInfo && prescribed.map((t) => (
+      {display.techniqueInfo && effective.map((t) => (
         <TechniqueInfo key={t.techniqueId} name={t.name}
           tag={techniqueTagLabel(t)}
           description={techniqueById.get(t.techniqueId)?.description ?? null} />
@@ -2565,7 +2717,7 @@ function ItemEditor({ item, exercise, prescribed, existing, allTechniques,
             title={item.display_name || exercise.name}
             label="▶ Vídeo do exercício" />
         )}
-        {display.techniqueVideo && prescribed.map((t) => {
+        {display.techniqueVideo && effective.map((t) => {
           const technique = techniqueById.get(t.techniqueId);
           if (!technique) return null;
           return (
@@ -2576,6 +2728,63 @@ function ItemEditor({ item, exercise, prescribed, existing, allTechniques,
           );
         })}
       </div>
+      {item.is_extra && (
+        <div className="form extra-technique">
+          <label>Técnica
+            <input className="search" placeholder="Buscar técnica"
+              aria-label="Buscar técnica"
+              value={techQuery} onChange={(e) => setTechQuery(e.target.value)} />
+          </label>
+          {effective.length > 0 && (
+            <div className="chips">
+              {effective.map((t) => (
+                <button key={t.techniqueId} type="button" className="chip active"
+                  aria-pressed="true"
+                  aria-label={`Remover técnica ${t.name}`}
+                  onClick={() => toggleTechnique(t.techniqueId)}>
+                  ⚠️ {t.name} ✕
+                </button>
+              ))}
+            </div>
+          )}
+          <div className="chips">
+            {allTechniques
+              .filter((t) => !techniqueIds.includes(t.id)
+                && normalizeText(t.name).includes(normalizeText(techQuery.trim())))
+              .slice(0, 30)
+              .map((t) => (
+                <button key={t.id} type="button" className="chip"
+                  aria-pressed="false"
+                  onClick={() => toggleTechnique(t.id)}>
+                  {t.name}
+                </button>
+              ))}
+          </div>
+          {fields.cluster && (
+            <div className="row">
+              <label>Reps por bloco
+                <input type="number" min={1} inputMode="numeric"
+                  aria-label="Reps por bloco do Cluster"
+                  value={fields.cluster.blockReps}
+                  onChange={(e) => patchClusterParam(
+                    "blockReps", numOrNull(e.target.value))} />
+              </label>
+              <label>Descanso entre blocos (s)
+                <input type="number" min={1} inputMode="numeric"
+                  aria-label="Descanso entre blocos do Cluster"
+                  value={fields.cluster.blockRestSec}
+                  onChange={(e) => patchClusterParam(
+                    "blockRestSec", numOrNull(e.target.value))} />
+              </label>
+            </div>
+          )}
+          {techNote && <p className="missing" role="status">{techNote}</p>}
+          <p className="hint">
+            Até 3 técnicas, só 1 estrutural. A estrutura do registro
+            monta na hora; trocar preserva o que já foi digitado.
+          </p>
+        </div>
+      )}
       {display.lastSuggestion && last && (
         <p className="hint">
           Última vez ({fmtDate(last.recorded_on)}):{" "}
@@ -2603,7 +2812,7 @@ function ItemEditor({ item, exercise, prescribed, existing, allTechniques,
         const seriesNumber = seriesNumberForRow(sets.map((x) => x.kind), index)
           ?? normalNumber;
         const setTechniques = display.techniqueInfo
-          ? prescribed.filter((t) => techniqueAppliesToRow(t, set.kind, seriesNumber, normalTotal))
+          ? effective.filter((t) => techniqueAppliesToRow(t, set.kind, seriesNumber, normalTotal))
           : [];
         const rowName = set.kind === "warmup" ? "aquecimento" : set.kind === "extra" ? "extra"
           : set.kind === "other_side" ? `outro lado da série ${seriesNumber}` : `série ${normalNumber}`;
@@ -2629,7 +2838,7 @@ function ItemEditor({ item, exercise, prescribed, existing, allTechniques,
         const hasPreviousSeries = set.kind === "other_side"
           ? seriesStartsBefore >= 2 : seriesStartsBefore >= 1;
         const ladderTech = fields.ladder
-          && prescribed.some((t) => t.name.toLowerCase().includes("tensão progressiva")
+          && effective.some((t) => t.name.toLowerCase().includes("tensão progressiva")
             && techniqueAppliesToRow(t, set.kind, seriesNumber, normalTotal))
           ? fields.ladder : null;
         const ladder = set.ladder ?? { step: 0, partial: 0 };
@@ -2638,7 +2847,7 @@ function ItemEditor({ item, exercise, prescribed, existing, allTechniques,
               ladderShown[index] ?? 0)
           : 0;
         const clusterTech = fields.cluster
-          && prescribed.some((t) => t.name.toLowerCase() === "cluster"
+          && effective.some((t) => t.name.toLowerCase() === "cluster"
             && techniqueAppliesToRow(t, set.kind, seriesNumber, normalTotal))
           ? fields.cluster : null;
         const reading = clusterTech ? clusterReading(set.reps, clusterTech.blockReps) : null;
@@ -2804,7 +3013,7 @@ function ItemEditor({ item, exercise, prescribed, existing, allTechniques,
         </div>
       )}
 
-      {display.editTechniques && (
+      {!item.is_extra && display.editTechniques && (
       <Collapsible title={`Técnicas feitas (${techniqueIds.length})`}>
         <input className="search" placeholder="Buscar técnica" aria-label="Buscar técnica"
           value={techQuery} onChange={(e) => setTechQuery(e.target.value)} />

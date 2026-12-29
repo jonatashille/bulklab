@@ -1,6 +1,9 @@
 // Bloco 3: regras puras da execução e do registro.
 // A tela e o banco usam estas regras; nada aqui depende de rede.
-import { techniqueAppliesToSet, type TechniqueScope } from "./plans.js";
+import {
+  techniqueAppliesToSet, techniqueRecordFields, validateTechniques,
+  type PrescribedTechnique, type TechniqueScope,
+} from "./plans.js";
 
 /**
  * Estado da execução: uma ativa por vez; pausada retoma de onde
@@ -629,6 +632,115 @@ export function canAddExtraExercise(input: {
 /** Adicionar extra num dia concluído reabre o dia. */
 export function extraExerciseReopensDay(dayStatus: DayStatus): boolean {
   return dayStatus === "completed";
+}
+
+/**
+ * Técnica do exercício extra (29/12/2026): só o extra escolhe
+ * técnica na hora — exercício prescrito segue a planilha. Vale a
+ * mesma combinação da prescrição: até 3 técnicas, no máximo 1
+ * estrutural, sempre no exercício inteiro. Tocar numa já escolhida
+ * tira; tocar numa que quebra a regra não aplica e devolve o
+ * motivo, para a tela avisar sem perder o que já estava montado.
+ */
+export function toggleExtraTechnique(
+  current: PrescribedTechnique[],
+  candidate: PrescribedTechnique,
+): { techniques: PrescribedTechnique[]; error: string | null } {
+  if (current.some((t) => t.techniqueId === candidate.techniqueId)) {
+    return {
+      techniques: current.filter((t) => t.techniqueId !== candidate.techniqueId),
+      error: null,
+    };
+  }
+  const next = [...current, candidate];
+  const errors = validateTechniques(next);
+  return errors.length > 0
+    ? { techniques: current, error: errors[0] }
+    : { techniques: next, error: null };
+}
+
+/**
+ * Remonta a estrutura do registro do extra quando a técnica muda,
+ * preservando o que já foi digitado: quedas da técnica
+ * (Drop-Set/Rest-Pause/1 Rest) nascem na quantidade/pausa dela,
+ * outro lado do No-Stop nasce por série e a escada da Tensão
+ * Progressiva passa a valer. Ao trocar/tirar a técnica, só sai
+ * estrutura em branco (queda/outro lado sem nada digitado); queda
+ * ou outro lado preenchidos ficam, e a escada removida vira o
+ * total de reps na série. `removed` lista o que saiu, para a tela
+ * avisar. `keepOtherSide` segura o outro lado que vem do exercício
+ * unilateral, não da técnica. Aquecimento não é mexido.
+ */
+export function applyTechniqueStructure(
+  sets: RecordedSet[],
+  techniques: PrescribedTechnique[],
+  options: { keepOtherSide?: boolean } = {},
+): { sets: RecordedSet[]; removed: string[] } {
+  const fields = techniqueRecordFields(techniques);
+  const removed: string[] = [];
+  const blankUnit = (reps: number | null, loadKg: number | null): boolean =>
+    reps === null && loadKg === null;
+  const blankDrop = (d: SetDrop): boolean => blankUnit(d.reps, d.loadKg);
+  const blankSet = (s: RecordedSet): boolean =>
+    blankUnit(s.reps, s.loadKg) && s.drops.every(blankDrop)
+    && (s.ladder?.step ?? 0) === 0 && (s.ladder?.partial ?? 0) === 0;
+
+  let rows = sets;
+  if (fields.otherSide) {
+    rows = ensureOtherSidePerSet(rows);
+  } else if (!options.keepOtherSide) {
+    const kept = rows.filter(
+      (s) => s.kind !== "other_side" || !blankSet(s));
+    if (kept.length !== rows.length) removed.push("outro lado em branco");
+    rows = kept;
+  }
+
+  let removedBlankDrops = false;
+  rows = rows.map((set) => {
+    if (set.kind === "warmup") return set;
+    let drops: SetDrop[];
+    if (fields.drops) {
+      // Queda já digitada fica como está; a em branco assume a
+      // pausa da técnica nova e a quantidade completa até o padrão.
+      drops = set.drops.map((d) => blankDrop(d)
+        ? { ...d, pauseSec: fields.drops!.pauseSec } : d);
+      while (drops.length < fields.drops.count) {
+        drops.push({ reps: null, loadKg: null, pauseSec: fields.drops.pauseSec });
+      }
+      // Mais quedas em branco do que o padrão da técnica nova:
+      // o excedente em branco sai, a preenchida fica.
+      const excess = drops.length - fields.drops.count;
+      if (excess > 0) {
+        let toRemove = excess;
+        drops = drops.filter((d) => {
+          if (toRemove > 0 && blankDrop(d)) {
+            toRemove -= 1;
+            removedBlankDrops = true;
+            return false;
+          }
+          return true;
+        });
+      }
+    } else {
+      drops = set.drops.filter((d) => !blankDrop(d));
+      if (drops.length !== set.drops.length) removedBlankDrops = true;
+    }
+    let next: RecordedSet = { ...set, drops };
+    if (!fields.ladder && set.ladder) {
+      next = {
+        ...next,
+        reps: set.ladder.step > 0
+          ? ladderTotal(set.ladder.step, set.ladder.partial) : set.reps,
+        ladder: undefined,
+      };
+      if (set.ladder.step > 0 && !removed.includes("escada (total de reps mantido)")) {
+        removed.push("escada (total de reps mantido)");
+      }
+    }
+    return next;
+  });
+  if (removedBlankDrops) removed.unshift("quedas em branco");
+  return { sets: rows, removed };
 }
 
 export type CelebrationLevel = "day" | "week" | "plan";

@@ -1,4 +1,4 @@
-import { type TechniqueScope } from "./plans.js";
+import { type PrescribedTechnique, type TechniqueScope } from "./plans.js";
 /**
  * Estado da execução: uma ativa por vez; pausada retoma de onde
  * parou; concluída encerrou; arquivada saiu da gestão sem apagar
@@ -274,6 +274,36 @@ export declare function canAddExtraExercise(input: {
 }): boolean;
 /** Adicionar extra num dia concluído reabre o dia. */
 export declare function extraExerciseReopensDay(dayStatus: DayStatus): boolean;
+/**
+ * Técnica do exercício extra (29/12/2026): só o extra escolhe
+ * técnica na hora — exercício prescrito segue a planilha. Vale a
+ * mesma combinação da prescrição: até 3 técnicas, no máximo 1
+ * estrutural, sempre no exercício inteiro. Tocar numa já escolhida
+ * tira; tocar numa que quebra a regra não aplica e devolve o
+ * motivo, para a tela avisar sem perder o que já estava montado.
+ */
+export declare function toggleExtraTechnique(current: PrescribedTechnique[], candidate: PrescribedTechnique): {
+    techniques: PrescribedTechnique[];
+    error: string | null;
+};
+/**
+ * Remonta a estrutura do registro do extra quando a técnica muda,
+ * preservando o que já foi digitado: quedas da técnica
+ * (Drop-Set/Rest-Pause/1 Rest) nascem na quantidade/pausa dela,
+ * outro lado do No-Stop nasce por série e a escada da Tensão
+ * Progressiva passa a valer. Ao trocar/tirar a técnica, só sai
+ * estrutura em branco (queda/outro lado sem nada digitado); queda
+ * ou outro lado preenchidos ficam, e a escada removida vira o
+ * total de reps na série. `removed` lista o que saiu, para a tela
+ * avisar. `keepOtherSide` segura o outro lado que vem do exercício
+ * unilateral, não da técnica. Aquecimento não é mexido.
+ */
+export declare function applyTechniqueStructure(sets: RecordedSet[], techniques: PrescribedTechnique[], options?: {
+    keepOtherSide?: boolean;
+}): {
+    sets: RecordedSet[];
+    removed: string[];
+};
 export type CelebrationLevel = "day" | "week" | "plan";
 /**
  * Qual celebração mostrar quando um dia é concluído (29/12/2026):

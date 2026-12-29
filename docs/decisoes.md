@@ -333,3 +333,32 @@ homologação antes do próximo:
   registro pendente dele da fila). Auditoria pelo banco: adicionar
   é normal em Planilhas, remover é crítico em Exclusões, sem
   duplicar o evento de apagar registro na cascata.
+
+## Técnica no exercício extra (29/12/2026)
+
+- Pedido do dono durante o treino, aprovado na hora: no exercício
+  extra do dia, poder selecionar uma técnica — **só no extra**;
+  exercício configurado/prescrito segue a planilha, sem campo novo.
+- Na folha do extra, campo **Técnica** com busca no catálogo:
+  escolhe uma ou combina até 3, no máximo 1 estrutural, sempre no
+  exercício inteiro (mesma regra da prescrição, `toggleExtraTechnique`
+  no core; combinação inválida não aplica e avisa o motivo).
+- A estrutura monta na hora igual ao prescrito
+  (`applyTechniqueStructure` no core): Drop-Set/Rest-Pause/1 Rest
+  com quedas e pausas padrão, Cluster com parâmetros ajustáveis
+  (reps por bloco e descanso) e leitura, Tensão Progressiva com
+  escada, No-Stop com outro lado por série; ⚠️ no card e nas
+  séries, etiqueta, descrição e vídeo da técnica disponíveis.
+- Trocar/tirar antes de concluir preserva o digitado: só sai
+  estrutura em branco (queda/outro lado sem nada), com aviso do
+  que saiu; queda/outro lado preenchidos ficam e a escada removida
+  vira o total de reps na série.
+- A escolha mora na linha do extra
+  (`execution_extra_exercises.techniques`, migração
+  `20251229000006_tecnica_exercicio_extra.sql`, com backfill do
+  registro já feito) e grava na hora pela fila offline: fechar a
+  folha sem salvar não perde a técnica e o card já mostra a
+  combinação. Ao salvar, o registro guarda as mesmas técnicas —
+  máxima, histórico, gráfico e volume seguem a combinação
+  realmente feita. Auditoria sem evento novo (update do extra não
+  audita; adicionar/remover seguem como antes).

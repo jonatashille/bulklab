@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { addDays, chooseActiveExecution, cleanSets, clusterReading, copyPreviousSeries, canAddExtraExercise, celebrationLevel, countedSets, displayDayKey, dayAutoCompletes, dequeueOp, enqueueOp, ensureOtherSidePerSet, extraExerciseReopensDay, initialSets, initialTrainingDay, orderSyncOps, resolveTrainingExecution, isExecutionFinished, isRecordComplete, isRecordConcluded, isWeekClosed, isWeekUnlocked, ladderMetric, ladderShownSteps, ladderTotal, lastRecordFor, maxLoad, nextOp, openWeek, personalRecord, plannedDate, pushWeek, recordSaveStatus, seriesNumberForRow, setDividerAfter, sortExecutionDays, setsReps, setsVolume, skipWeek, swapDays, techniqueAppliesToRow, techniqueComboKey, weekSummary, } from "./execution.js";
+import { addDays, applyTechniqueStructure, chooseActiveExecution, cleanSets, clusterReading, copyPreviousSeries, canAddExtraExercise, celebrationLevel, countedSets, displayDayKey, dayAutoCompletes, dequeueOp, enqueueOp, ensureOtherSidePerSet, extraExerciseReopensDay, toggleExtraTechnique, initialSets, initialTrainingDay, orderSyncOps, resolveTrainingExecution, isExecutionFinished, isRecordComplete, isRecordConcluded, isWeekClosed, isWeekUnlocked, ladderMetric, ladderShownSteps, ladderTotal, lastRecordFor, maxLoad, nextOp, openWeek, personalRecord, plannedDate, pushWeek, recordSaveStatus, seriesNumberForRow, setDividerAfter, sortExecutionDays, setsReps, setsVolume, skipWeek, swapDays, techniqueAppliesToRow, techniqueComboKey, weekSummary, } from "./execution.js";
 const day = (id, weekNumber, status, planned = "2026-12-28") => ({ id, weekNumber, dayKey: "seg", plannedDate: planned, status });
 const set = (partial) => ({ kind: "normal", reps: null, loadKg: null, drops: [], ...partial });
 describe("datas planejadas", () => {
@@ -503,6 +503,163 @@ describe("exercício extra ao fim do dia", () => {
         };
         expect(enqueueOp([extra, record, other], del).map((q) => q.id))
             .toEqual(["outro", "del-extra"]);
+    });
+});
+describe("técnica do exercício extra", () => {
+    const tech = (techniqueId, name, kind, params = {}) => ({
+        techniqueId, name, kind, scope: "exercise", setIndex: null, params,
+    });
+    const dropSet = tech(4, "Drop-Set", "estrutura");
+    const cluster = tech(2, "Cluster", "estrutura");
+    const noStop = tech(8, "No-Stop", "estrutura");
+    const pico = tech(1, "Contração de Pico", "execucao");
+    const tensao = tech(9, "Tensão Progressiva", "execucao");
+    const lenta = tech(20, "Excêntrica Lenta", "execucao");
+    it("escolhe, combina até 3 e tocar de novo tira", () => {
+        let result = toggleExtraTechnique([], dropSet);
+        expect(result).toEqual({ techniques: [dropSet], error: null });
+        result = toggleExtraTechnique(result.techniques, pico);
+        result = toggleExtraTechnique(result.techniques, tensao);
+        expect(result.techniques).toHaveLength(3);
+        expect(result.error).toBeNull();
+        result = toggleExtraTechnique(result.techniques, pico);
+        expect(result.techniques.map((t) => t.name))
+            .toEqual(["Drop-Set", "Tensão Progressiva"]);
+        expect(result.error).toBeNull();
+    });
+    it("segunda estrutural e quarta técnica não aplicam e avisam", () => {
+        const current = [dropSet];
+        expect(toggleExtraTechnique(current, cluster)).toEqual({
+            techniques: current, error: "Só uma técnica estrutural por vez.",
+        });
+        const three = [dropSet, pico, tensao];
+        expect(toggleExtraTechnique(three, lenta)).toEqual({
+            techniques: three, error: "No máximo 3 técnicas por exercício.",
+        });
+    });
+    it("Drop-Set monta queda em cada série preservando o digitado", () => {
+        const sets = [
+            set({ kind: "warmup", reps: 15, loadKg: 10 }),
+            set({ reps: 12, loadKg: 20 }),
+            set({ reps: null, loadKg: null }),
+            set({ kind: "extra", reps: 8, loadKg: 18 }),
+        ];
+        const { sets: out, removed } = applyTechniqueStructure(sets, [dropSet]);
+        expect(removed).toEqual([]);
+        expect(out[0].drops).toEqual([]); // aquecimento intocado
+        expect(out[1]).toMatchObject({ reps: 12, loadKg: 20 });
+        expect(out[1].drops).toEqual([{ reps: null, loadKg: null, pauseSec: 0 }]);
+        expect(out[2].drops).toHaveLength(1);
+        expect(out[3].drops).toHaveLength(1);
+    });
+    it("trocar Drop-Set por 1 Rest muda a pausa da queda em branco", () => {
+        const sets = [set({
+                reps: 12, loadKg: 20,
+                drops: [{ reps: null, loadKg: null, pauseSec: 0 }],
+            }), set({
+                reps: 10, loadKg: 20,
+                drops: [{ reps: 6, loadKg: 14, pauseSec: 0 }],
+            })];
+        const umRest = tech(5, "1 Rest", "estrutura");
+        const { sets: out } = applyTechniqueStructure(sets, [umRest]);
+        expect(out[0].drops[0].pauseSec).toBe(15);
+        // Queda já feita mantém a pausa registrada.
+        expect(out[1].drops[0]).toEqual({ reps: 6, loadKg: 14, pauseSec: 0 });
+    });
+    it("Rest-Pause monta 2 quedas; voltar ao Drop-Set tira o excedente em branco", () => {
+        const restPause = tech(7, "Rest-Pause", "estrutura");
+        const mounted = applyTechniqueStructure([set({ reps: 12, loadKg: 20 })], [restPause]).sets;
+        expect(mounted[0].drops).toEqual([
+            { reps: null, loadKg: null, pauseSec: 15 },
+            { reps: null, loadKg: null, pauseSec: 15 },
+        ]);
+        const back = applyTechniqueStructure(mounted, [dropSet]);
+        expect(back.sets[0].drops).toEqual([{ reps: null, loadKg: null, pauseSec: 0 }]);
+        expect(back.removed).toEqual(["quedas em branco"]);
+        // Excedente preenchido não sai.
+        const filled = [set({
+                reps: 12, loadKg: 20,
+                drops: [
+                    { reps: 8, loadKg: 20, pauseSec: 15 },
+                    { reps: 6, loadKg: 20, pauseSec: 15 },
+                ],
+            })];
+        expect(applyTechniqueStructure(filled, [dropSet]).sets[0].drops)
+            .toHaveLength(2);
+    });
+    it("tirar a técnica remove queda em branco e mantém a preenchida", () => {
+        const sets = [
+            set({ reps: 12, loadKg: 20, drops: [{ reps: null, loadKg: null, pauseSec: 0 }] }),
+            set({ reps: 10, loadKg: 20, drops: [{ reps: 6, loadKg: 14, pauseSec: 0 }] }),
+            set({ reps: 9, loadKg: 20 }),
+        ];
+        const { sets: out, removed } = applyTechniqueStructure(sets, []);
+        expect(out[0].drops).toEqual([]);
+        expect(out[1].drops).toEqual([{ reps: 6, loadKg: 14, pauseSec: 0 }]);
+        expect(out[2].drops).toEqual([]);
+        expect(removed).toEqual(["quedas em branco"]);
+        // Sem nada para tirar, nenhum aviso.
+        expect(applyTechniqueStructure([set({ reps: 9, loadKg: 20 })], []))
+            .toEqual({ sets: [set({ reps: 9, loadKg: 20 })], removed: [] });
+    });
+    it("No-Stop monta outro lado por série; tirar remove só o em branco", () => {
+        const sets = [set({ reps: 12, loadKg: 20 }), set({ reps: null, loadKg: null })];
+        const mounted = applyTechniqueStructure(sets, [noStop]).sets;
+        expect(mounted.map((s) => s.kind))
+            .toEqual(["normal", "other_side", "normal", "other_side"]);
+        mounted[1] = { ...mounted[1], reps: 11, loadKg: 20 };
+        const back = applyTechniqueStructure(mounted, []);
+        expect(back.sets.map((s) => s.kind))
+            .toEqual(["normal", "other_side", "normal"]);
+        expect(back.sets[1]).toMatchObject({ reps: 11, loadKg: 20 });
+        expect(back.removed).toEqual(["outro lado em branco"]);
+    });
+    it("outro lado com escada ou queda digitada não sai ao tirar o No-Stop", () => {
+        const sets = [
+            set({ reps: 12, loadKg: 20 }),
+            set({ kind: "other_side", reps: null, loadKg: null,
+                ladder: { step: 0, partial: 2 } }),
+            set({ reps: 10, loadKg: 20 }),
+            set({ kind: "other_side", reps: null, loadKg: null,
+                drops: [{ reps: 5, loadKg: 10, pauseSec: 0 }] }),
+        ];
+        const { sets: out, removed } = applyTechniqueStructure(sets, []);
+        expect(out).toHaveLength(4);
+        expect(removed).toEqual([]);
+    });
+    it("outro lado do exercício unilateral fica mesmo sem No-Stop", () => {
+        const sets = [
+            set({ reps: 12, loadKg: 20 }),
+            set({ kind: "other_side", reps: null, loadKg: null }),
+        ];
+        const { sets: out, removed } = applyTechniqueStructure(sets, [pico], { keepOtherSide: true });
+        expect(out.map((s) => s.kind)).toEqual(["normal", "other_side"]);
+        expect(removed).toEqual([]);
+    });
+    it("escada removida vira total de reps; escada em branco só sai", () => {
+        const sets = [
+            set({ reps: 8, loadKg: 20, ladder: { step: 3, partial: 2 } }),
+            set({ reps: null, loadKg: 20, ladder: { step: 0, partial: 0 } }),
+            set({ reps: 10, loadKg: 20 }),
+        ];
+        const { sets: out, removed } = applyTechniqueStructure(sets, [pico]);
+        expect(out[0].reps).toBe(8);
+        expect(out[0].ladder).toBeUndefined();
+        expect(out[1].reps).toBeNull();
+        expect(out[1].ladder).toBeUndefined();
+        expect(out[2]).toEqual(set({ reps: 10, loadKg: 20 }));
+        expect(removed).toEqual(["escada (total de reps mantido)"]);
+        // Com a Tensão Progressiva escolhida, a escada fica.
+        const kept = applyTechniqueStructure(sets, [tensao]);
+        expect(kept.sets[0].ladder).toEqual({ step: 3, partial: 2 });
+        expect(kept.removed).toEqual([]);
+    });
+    it("Cluster e técnica de execução não mudam a estrutura", () => {
+        const sets = [set({ reps: 16, loadKg: 60 }), set({ reps: null, loadKg: null })];
+        expect(applyTechniqueStructure(sets, [cluster]))
+            .toEqual({ sets, removed: [] });
+        expect(applyTechniqueStructure(sets, [pico]))
+            .toEqual({ sets, removed: [] });
     });
 });
 describe("celebração de conclusão", () => {
