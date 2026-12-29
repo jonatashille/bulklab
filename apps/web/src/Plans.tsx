@@ -11,7 +11,7 @@ import {
   suggestUniquePlanName,
   prescriptionLabel, techniqueTagLabel,
   resolveRecordDisplay, validatePrescription, withTechniqueParamDefaults,
-  youtubeEmbedUrl,
+  availableVideoSources,
   type CatalogExercise, type GroupKind, type PlanRecordField,
   type ModelVisibility, type PlanKind, type PrescribedTechnique,
   type RecordDisplayConfig,
@@ -20,6 +20,7 @@ import {
 import { supabase } from "./supabase";
 import { patchCache } from "./sync";
 import { Collapsible, ContextMenu, WeekGrid } from "./ui";
+import { VideoPlayer, videosFromRow } from "./Video";
 
 interface Plan {
   id: string; name: string; readonly: boolean; draft: boolean;
@@ -204,9 +205,8 @@ export default function Plans({ ownerId, onGoTraining }: {
       setExercises(ex.map((r) => ({
         id: r.id as number, name: r.name as string, muscleGroup: r.muscle_group as string,
         subgroup: (r.subgroup as string) ?? null, modality: (r.modality as string) ?? null,
-        aliases: aliasMap.get(r.id as number) ?? [], videoUrl: (r.video_url as string) ?? null,
-        videoStatus: r.video_status as CatalogExercise["videoStatus"],
-        videoNote: (r.video_note as string) ?? null, archived: Boolean(r.archived),
+        aliases: aliasMap.get(r.id as number) ?? [],
+        videos: videosFromRow(r), archived: Boolean(r.archived),
       })));
       setTechniques(tech.sort((a, b) => a.name.localeCompare(b.name, "pt-BR")));
       setExecutions(execs); setExecutionDays(execDays);
@@ -1368,7 +1368,7 @@ export default function Plans({ ownerId, onGoTraining }: {
                           {item.variation ? ` (${item.variation})` : ""}
                         </p>
                         <ContextMenu label={`Ações de ${item.display_name || exercise?.name}`} actions={[
-                          ...(exercise && youtubeEmbedUrl(exercise.videoUrl)
+                          ...(exercise && availableVideoSources(exercise.videos).length
                             ? [{ label: videoItemId === item.id ? "Fechar vídeo" : "Vídeo",
                                  onClick: () => setVideoItemId(videoItemId === item.id ? null : item.id) }] : []),
                           ...(editable ? [
@@ -1394,11 +1394,8 @@ export default function Plans({ ownerId, onGoTraining }: {
                         </p>
                       ))}
                       {item.note && <p className="hint">{item.note}</p>}
-                      {videoItemId === item.id && exercise && youtubeEmbedUrl(exercise.videoUrl) && (
-                        <div className="video">
-                          <iframe src={youtubeEmbedUrl(exercise.videoUrl)!} title={`Vídeo de ${exercise.name}`}
-                            allow="accelerometer; autoplay; encrypted-media; picture-in-picture" allowFullScreen />
-                        </div>
+                      {videoItemId === item.id && exercise && (
+                        <VideoPlayer videos={exercise.videos} title={exercise.name} />
                       )}
                       {editable && editingItemId === item.id && (
                         <ItemEditor item={item} exerciseName={item.display_name || exercise?.name || ""} techniques={techniques} current={techs}

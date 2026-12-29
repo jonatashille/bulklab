@@ -23,7 +23,7 @@ import {
   suggestedRestSeconds, swapDays, techniqueAppliesToRow, techniqueComboKey,
   techniqueRecordFields, techniqueTagLabel, validateTechniques,
   weekSummary, weeksOpenPreferenceValue, withTechniqueParamDefaults,
-  youtubeEmbedUrl,
+  availableVideoSources,
   type DayStatus, type ExecutionStatus, type PlanCompletionSummary,
   type PrescribedTechnique,
   type RecordDisplayOverrides, type RecordedSet, type RecordStatus,
@@ -32,6 +32,7 @@ import {
 } from "@bulklab/core";
 import { supabase } from "./supabase";
 import { Collapsible, ContextMenu, WeekGrid } from "./ui";
+import { VideoButton, videosFromRow } from "./Video";
 import { flushQueue, loadCacheForOwner, onQueueChange, queueMutation, saveCache } from "./sync";
 import {
   ExerciseHistory, mapHistoryRecords,
@@ -59,11 +60,24 @@ interface ItemTech {
 interface PlanOwn { id: string; day_id: string; kind: string; name: string; minutes: number | null; position: number; }
 interface Exercise {
   id: number; name: string; muscle_group: string; modality: string | null;
-  video_url: string | null; video_status: string;
+  video_url?: string | null; video_status?: string; video_note?: string | null;
+  youtube_video_url?: string | null; youtube_video_status?: string;
+  youtube_video_note?: string | null;
+  tiktok_video_url?: string | null; tiktok_video_status?: string;
+  tiktok_video_note?: string | null;
+  instagram_video_url?: string | null; instagram_video_status?: string;
+  instagram_video_note?: string | null;
 }
 interface Technique {
   id: number; name: string; kind: string; description: string | null;
-  params: Record<string, unknown>; video_url: string | null;
+  params: Record<string, unknown>;
+  video_url?: string | null; video_status?: string; video_note?: string | null;
+  youtube_video_url?: string | null; youtube_video_status?: string;
+  youtube_video_note?: string | null;
+  tiktok_video_url?: string | null; tiktok_video_status?: string;
+  tiktok_video_note?: string | null;
+  instagram_video_url?: string | null; instagram_video_status?: string;
+  instagram_video_note?: string | null;
 }
 interface Execution {
   id: string; owner_id: string; plan_id: string; status: ExecutionStatus;
@@ -1581,6 +1595,20 @@ export default function Training({ ownerId, onGoPlans, onGoHistory }: {
                                     tag={techniqueTagLabel(t)}
                                     description={techniqueById.get(t.techniqueId)?.description ?? null} />
                                 ))}
+                                {/* Botão Vídeo no card (mock aprovado):
+                                    sempre que há vídeo; a configuração
+                                    da tela clean vale na folha. */}
+                                {exercise
+                                  && availableVideoSources(
+                                    videosFromRow(exercise as unknown as Record<string, unknown>),
+                                  ).length > 0 && (
+                                  <span onClick={(e) => e.stopPropagation()}>
+                                    <VideoButton
+                                      videos={videosFromRow(
+                                        exercise as unknown as Record<string, unknown>)}
+                                      title={name} />
+                                  </span>
+                                )}
                                 {(record?.status === "done" || record?.status === "in_progress") && (
                                   <span className="hint">
                                     {(() => {
@@ -2265,7 +2293,6 @@ function ItemEditor({ item, exercise, prescribed, existing, allTechniques,
     });
   });
   const [comment, setComment] = useState(existing?.comment ?? "");
-  const [video, setVideo] = useState<string | null>(null);
   const [techQuery, setTechQuery] = useState("");
   const [savedNote, setSavedNote] = useState<string | null>(null);
   const [ladderShown, setLadderShown] = useState<Record<number, number>>({});
@@ -2344,7 +2371,6 @@ function ItemEditor({ item, exercise, prescribed, existing, allTechniques,
       : "Salvo em andamento — as séries em branco ficam para depois.");
   };
 
-  const embed = youtubeEmbedUrl(video);
   return (
     <section className="card">
       <h4>{item.display_name || exercise?.name}</h4>
@@ -2366,21 +2392,23 @@ function ItemEditor({ item, exercise, prescribed, existing, allTechniques,
         </p>
       )}
       <div className="chips">
-        {display.exerciseVideo && exercise?.video_url && (
-          <button type="button" className="chip" onClick={() => setVideo(exercise.video_url)}>
-            Vídeo do exercício
-          </button>
+        {display.exerciseVideo && exercise && (
+          <VideoButton
+            videos={videosFromRow(exercise as unknown as Record<string, unknown>)}
+            title={item.display_name || exercise.name}
+            label="Vídeo do exercício" />
         )}
-        {display.techniqueVideo && prescribed.filter((t) => techniqueById.get(t.techniqueId)?.video_url).map((t) => (
-          <button key={t.techniqueId} type="button" className="chip"
-            onClick={() => setVideo(techniqueById.get(t.techniqueId)!.video_url)}>
-            Vídeo: {t.name}
-          </button>
-        ))}
+        {display.techniqueVideo && prescribed.map((t) => {
+          const technique = techniqueById.get(t.techniqueId);
+          if (!technique) return null;
+          return (
+            <VideoButton key={t.techniqueId}
+              videos={videosFromRow(technique as unknown as Record<string, unknown>)}
+              title={t.name}
+              label={`Vídeo: ${t.name}`} />
+          );
+        })}
       </div>
-      {embed && (
-        <div className="video"><iframe src={embed} title="Vídeo" allowFullScreen /></div>
-      )}
       {display.lastSuggestion && last && (
         <p className="hint">
           Última vez ({fmtDate(last.recorded_on)}):{" "}

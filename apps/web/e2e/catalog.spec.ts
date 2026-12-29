@@ -33,7 +33,8 @@ test("catálogo busca, filtra e abre detalhe com vídeo", async ({ page }) => {
   const techniques = [
     {
       id: 1, name: "Drop-Set", kind: "estrutura", description: "Reduza a carga e continue.",
-      params: { drops: 1, pauseSec: 0 }, video_url: null, video_status: "review",
+      params: { drops: 1, pauseSec: 0 },
+      video_url: "https://www.youtube.com/watch?v=apmprS8H1MY", video_status: "review",
       video_note: "conferir execução", archived: false,
     },
     {

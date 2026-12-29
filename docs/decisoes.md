@@ -256,3 +256,47 @@ homologação antes do próximo:
   "Resumo do período" só com os dias visíveis; sem filtro, segue
   o resumo da semana mais recente. Dentro do dia aberto, a linha
   da semana continua sendo a semana inteira, como contexto.
+
+## Vídeos de três fontes (29/12/2026)
+
+- Desenho aprovado pelo dono após mock das telas de Catálogo e dia
+  do treino: cada exercício e técnica tem **três campos de vídeo —
+  YouTube, TikTok e Instagram (Reels)**, um link por fonte. Os
+  vídeos atuais caem no campo do YouTube. Edição com os três campos
+  e ícone de cada fonte; link de um app no campo de outro é barrado
+  com aviso dizendo a fonte certa.
+- **Catálogo**: player embutido no topo e as fontes preenchidas
+  logo abaixo; tocar numa fonte troca o player, com a ativa
+  destacada. Fonte vazia não aparece como opção de assistir.
+- **Dia do treino**: botão **Vídeo** no card do exercício (sempre
+  que há vídeo; a configuração da tela clean continua valendo na
+  folha de registro). Mais de uma fonte preenchida abre o modal
+  **"Assistir onde?"** com ícone e nome de cada app; uma só toca
+  direto, sem modal. Vale também na folha de registro e no vídeo
+  da técnica.
+- **Orientação pelo link**: Shorts do YouTube
+  (`youtube.com/shorts/...`) toca vertical, vídeo normal
+  horizontal, TikTok e Reels verticais. Formatos aceitos: watch,
+  youtu.be, shorts, embed e live; `tiktok.com/@usuario/video/...`,
+  `/video/...`, embed/player e links curtos (`vm.`/`vt.`/`/t/`,
+  resolvidos pelo oEmbed oficial ao salvar quando dá; sem resolver,
+  o botão de abrir no app é a reserva); `instagram.com/reel/...`,
+  `/reels/...`, `/p/...` e `/tv/...`.
+- **Player oficial embutido** de cada fonte dentro do app
+  (YouTube embed, TikTok Embed Player, Instagram `/embed/`). Se não
+  tocar embutido — privado, removido, incorporação desligada,
+  script bloqueado ou offline — fica o botão discreto **"Abrir no
+  YouTube/TikTok/Instagram"**, sem quebrar a tela.
+- **Status**: faltando só quando as três fontes estão vazias;
+  qualquer fonte preenchida resolve. **"Para revisar" é tag da
+  fonte, não do item**: nasceu da busca em massa, o usuário não a
+  cria; colar/trocar link entra conferido e limpa a tag daquela
+  fonte; apagar a fonte marcada tira a tag junto. Item com uma
+  fonte conferida e outra em revisão conta como resolvido, mantendo
+  a marca na fonte pendente. Nenhum status atual piora.
+- Migração `20251229000004_videos_tres_fontes.sql` idempotente:
+  colunas por fonte em exercícios e técnicas, vídeo antigo
+  migrado para o YouTube com status/nota preservados, grants de
+  edição seguindo o padrão atual (convidado aprovado edita só as
+  colunas de vídeo) e conferência embutida. As colunas antigas
+  seguem espelhando o YouTube.

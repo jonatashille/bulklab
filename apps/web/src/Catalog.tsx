@@ -1,17 +1,26 @@
 import { useEffect, useMemo, useState } from "react";
 import {
+  VIDEO_BADGES,
+  VIDEO_SOURCES,
+  VIDEO_SOURCE_LABELS,
+  applyVideoEdit,
+  availableVideoSources,
+  detectVideoSource,
   filterExercises,
   filterTechniques,
-  isValidYoutubeUrl,
+  isValidVideoUrlForSource,
   muscleGroups,
-  VIDEO_BADGES,
-  youtubeEmbedUrl,
+  overallVideoStatus,
+  parseVideoUrl,
   type CatalogExercise,
   type CatalogTechnique,
+  type VideoLinks,
+  type VideoSource,
   type VideoStatus,
 } from "@bulklab/core";
 import { supabase } from "./supabase";
 import { Collapsible } from "./ui";
+import { VideoPlayer, VideoSourceIcon, videosFromRow } from "./Video";
 
 interface ExerciseRow {
   id: number;
@@ -22,6 +31,15 @@ interface ExerciseRow {
   video_url: string | null;
   video_status: VideoStatus;
   video_note: string | null;
+  youtube_video_url?: string | null;
+  youtube_video_status?: VideoStatus;
+  youtube_video_note?: string | null;
+  tiktok_video_url?: string | null;
+  tiktok_video_status?: VideoStatus;
+  tiktok_video_note?: string | null;
+  instagram_video_url?: string | null;
+  instagram_video_status?: VideoStatus;
+  instagram_video_note?: string | null;
   archived: boolean;
 }
 
@@ -34,6 +52,15 @@ interface TechniqueRow {
   video_url: string | null;
   video_status: VideoStatus;
   video_note: string | null;
+  youtube_video_url?: string | null;
+  youtube_video_status?: VideoStatus;
+  youtube_video_note?: string | null;
+  tiktok_video_url?: string | null;
+  tiktok_video_status?: VideoStatus;
+  tiktok_video_note?: string | null;
+  instagram_video_url?: string | null;
+  instagram_video_status?: VideoStatus;
+  instagram_video_note?: string | null;
   archived: boolean;
 }
 
@@ -75,7 +102,9 @@ export default function Catalog({ embedded = false }: { embedded?: boolean }) {
   const [query, setQuery] = useState("");
   const [group, setGroup] = useState<string | null>(null);
   const [selected, setSelected] = useState<Selected | null>(null);
-  const [videoDraft, setVideoDraft] = useState("");
+  const [videoDrafts, setVideoDrafts] = useState<Record<VideoSource, string>>({
+    youtube: "", tiktok: "", instagram: "",
+  });
   const [videoMessage, setVideoMessage] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [descriptionDraft, setDescriptionDraft] = useState("");
@@ -116,9 +145,7 @@ export default function Catalog({ embedded = false }: { embedded?: boolean }) {
           subgroup: row.subgroup,
           modality: row.modality,
           aliases: exMap.get(row.id) ?? [],
-          videoUrl: row.video_url,
-          videoStatus: row.video_status,
-          videoNote: row.video_note,
+          videos: videosFromRow(row as unknown as Record<string, unknown>),
           archived: row.archived,
         })),
       );
@@ -130,9 +157,7 @@ export default function Catalog({ embedded = false }: { embedded?: boolean }) {
           description: row.description,
           params: row.params ?? {},
           aliases: techMap.get(row.id) ?? [],
-          videoUrl: row.video_url,
-          videoStatus: row.video_status,
-          videoNote: row.video_note,
+          videos: videosFromRow(row as unknown as Record<string, unknown>),
           archived: row.archived,
         })),
       );
@@ -164,7 +189,11 @@ export default function Catalog({ embedded = false }: { embedded?: boolean }) {
 
   const open = (next: Selected) => {
     setSelected(next);
-    setVideoDraft(next.item.videoUrl ?? "");
+    setVideoDrafts({
+      youtube: next.item.videos.youtube.url ?? "",
+      tiktok: next.item.videos.tiktok.url ?? "",
+      instagram: next.item.videos.instagram.url ?? "",
+    });
     setVideoMessage(null);
     setDescriptionDraft(next.type === "technique" ? next.item.description ?? "" : "");
     setDescriptionMessage(null);
@@ -172,23 +201,65 @@ export default function Catalog({ embedded = false }: { embedded?: boolean }) {
 
   const saveVideo = async () => {
     if (!selected || !supabase) return;
-    const url = videoDraft.trim();
-    if (!isValidYoutubeUrl(url)) {
-      setVideoMessage("Essa URL não parece ser de um vídeo do YouTube. Confira e tente de novo.");
-      return;
+    const drafts = { ...videoDrafts };
+    for (const source of VIDEO_SOURCES) {
+      const url = drafts[source].trim();
+      if (!url) continue;
+      if (!isValidVideoUrlForSource(source, url)) {
+        const detected = detectVideoSource(url);
+        setVideoMessage(detected
+          ? `Esse link é do ${VIDEO_SOURCE_LABELS[detected]}, não do ${VIDEO_SOURCE_LABELS[source]}. Cole no campo certo.`
+          : `Essa URL não parece ser de um vídeo do ${VIDEO_SOURCE_LABELS[source]}. Confira e tente de novo.`);
+        return;
+      }
     }
     setSaving(true);
+    // Link curto do TikTok não traz o id: tenta resolver pelo
+    // oEmbed oficial para tocar embutido; se não der, guarda o
+    // link curto e o botão "Abrir no TikTok" é a reserva.
+    const tiktok = drafts.tiktok.trim();
+    if (tiktok && parseVideoUrl(tiktok)?.id === null) {
+      try {
+        const response = await fetch(
+          `https://www.tiktok.com/oembed?url=${encodeURIComponent(tiktok)}`);
+        const data = await response.json() as { embed_product_id?: string };
+        if (data.embed_product_id && /^\d+$/.test(data.embed_product_id)) {
+          drafts.tiktok = `https://www.tiktok.com/video/${data.embed_product_id}`;
+        }
+      } catch {
+        // Sem rede ou bloqueado: o link curto continua válido.
+      }
+    }
+    let videos: VideoLinks = selected.item.videos;
+    for (const source of VIDEO_SOURCES) {
+      videos = applyVideoEdit(videos, source, drafts[source]);
+    }
     const table = selected.type === "exercise" ? "exercises" : "techniques";
     const { error: updateError } = await supabase
       .from(table)
-      .update({ video_url: url, video_status: "ok", video_note: null, updated_at: new Date().toISOString() })
+      .update({
+        youtube_video_url: videos.youtube.url,
+        youtube_video_status: videos.youtube.status,
+        youtube_video_note: videos.youtube.note,
+        tiktok_video_url: videos.tiktok.url,
+        tiktok_video_status: videos.tiktok.status,
+        tiktok_video_note: videos.tiktok.note,
+        instagram_video_url: videos.instagram.url,
+        instagram_video_status: videos.instagram.status,
+        instagram_video_note: videos.instagram.note,
+        // Colunas antigas seguem espelhando o YouTube.
+        video_url: videos.youtube.url,
+        video_status: videos.youtube.status,
+        video_note: videos.youtube.note,
+        updated_at: new Date().toISOString(),
+      })
       .eq("id", selected.item.id);
     setSaving(false);
     if (updateError) {
-      setVideoMessage("Não consegui salvar o vídeo. Tente de novo.");
+      setVideoMessage("Não consegui salvar os vídeos. Tente de novo.");
       return;
     }
-    const updated = { ...selected.item, videoUrl: url, videoStatus: "ok" as VideoStatus, videoNote: null };
+    const updated = { ...selected.item, videos };
     if (selected.type === "exercise") {
       setExercises((list) => list.map((e) => (e.id === updated.id ? (updated as CatalogExercise) : e)));
       setSelected({ type: "exercise", item: updated as CatalogExercise });
@@ -196,7 +267,12 @@ export default function Catalog({ embedded = false }: { embedded?: boolean }) {
       setTechniques((list) => list.map((t) => (t.id === updated.id ? (updated as CatalogTechnique) : t)));
       setSelected({ type: "technique", item: updated as CatalogTechnique });
     }
-    setVideoMessage("Vídeo salvo.");
+    setVideoDrafts({
+      youtube: videos.youtube.url ?? "",
+      tiktok: videos.tiktok.url ?? "",
+      instagram: videos.instagram.url ?? "",
+    });
+    setVideoMessage("Vídeos salvos.");
   };
 
   const saveDescription = async () => {
@@ -266,33 +342,48 @@ export default function Catalog({ embedded = false }: { embedded?: boolean }) {
       {selected.item.aliases.length > 0 && (
         <p className="hint">Também conhecido como: {selected.item.aliases.join(", ")}</p>
       )}
-      {youtubeEmbedUrl(selected.item.videoUrl) ? (
-        <div className="video">
-          <iframe
-            src={youtubeEmbedUrl(selected.item.videoUrl)!}
-            title={`Vídeo de ${selected.item.name}`}
-            allow="accelerometer; autoplay; encrypted-media; picture-in-picture"
-            allowFullScreen
-          />
-        </div>
-      ) : (
-        <p className="missing">⚠️ Ainda sem vídeo confiável para este item.</p>
-      )}
-      {selected.item.videoStatus === "review" && (
-        <p className="missing">⚠️ Vídeo marcado para revisar{selected.item.videoNote ? `: ${selected.item.videoNote}` : "."}</p>
-      )}
-      <Collapsible title={selected.item.videoUrl ? "Trocar vídeo" : "Adicionar vídeo"}>
-        <label className="video-form">
-          URL do vídeo no YouTube
-          <input
-            value={videoDraft}
-            onChange={(event) => setVideoDraft(event.target.value)}
-            placeholder="https://www.youtube.com/watch?v=…"
-            inputMode="url"
-          />
-        </label>
+      <VideoPlayer videos={selected.item.videos} title={selected.item.name} />
+      {VIDEO_SOURCES.filter(
+        (source) => selected.item.videos[source].status === "review"
+          && selected.item.videos[source].url,
+      ).map((source) => (
+        <p key={source} className="missing">
+          ⚠️ Vídeo do {VIDEO_SOURCE_LABELS[source]} marcado para revisar
+          {selected.item.videos[source].note
+            ? `: ${selected.item.videos[source].note}` : "."}
+        </p>
+      ))}
+      <Collapsible title={availableVideoSources(selected.item.videos).length
+        ? "Editar vídeos" : "Adicionar vídeos"}>
+        {VIDEO_SOURCES.map((source) => (
+          <label key={source} className="video-form">
+            <span className="video-form-label">
+              <VideoSourceIcon source={source} />
+              {VIDEO_SOURCE_LABELS[source]}
+              {selected.item.videos[source].status === "review"
+                && selected.item.videos[source].url
+                ? " · para revisar" : ""}
+            </span>
+            <input
+              aria-label={`URL do vídeo no ${VIDEO_SOURCE_LABELS[source]}`}
+              value={videoDrafts[source]}
+              onChange={(event) => setVideoDrafts(
+                (drafts) => ({ ...drafts, [source]: event.target.value }))}
+              placeholder={source === "youtube"
+                ? "https://www.youtube.com/watch?v=… ou /shorts/…"
+                : source === "tiktok"
+                  ? "https://www.tiktok.com/@usuario/video/…"
+                  : "https://www.instagram.com/reel/…"}
+              inputMode="url"
+            />
+          </label>
+        ))}
+        <p className="hint">
+          Um link por fonte. Apagar o link remove aquela fonte; link novo
+          entra conferido. Shorts, TikTok e Reels tocam verticais.
+        </p>
         <button onClick={saveVideo} disabled={saving}>
-          {saving ? "Salvando…" : "Salvar vídeo"}
+          {saving ? "Salvando…" : "Salvar vídeos"}
         </button>
       </Collapsible>
       {videoMessage && <p className="hint">{videoMessage}</p>}
@@ -359,7 +450,7 @@ export default function Catalog({ embedded = false }: { embedded?: boolean }) {
                         {exercise.muscleGroup}
                         {exercise.modality ? ` · ${exercise.modality}` : ""}
                       </span>
-                      {badge(exercise.videoStatus)}
+                      {badge(overallVideoStatus(exercise.videos))}
                     </button>
                   </li>
                 ))}
@@ -376,7 +467,7 @@ export default function Catalog({ embedded = false }: { embedded?: boolean }) {
                     <button className="item" onClick={() => open({ type: "technique", item: technique })}>
                       <span className="item-name">{technique.name}</span>
                       <span className="hint">{KIND_LABELS[technique.kind] ?? technique.kind}</span>
-                      {badge(technique.videoStatus)}
+                      {badge(overallVideoStatus(technique.videos))}
                     </button>
                   </li>
                 ))}

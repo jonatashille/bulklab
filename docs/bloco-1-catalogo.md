@@ -66,3 +66,25 @@ marcados.
 ## Validação
 
 A preencher após o aval na homologação.
+
+## Vídeos de três fontes (29/12/2026)
+
+US1.3/US1.4 ampliadas a pedido do dono, após mock aprovado:
+
+- Exercício e técnica têm vídeo em **YouTube, TikTok e Instagram
+  (Reels)**, um link por fonte (`youtube_video_*`, `tiktok_video_*`,
+  `instagram_video_*`); o vídeo antigo virou a fonte YouTube.
+- Detalhe do catálogo: player embutido no topo, fontes preenchidas
+  abaixo com ícone e nome, ativa destacada; fonte vazia não
+  aparece. Shorts/TikTok/Reels verticais, vídeo normal do YouTube
+  horizontal — a orientação vem do link.
+- Edição com os três campos; link de um app no campo de outro é
+  barrado com aviso. Apagar o link remove a fonte.
+- Status geral: **sem vídeo** só com as três fontes vazias;
+  **revisar vídeo** só quando toda fonte preenchida está marcada.
+  A tag é da fonte: link novo/trocado entra conferido e limpa a
+  tag daquela fonte; apagar a fonte marcada tira a tag junto.
+- No treino, botão Vídeo no card e na folha (exercício e técnica):
+  uma fonte toca direto, duas ou mais abrem "Assistir onde?".
+- Player oficial embutido de cada fonte, com "Abrir no app" de
+  reserva quando não toca embutido ou está offline.
