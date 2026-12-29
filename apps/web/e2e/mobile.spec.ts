@@ -26,6 +26,10 @@ async function expectNoHorizontalOverflow(page: Page, screen: string) {
 }
 
 test("celular: login sem rolagem horizontal", async ({ page }) => {
+  // Sem rede externa no teste: abortar o script do Google deixa a
+  // reserva por redirect na tela, igual em qualquer ambiente.
+  await page.route("https://accounts.google.com/gsi/client", (route) =>
+    route.abort());
   await page.goto("/");
   await expect(page.getByRole("button", { name: "Entrar com Google" })).toBeVisible();
   await expectNoHorizontalOverflow(page, "login");
