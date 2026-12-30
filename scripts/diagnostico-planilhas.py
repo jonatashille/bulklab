@@ -5,6 +5,9 @@ Imprime só contagens e estados — sem nome de planilha, e-mail ou id —
 para o log público do pipeline poder mostrar onde os registros estão
 sem expor dado pessoal. Uso no CI, antes e depois das migrações.
 """
+import base64
+import hashlib
+import hmac
 import os
 import sys
 from urllib.parse import quote
@@ -180,6 +183,37 @@ def main() -> int:
                     print(f"[{label}] {title}: indisponivel ({type(exc).__name__})")
                     continue
                 print(f"[{label}] {title}: {rows}")
+            # Push: o segredo derivado da senha do banco (mesma
+            # derivação do configurar-push.py, sem imprimir o
+            # segredo) é aceito pelas RPCs? E o alvo do teste
+            # responde para quem tem assinatura?
+            try:
+                cron_secret = base64.urlsafe_b64encode(
+                    hmac.new(password.encode(),
+                             b"bulklab-push-cron-v1",
+                             hashlib.sha256).digest()
+                ).rstrip(b"=").decode()
+                cur.execute(
+                    "select public.push_server_secret_ok(%s)",
+                    (cron_secret,))
+                print(f"[{label}] push: segredo derivado aceito: "
+                      f"{cur.fetchone()}")
+                cur.execute(
+                    "select user_id from public.push_subscriptions "
+                    "order by created_at limit 1")
+                row = cur.fetchone()
+                if row:
+                    cur.execute(
+                        "select kind, day_status, focus is not null, "
+                        "jsonb_array_length(subscriptions) "
+                        "from public.push_test_target(%s, %s)",
+                        (cron_secret, row[0]))
+                    print(f"[{label}] push: alvo do teste: "
+                          f"{cur.fetchall()}")
+            except Exception as exc:
+                conn.rollback()
+                print(f"[{label}] push: rpc indisponivel "
+                      f"({type(exc).__name__}: {exc})")
     return 0
 
 

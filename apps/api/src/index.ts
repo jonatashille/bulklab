@@ -43,7 +43,9 @@ function supabaseGateway(env: Env): AuthGateway {
 }
 
 function pushDatabase(env: Env): PushDatabase {
-  const secret = env.PUSH_CRON_SECRET ?? "";
+  // trim defensivo: secret gravado via stdin pode vir com quebra
+  // de linha no fim, e o banco confere o hash do valor exato.
+  const secret = (env.PUSH_CRON_SECRET ?? "").trim();
   async function rpc<T>(name: string, args: Record<string, unknown>): Promise<T> {
     const res = await fetch(`${env.SUPABASE_URL}/rest/v1/rpc/${name}`, {
       method: "POST",
@@ -55,6 +57,11 @@ function pushDatabase(env: Env): PushDatabase {
       body: JSON.stringify(args),
     });
     if (!res.ok) {
+      // Mensagem do PostgREST no log do Worker (sem os argumentos,
+      // que levam o segredo): foi o que faltou para diagnosticar
+      // a falha do teste em 30/12/2026 sem chute.
+      const detail = (await res.text()).slice(0, 300);
+      console.error(`RPC ${name} respondeu ${res.status}: ${detail}`);
       throw new Error(`RPC ${name} respondeu ${res.status}`);
     }
     const text = await res.text();
@@ -105,8 +112,8 @@ function pushService(env: Env) {
     return null;
   }
   return createPushService(pushDatabase(env), {
-    publicKey: env.VAPID_PUBLIC_KEY,
-    privateKey: env.VAPID_PRIVATE_KEY,
+    publicKey: env.VAPID_PUBLIC_KEY.trim(),
+    privateKey: env.VAPID_PRIVATE_KEY.trim(),
     subject: "mailto:bulklabapp@gmail.com",
   });
 }
