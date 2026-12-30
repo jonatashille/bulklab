@@ -152,10 +152,11 @@ test("exercício extra: flag, adicionar, registrar, concluir e remover", async (
   await expect(page.locator(".exercise-card", { hasText: "Rosca Direta" }))
     .toContainText("extra");
   await expect(page.getByText("1/2 exercícios")).toBeVisible();
-  const extraRecord = tables.execution_records
-    .find((r) => r.extra_exercise_id);
-  expect(extraRecord?.plan_item_id).toBeNull();
-  expect(extraRecord?.status).toBe("done");
+  await expect.poll(() => {
+    const extraRecord = tables.execution_records
+      .find((r) => r.extra_exercise_id);
+    return [extraRecord?.plan_item_id, extraRecord?.status];
+  }).toEqual([null, "done"]);
 
   // Concluir o prescrito fecha o dia com o extra na celebração.
   await page.locator(".exercise-card", { hasText: "Supino Reto" }).locator(".item-name").first().click();
