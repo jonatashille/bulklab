@@ -120,7 +120,7 @@ test("extra com técnica: escolher, estruturar, trocar e concluir", async ({ pag
     .toBeVisible();
 
   // Prescrito não ganha campo de técnica: segue a planilha.
-  await page.locator(".exercise-card", { hasText: "Supino Reto" }).click();
+  await page.locator(".exercise-card", { hasText: "Supino Reto" }).locator(".item-name").first().click();
   await expect(page.getByLabel("Buscar técnica")).toHaveCount(0);
   await page.getByRole("button", { name: "Fechar registro" }).click();
 

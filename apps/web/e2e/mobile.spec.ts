@@ -354,7 +354,7 @@ test("celular: registro com queda compacto, sem overflow, e PWA instalável", as
   // quando a folha abre, medido depois dessa rolagem.
   await page.locator(".exercise-card").first().scrollIntoViewIfNeeded();
   const scrollBefore = await page.evaluate(() => window.scrollY);
-  await page.locator(".exercise-card").first().click();
+  await page.locator(".exercise-card").first().locator(".item-name").first().click();
   await expect(page.getByRole("dialog")).toBeVisible();
   await expect(page.getByLabel("Repetições da queda 1 da série 1")).toBeVisible();
   // Com a folha aberta, a barra inferior some e o relógio de

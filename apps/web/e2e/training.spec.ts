@@ -310,7 +310,7 @@ test("treino: execução, registro com drop, semana seguinte e offline", async (
   await expect(page.getByRole("menuitem", { name: "Pular exercício" })).toBeVisible();
   await expect(page.getByRole("dialog")).toHaveCount(0);
   await page.keyboard.press("Escape");
-  await page.locator(".exercise-card").click();
+  await page.locator(".exercise-card").locator(".item-name").first().click();
   await expect(page.getByRole("dialog", { name: /Registrar Supino Reto/ })).toBeVisible();
   // Tela clean: padrão da técnica (drop-set mostra a queda e o ⚠️) e
   // nada além do configurado — sem comentário, vídeos, sugestão,
@@ -500,7 +500,7 @@ test("treino: execução, registro com drop, semana seguinte e offline", async (
 
   // Offline: registra na semana 2 sem rede e sincroniza ao voltar.
   await context.setOffline(true);
-  await page.locator(".exercise-card").click();
+  await page.locator(".exercise-card").locator(".item-name").first().click();
   await expect(page.getByRole("dialog", { name: /Registrar Supino Reto/ })).toBeVisible();
   await page.getByLabel("Repetições da série 1").fill("9");
   await page.getByLabel("Carga da série 1").fill("85");
@@ -528,7 +528,7 @@ test("treino: execução, registro com drop, semana seguinte e offline", async (
   // linhas em branco voltam ao reabrir.
   await expect(page.getByText(/em andamento/)).toBeVisible();
   await expect(page.getByText(/0\/1 exercícios/)).toBeVisible();
-  await page.locator(".exercise-card").click();
+  await page.locator(".exercise-card").locator(".item-name").first().click();
   await expect(page.getByLabel("Repetições da série 1")).toHaveValue("9");
   await expect(page.getByLabel("Repetições da série 2")).toHaveValue("");
   await expect(page.getByLabel("Repetições da queda 1 da série 2")).toBeVisible();
@@ -571,7 +571,7 @@ test("treino: execução, registro com drop, semana seguinte e offline", async (
   await otherCard.getByRole("button", { name: "Iniciar", exact: true }).click();
   await page.getByRole("button", { name: "Iniciar execução" }).click();
   await expect(page.getByRole("heading", { name: /Outra Planilha · Semana/ })).toBeVisible();
-  await page.locator(".exercise-card").first().click();
+  await page.locator(".exercise-card").first().locator(".item-name").first().click();
   await expect(page.getByRole("dialog", { name: /Registrar Supino Reto/ })).toBeVisible();
   await expect(page.getByRole("dialog").getByLabel("Comentário", { exact: true })).toBeVisible();
   await expect(page.getByRole("button", { name: "+ Extra" })).toBeVisible();
@@ -644,7 +644,7 @@ test("treino: execução, registro com drop, semana seguinte e offline", async (
   // Escada da Tensão Progressiva: degraus prescritos montados, marca
   // até onde foi, parcial do próximo e total calculado; + Degrau
   // passa do prescrito.
-  await page.locator(".exercise-card", { hasText: "Rosca Direta" }).click();
+  await page.locator(".exercise-card", { hasText: "Rosca Direta" }).locator(".item-name").first().click();
   await expect(page.getByRole("dialog", { name: /Registrar Rosca Direta/ })).toBeVisible();
   await expect(page.getByRole("button", { name: "Degrau 4 da série 1" })).toBeVisible();
   await page.getByRole("button", { name: "Degrau 3 da série 1" }).click();
@@ -666,7 +666,7 @@ test("treino: execução, registro com drop, semana seguinte e offline", async (
   // Cluster: etiqueta com a parte fixa uma vez só no topo do
   // registro (e uma no card atrás), junto do ⚠️; embaixo de cada
   // série/lado só a leitura curta, sem repetir a frase inteira.
-  await page.locator(".exercise-card", { hasText: "Supino Cluster" }).click();
+  await page.locator(".exercise-card", { hasText: "Supino Cluster" }).locator(".item-name").first().click();
   await expect(page.getByRole("dialog").getByText(/blocos de 3 reps · 10s entre blocos/)).toHaveCount(1);
   await page.getByLabel("Repetições da série 1").fill("10");
   await page.getByLabel("Repetições da outro lado da série 1").fill("10");
@@ -695,7 +695,7 @@ test("treino: execução, registro com drop, semana seguinte e offline", async (
 
   // Contração de Pico + No-Stop: outro lado aparece sempre, mesmo
   // sem ser exercício unilateral e sem ligar na configuração.
-  await page.locator(".exercise-card", { hasText: "Tríceps Testa" }).click();
+  await page.locator(".exercise-card", { hasText: "Tríceps Testa" }).locator(".item-name").first().click();
   await expect(page.getByLabel("Repetições da outro lado da série 1")).toBeVisible();
   await expect(page.getByLabel("Repetições da outro lado da série 2")).toBeVisible();
   await page.getByRole("button", { name: "Fechar", exact: true }).click();

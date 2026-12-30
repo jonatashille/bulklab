@@ -158,7 +158,7 @@ test("exercício extra: flag, adicionar, registrar, concluir e remover", async (
   expect(extraRecord?.status).toBe("done");
 
   // Concluir o prescrito fecha o dia com o extra na celebração.
-  await page.locator(".exercise-card", { hasText: "Supino Reto" }).click();
+  await page.locator(".exercise-card", { hasText: "Supino Reto" }).locator(".item-name").first().click();
   await page.getByLabel("Repetições da série 1").fill("10");
   await page.getByLabel("Carga da série 1").fill("80");
   await page.getByRole("button", { name: "Concluir registro" }).click();

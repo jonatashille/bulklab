@@ -156,7 +156,7 @@ test("faixa da notificação e foco no Agora nas chegadas", async ({ page }) => 
   await expect(banner).toHaveCount(0);
 
   // Concluir o exercício na folha volta focando o próximo "Agora".
-  await page.locator(".exercise-card.current-card").click();
+  await page.locator(".exercise-card.current-card").locator(".item-name").first().click();
   await expect(page.getByRole("dialog", { name: /Registrar Desenvolvimento/ }))
     .toBeVisible();
   await page.getByRole("button", { name: "Concluir registro" }).click();

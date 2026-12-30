@@ -204,7 +204,7 @@ test("lote 1: navegação, cronômetro entre áreas, semanas e em uso", async ({
 
   // Na tela do exercício: tempo da planilha carregado e selecionado
   // (faixa 60–90s nasce no maior), botões 30/60/90/120, ⓘ e ±15s.
-  await page.locator(".exercise-card").first().click();
+  await page.locator(".exercise-card").first().locator(".item-name").first().click();
   const dialogTimer = page.getByRole("dialog", { name: /Registrar Supino Reto/ });
   await expect(dialogTimer).toBeVisible();
   const timer = page.locator(".timer");
@@ -317,7 +317,7 @@ test("lote 1: navegação, cronômetro entre áreas, semanas e em uso", async ({
   // 00:00 no relógio completo; sem duplicar).
   await page.reload();
   await expect(page.getByRole("heading", { name: "Treino", exact: true })).toBeVisible();
-  await page.locator(".exercise-card").first().click();
+  await page.locator(".exercise-card").first().locator(".item-name").first().click();
   await expect(dialogTimer).toBeVisible();
   await timer.getByRole("button", { name: "30s", exact: true }).click();
   await page.getByRole("button", { name: "Iniciar tempo" }).click();
@@ -346,7 +346,7 @@ test("lote 1: navegação, cronômetro entre áreas, semanas e em uso", async ({
   const beepCount = () => page.evaluate(() =>
     (window as unknown as { __beeps: unknown[] }).__beeps.length);
   const startShortRestAndClose = async () => {
-    await page.locator(".exercise-card").first().click();
+    await page.locator(".exercise-card").first().locator(".item-name").first().click();
     await expect(dialogTimer).toBeVisible();
     await timer.getByRole("button", { name: "30s", exact: true }).click();
     await page.getByRole("button", { name: "Iniciar tempo" }).click();
@@ -374,7 +374,7 @@ test("lote 1: navegação, cronômetro entre áreas, semanas e em uso", async ({
   await expect(bubble).toHaveCount(0);
   // Reabrir mostra o relógio andando (15s − 5s escondida = 10s) e,
   // ao fechar de novo, a bolha volta a aparecer.
-  await page.locator(".exercise-card").first().click();
+  await page.locator(".exercise-card").first().locator(".item-name").first().click();
   await expect(dialogTimer).toBeVisible();
   await expect(timer).toHaveAttribute("data-timer-state", "running");
   await expect(page.getByRole("timer")).toHaveText("00:10");
@@ -420,7 +420,7 @@ test("lote 1: navegação, cronômetro entre áreas, semanas e em uso", async ({
   await bubbleClose.click();
   await expect(bubble).toHaveCount(0);
   await expect(dialogTimer).toHaveCount(0);
-  await page.locator(".exercise-card").first().click();
+  await page.locator(".exercise-card").first().locator(".item-name").first().click();
   await expect(dialogTimer).toBeVisible();
   await expect(timer).toHaveAttribute("data-timer-state", "finished");
   await expect(page.getByRole("timer")).toHaveText("00:00");
@@ -442,7 +442,7 @@ test("lote 1: navegação, cronômetro entre áreas, semanas e em uso", async ({
       __beeps: { frequency: number; stop: number | null }[];
     }).__beeps.some((b) => b.frequency === 2093 && b.stop !== null));
   expect(finalBeepsScheduled).toBe(true);
-  await page.locator(".exercise-card").first().click();
+  await page.locator(".exercise-card").first().locator(".item-name").first().click();
   await expect(dialogTimer).toBeVisible();
   await expect(timer).toHaveAttribute("data-timer-state", "finished");
   await expect(page.getByRole("timer")).toHaveText("00:00");
@@ -459,7 +459,7 @@ test("lote 1: navegação, cronômetro entre áreas, semanas e em uso", async ({
 
   // Folha no celular: barra some, relógio na base, Salvar visível,
   // ⚠️ na etiqueta e na série onde a técnica vale.
-  await page.locator(".exercise-card").first().click();
+  await page.locator(".exercise-card").first().locator(".item-name").first().click();
   const dialog = dialogTimer;
   await expect(dialog).toBeVisible();
   await expect(nav).toBeHidden();
@@ -481,7 +481,7 @@ test("lote 1: navegação, cronômetro entre áreas, semanas e em uso", async ({
   expect(sideBox!.width).toBe(220);
   expect(sideBox!.height).toBe(800);
   await expect(nav.getByRole("button", { name: "Perfil" })).toBeVisible();
-  await page.locator(".exercise-card").first().click();
+  await page.locator(".exercise-card").first().locator(".item-name").first().click();
   await expect(dialog).toBeVisible();
   // A lista encolhe quando o App recebe o aviso da folha aberta.
   await expect(page.locator(".app-shell.sheet-open")).toHaveCount(1);
