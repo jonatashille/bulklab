@@ -8,3 +8,4 @@ export * from "./rest-timer.js";
 export * from "./history.js";
 export * from "./audit.js";
 export * from "./notifications.js";
+export * from "./muscle-icon.js";

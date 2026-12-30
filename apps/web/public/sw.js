@@ -1,7 +1,7 @@
 // Service worker do BulkLab: app shell em cache para abrir offline
 // depois do primeiro acesso. Só a própria origem — chamadas à API e
 // ao banco nunca passam pelo cache (a fila offline do app cuida disso).
-const CACHE = "bulklab-v7";
+const CACHE = "bulklab-v8";
 const SHELL = [
   "/",
   "/manifest.webmanifest",
@@ -11,6 +11,22 @@ const SHELL = [
   "/icons/icon-maskable-192.png",
   "/icons/icon-maskable-512.png",
   "/icons/badge-96.png",
+  // Máscaras dos grupos musculares (cards de exercício, offline).
+  "/icons/grupos/abdomen.png",
+  "/icons/grupos/aerobio.png",
+  "/icons/grupos/antebraco.png",
+  "/icons/grupos/biceps.png",
+  "/icons/grupos/costas.png",
+  "/icons/grupos/funcional.png",
+  "/icons/grupos/gluteos.png",
+  "/icons/grupos/manguito.png",
+  "/icons/grupos/ombro.png",
+  "/icons/grupos/panturrilha.png",
+  "/icons/grupos/peitoral.png",
+  "/icons/grupos/posterior.png",
+  "/icons/grupos/quadriceps.png",
+  "/icons/grupos/triceps.png",
+  "/icons/grupos/generico.png",
 ];
 
 self.addEventListener("install", (event) => {

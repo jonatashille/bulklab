@@ -350,6 +350,9 @@ test("celular: registro com queda compacto, sem overflow, e PWA instalável", as
   await expect(page.locator(".register-button")).toHaveCount(0);
   await page.evaluate(() => window.scrollTo(0, 400));
   await page.waitForTimeout(200);
+  // O clique rola o card até a vista: o ponto de retorno é o de
+  // quando a folha abre, medido depois dessa rolagem.
+  await page.locator(".exercise-card").first().scrollIntoViewIfNeeded();
   const scrollBefore = await page.evaluate(() => window.scrollY);
   await page.locator(".exercise-card").first().click();
   await expect(page.getByRole("dialog")).toBeVisible();

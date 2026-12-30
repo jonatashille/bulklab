@@ -1032,3 +1032,47 @@ li.card { padding: 8px 8px 8px 16px; }
 }
 /* Card focado nasce abaixo de cabeçalho/faixa, sem ficar escondido. */
 .exercise-card { scroll-margin-top: 76px; }
+
+/* --- Ícone do grupo muscular (30/12/2026, mock aprovado) ---
+   Desenho da folha de Jonatas como máscara alfa tingida com
+   --accent: verde escuro no claro, verde menta no escuro, caixa
+   arredondada com fundo tingido discreto, sem quadrado preto.
+   No card "Agora" (fundo --surface-3) o tingido usa color-mix
+   sobre o fundo do card, então continua legível nos dois temas. */
+.muscle-icon {
+  flex: 0 0 auto; width: 46px; height: 46px; border-radius: 14px;
+  background: color-mix(in srgb, var(--accent) 12%, transparent);
+  display: inline-flex; align-items: center; justify-content: center;
+}
+.muscle-icon-mask {
+  width: 38px; height: 38px; background: var(--accent);
+  -webkit-mask-image: var(--muscle-icon-url);
+  mask-image: var(--muscle-icon-url);
+  -webkit-mask-size: contain; mask-size: contain;
+  -webkit-mask-repeat: no-repeat; mask-repeat: no-repeat;
+  -webkit-mask-position: center; mask-position: center;
+}
+.muscle-icon-small { width: 38px; height: 38px; border-radius: 11px; }
+.muscle-icon-small .muscle-icon-mask { width: 31px; height: 31px; }
+/* Card do Treino: ícone à esquerda, título e linhas à direita. */
+.exercise-entry { flex-direction: row; align-items: flex-start; gap: 10px; }
+.exercise-entry-body {
+  flex: 1 1 auto; min-width: 0;
+  display: flex; flex-direction: column; gap: 3px;
+}
+.exercise-entry .muscle-icon { margin-top: 2px; }
+/* Linhas de exercício fora do Treino (catálogo, planilha,
+   histórico, buscas): ícone menor à esquerda do texto. */
+.item-with-icon { display: flex; flex-direction: row; align-items: center; gap: 10px; }
+.item-with-icon .item-text {
+  flex: 1 1 auto; min-width: 0;
+  display: flex; flex-direction: column; gap: 2px;
+}
+.plan-item-head { display: flex; align-items: flex-start; gap: 10px; min-width: 0; }
+.plan-item-head .plan-item-body {
+  flex: 1 1 auto; min-width: 0;
+  display: flex; flex-direction: column; gap: 3px;
+}
+.detail-title { display: flex; align-items: center; gap: 12px; min-width: 0; }
+.record-title { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.record-title h4 { margin: 0; }

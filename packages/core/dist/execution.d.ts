@@ -85,6 +85,25 @@ export declare function openWeek(days: ExecutionDayLike[]): number | null;
  * null quando não há pendente.
  */
 export declare function initialTrainingDay<T extends ExecutionDayLike>(days: T[], today: string): T | null;
+/**
+ * O que fez a tela de Treino chegar ao dia: abertura/troca de área
+ * e volta da folha depois de salvar são chegadas e focam o card
+ * "Agora". Navegação manual dentro do Treino e atualização de dados
+ * não puxam a tela de quem já está lendo outro ponto.
+ */
+export type TrainingFocusTrigger = "arrival" | "editor-saved" | "manual" | "data-refresh";
+export type TrainingFocusTarget = {
+    kind: "current";
+    itemId: string;
+} | {
+    kind: "top";
+} | null;
+/**
+ * Destino da rolagem numa chegada ao Treino: dia pendente com
+ * exercício atual foca esse card; dia encerrado ou sem "Agora"
+ * fica no topo do dia. Fora das chegadas, nenhum foco automático.
+ */
+export declare function trainingFocusTarget(trigger: TrainingFocusTrigger, dayStatus: DayStatus | null, currentItemId: string | null): TrainingFocusTarget;
 /** Só a semana aberta libera registro; as seguintes ficam bloqueadas. */
 export declare function isWeekUnlocked(days: ExecutionDayLike[], weekNumber: number): boolean;
 export declare function isWeekClosed(days: ExecutionDayLike[], weekNumber: number): boolean;

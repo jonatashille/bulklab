@@ -75,6 +75,19 @@ export function initialTrainingDay(days, today) {
         ?? pending.find((d) => d.plannedDate > today)
         ?? pending[0];
 }
+/**
+ * Destino da rolagem numa chegada ao Treino: dia pendente com
+ * exercício atual foca esse card; dia encerrado ou sem "Agora"
+ * fica no topo do dia. Fora das chegadas, nenhum foco automático.
+ */
+export function trainingFocusTarget(trigger, dayStatus, currentItemId) {
+    if (trigger !== "arrival" && trigger !== "editor-saved")
+        return null;
+    if (dayStatus === "pending" && currentItemId) {
+        return { kind: "current", itemId: currentItemId };
+    }
+    return { kind: "top" };
+}
 /** Só a semana aberta libera registro; as seguintes ficam bloqueadas. */
 export function isWeekUnlocked(days, weekNumber) {
     const open = openWeek(days);

@@ -20,6 +20,7 @@ import {
 import { supabase } from "./supabase";
 import { patchCache } from "./sync";
 import { Collapsible, ContextMenu, WeekGrid } from "./ui";
+import { MuscleIcon } from "./MuscleIcon";
 import { VideoPlayer, videosFromRow } from "./Video";
 
 interface Plan {
@@ -1362,6 +1363,9 @@ export default function Plans({ ownerId, onGoTraining }: {
                           {item.group_rest_sec !== null ? ` · descanso do conjunto ${item.group_rest_sec}s` : ""}
                         </p>
                       )}
+                      <div className="plan-item-head">
+                        <MuscleIcon group={exercise?.muscleGroup} small />
+                        <div className="plan-item-body">
                       <div className="row-between item-head">
                         <p className="item-name">
                           {idx + 1}. {item.display_name || exercise?.name}
@@ -1386,6 +1390,7 @@ export default function Plans({ ownerId, onGoTraining }: {
                         ]} />
                       </div>
                       <p className="hint">
+                        {exercise?.muscleGroup ? `${exercise.muscleGroup} · ` : ""}
                         {prescriptionLabel({ sets: item.sets, repsLabel: item.reps_label, restMin: item.rest_min, restMax: item.rest_max })}
                       </p>
                       {techs.map((t) => (
@@ -1394,6 +1399,8 @@ export default function Plans({ ownerId, onGoTraining }: {
                         </p>
                       ))}
                       {item.note && <p className="hint">{item.note}</p>}
+                        </div>
+                      </div>
                       {videoItemId === item.id && exercise && (
                         <VideoPlayer videos={exercise.videos} title={exercise.name} />
                       )}
@@ -1449,9 +1456,12 @@ export default function Plans({ ownerId, onGoTraining }: {
                       <ul className="items">
                         {addCandidates.map((e) => (
                           <li key={e.id}>
-                            <button className="item" onClick={() => void addItem(e)}>
-                              <span className="item-name">+ {e.name}</span>
-                              <span className="hint">{e.muscleGroup}</span>
+                            <button className="item item-with-icon" onClick={() => void addItem(e)}>
+                              <MuscleIcon group={e.muscleGroup} small />
+                              <span className="item-text">
+                                <span className="item-name">+ {e.name}</span>
+                                <span className="hint">{e.muscleGroup}</span>
+                              </span>
                             </button>
                           </li>
                         ))}

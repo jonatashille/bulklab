@@ -84,4 +84,19 @@ export declare function dailyNotificationContent(input: DailyNotificationInput):
  */
 export declare function pushSubscriptionNeedsRenewal(statuses: number[]): boolean;
 export declare function pushFailureMessage(statuses: number[]): string;
+export interface NotificationBanner {
+    title: string;
+    body: string;
+}
+/**
+ * Endereço aberto ao tocar na notificação. Além de cair no Treino,
+ * leva o resumo e a frase daquela notificação para a faixa no topo
+ * do app. Abertura normal, sem esses parâmetros, não mostra faixa.
+ */
+export declare function notificationOpenUrl(title: string, body: string): string;
+/**
+ * Faixa da notificação a partir da URL de abertura. Só existe com
+ * `notificacao=1` e algum texto; título ou frase sozinhos já bastam.
+ */
+export declare function parseNotificationBanner(search: string): NotificationBanner | null;
 export declare function resolveApiUrl(envUrl: string | null | undefined, hostname: string): string;

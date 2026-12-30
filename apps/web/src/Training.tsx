@@ -35,6 +35,7 @@ import {
 } from "@bulklab/core";
 import { supabase } from "./supabase";
 import { Collapsible, ContextMenu, WeekGrid } from "./ui";
+import { MuscleIcon } from "./MuscleIcon";
 import { VideoButton, videosFromRow } from "./Video";
 import { flushQueue, loadCacheForOwner, loadQueue, onQueueChange, queueMutation, saveCache, syncError } from "./sync";
 import {
@@ -1824,6 +1825,8 @@ export default function Training({ ownerId, onGoPlans, onGoHistory }: {
                               : null;
                             return (
                               <div key={item.id} className="exercise-entry">
+                                <MuscleIcon group={exercise?.muscle_group} />
+                                <div className="exercise-entry-body">
                                 <div className="row-between item-head">
                                   <span className="item-name">
                                     {index + 1}. {name}
@@ -1897,6 +1900,8 @@ export default function Training({ ownerId, onGoPlans, onGoHistory }: {
                                   </span>
                                 </div>
                                 <span className="hint">
+                                  {exercise?.muscle_group
+                                    ? `${exercise.muscle_group} · ` : ""}
                                   {prescriptionLabel({
                                     sets: item.sets, repsLabel: item.reps_label,
                                     restMin: item.rest_min, restMax: item.rest_max,
@@ -1938,6 +1943,7 @@ export default function Training({ ownerId, onGoPlans, onGoHistory }: {
                                     {record.comment ? ` · “${record.comment}”` : ""}
                                   </span>
                                 )}
+                                </div>
                               </div>
                             );
                           })}
@@ -1976,10 +1982,13 @@ export default function Training({ ownerId, onGoPlans, onGoHistory }: {
                           .slice(0, 30)
                           .map((exercise) => (
                             <li key={exercise.id}>
-                              <button type="button" className="ghost add-extra-option"
+                              <button type="button" className="ghost add-extra-option item-with-icon"
                                 onClick={() => addExtraExercise(exercise)}>
-                                {exercise.name}
-                                <span className="hint"> · {exercise.muscle_group}</span>
+                                <MuscleIcon group={exercise.muscle_group} small />
+                                <span className="item-text">
+                                  <span className="item-name">{exercise.name}</span>
+                                  <span className="hint">{exercise.muscle_group}</span>
+                                </span>
                               </button>
                             </li>
                           ))}
@@ -2854,7 +2863,10 @@ function ItemEditor({ item, exercise, prescribed, existing, allTechniques,
 
   return (
     <section className="card">
-      <h4>{item.display_name || exercise?.name}</h4>
+      <div className="record-title">
+        <MuscleIcon group={exercise?.muscle_group} small />
+        <h4>{item.display_name || exercise?.name}</h4>
+      </div>
       {(bodyweight || (display.personalRecord && pr !== null) || item.note) && (
         <p className="hint">
           {bodyweight ? "peso corporal (métrica por repetições)" : ""}

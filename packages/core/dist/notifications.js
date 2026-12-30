@@ -381,6 +381,39 @@ export function pushFailureMessage(statuses) {
     return `O serviço de notificações recusou o envio (código ${code}). `
         + `Tente de novo; se repetir, avise o dono do app.`;
 }
+const NOTIFICATION_BANNER_TITLE_LIMIT = 160;
+const NOTIFICATION_BANNER_BODY_LIMIT = 500;
+function cleanNotificationBannerText(value, limit) {
+    return (value ?? "").trim().replace(/\s+/g, " ").slice(0, limit);
+}
+/**
+ * Endereço aberto ao tocar na notificação. Além de cair no Treino,
+ * leva o resumo e a frase daquela notificação para a faixa no topo
+ * do app. Abertura normal, sem esses parâmetros, não mostra faixa.
+ */
+export function notificationOpenUrl(title, body) {
+    const params = new URLSearchParams({
+        treino: "1",
+        notificacao: "1",
+        titulo: cleanNotificationBannerText(title, NOTIFICATION_BANNER_TITLE_LIMIT),
+        frase: cleanNotificationBannerText(body, NOTIFICATION_BANNER_BODY_LIMIT),
+    });
+    return `/?${params.toString()}`;
+}
+/**
+ * Faixa da notificação a partir da URL de abertura. Só existe com
+ * `notificacao=1` e algum texto; título ou frase sozinhos já bastam.
+ */
+export function parseNotificationBanner(search) {
+    const params = new URLSearchParams(search);
+    if (params.get("notificacao") !== "1")
+        return null;
+    const title = cleanNotificationBannerText(params.get("titulo"), NOTIFICATION_BANNER_TITLE_LIMIT);
+    const body = cleanNotificationBannerText(params.get("frase"), NOTIFICATION_BANNER_BODY_LIMIT);
+    if (!title && !body)
+        return null;
+    return { title: title || "Treino de hoje", body };
+}
 export function resolveApiUrl(envUrl, hostname) {
     const clean = (envUrl ?? "").trim().replace(/\/+$/, "");
     if (clean)

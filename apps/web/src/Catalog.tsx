@@ -20,6 +20,7 @@ import {
 } from "@bulklab/core";
 import { supabase } from "./supabase";
 import { Collapsible } from "./ui";
+import { MuscleIcon } from "./MuscleIcon";
 import { VideoPlayer, VideoSourceIcon, videosFromRow } from "./Video";
 
 interface ExerciseRow {
@@ -302,7 +303,12 @@ export default function Catalog({ embedded = false }: { embedded?: boolean }) {
       <button className="ghost" onClick={() => setSelected(null)}>
         ← Voltar ao catálogo
       </button>
-      <h2>{selected.item.name}</h2>
+      <div className="detail-title">
+        {selected.type === "exercise" && (
+          <MuscleIcon group={selected.item.muscleGroup} />
+        )}
+        <h2>{selected.item.name}</h2>
+      </div>
       {selected.type === "exercise" ? (
         <p className="hint">
           {selected.item.muscleGroup}
@@ -444,13 +450,16 @@ export default function Catalog({ embedded = false }: { embedded?: boolean }) {
               <ul className="items">
                 {visibleExercises.map((exercise) => (
                   <li key={exercise.id}>
-                    <button className="item" onClick={() => open({ type: "exercise", item: exercise })}>
-                      <span className="item-name">{exercise.name}</span>
-                      <span className="hint">
-                        {exercise.muscleGroup}
-                        {exercise.modality ? ` · ${exercise.modality}` : ""}
+                    <button className="item item-with-icon" onClick={() => open({ type: "exercise", item: exercise })}>
+                      <MuscleIcon group={exercise.muscleGroup} small />
+                      <span className="item-text">
+                        <span className="item-name">{exercise.name}</span>
+                        <span className="hint">
+                          {exercise.muscleGroup}
+                          {exercise.modality ? ` · ${exercise.modality}` : ""}
+                        </span>
+                        {badge(overallVideoStatus(exercise.videos))}
                       </span>
-                      {badge(overallVideoStatus(exercise.videos))}
                     </button>
                   </li>
                 ))}

@@ -11,6 +11,7 @@ import {
 import { supabase } from "./supabase";
 import { loadCache, queueMutation } from "./sync";
 import { DateFilter } from "./ui";
+import { MuscleIcon } from "./MuscleIcon";
 
 // Bloco 4 — Histórico e máximas. A mesma tela de histórico do
 // exercício abre do treino (menu do card) e da área Histórico —
@@ -624,9 +625,11 @@ export default function HistoryArea() {
               const open = openMaximumId === summary.exerciseId;
               return (
                 <li key={summary.exerciseId} className="card history-maximum">
-                  <button type="button" className="item" aria-expanded={open}
+                  <button type="button" className="item item-with-icon" aria-expanded={open}
                     onClick={() => setOpenMaximumId(
                       open ? null : summary.exerciseId)}>
+                    <MuscleIcon group={exercise?.muscle_group} small />
+                    <span className="item-text">
                     <span className="item-name">{summary.name}</span>
                     <span className="hint">
                       {summary.maximum
@@ -638,6 +641,7 @@ export default function HistoryArea() {
                       {summary.comboCount} combinação(ões) de técnica
                       {" · "}{summary.recordCount} registro(s)
                       {" · "}último em {fmtDate(summary.latestOn)}
+                    </span>
                     </span>
                   </button>
                   {open && (
@@ -811,18 +815,23 @@ export default function HistoryArea() {
                       const exerciseOpen = openExerciseId === record.exerciseId;
                       return (
                         <li key={record.id}>
-                          <button type="button" className="item"
+                          <button type="button" className="item item-with-icon"
                             aria-expanded={exerciseOpen}
                             onClick={() => setOpenExerciseId(
                               exerciseOpen ? null : record.exerciseId)}>
-                            <span className="item-name">
-                              {exercise?.name ?? "Exercício"}
-                              {metric ? ` · ${metric.label}` : ""}
-                            </span>
-                            <span className="hint">
-                              {record.techniques.length > 0
-                                ? comboLabel(record.techniques) : "Sem técnica"}
-                              {record.comment ? ` · “${record.comment}”` : ""}
+                            <MuscleIcon group={exercise?.muscle_group} small />
+                            <span className="item-text">
+                              <span className="item-name">
+                                {exercise?.name ?? "Exercício"}
+                                {metric ? ` · ${metric.label}` : ""}
+                              </span>
+                              <span className="hint">
+                                {exercise?.muscle_group
+                                  ? `${exercise.muscle_group} · ` : ""}
+                                {record.techniques.length > 0
+                                  ? comboLabel(record.techniques) : "Sem técnica"}
+                                {record.comment ? ` · “${record.comment}”` : ""}
+                              </span>
                             </span>
                           </button>
                           <RecordDetail mapped={entry} />
