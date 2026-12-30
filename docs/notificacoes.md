@@ -68,6 +68,12 @@ usuário/aparelho — já está pronta.
   envio uma vez, sozinha. Falha que sobra mostra o motivo em
   linguagem clara com o código do serviço (`pushFailureMessage`
   no core), nunca um "não consegui" genérico.
+- `GET /push/self-check` responde só booleanos — segredo do
+  Worker confere com o banco (`push_server_configured`) e par
+  VAPID confere entre si — para diagnosticar o servidor sem
+  expor segredo. Na falha de 30/12/2026 a assinatura estava
+  íntegra no banco e a RPC respondia; o envio morria antes de
+  avançar a fila de frases, e a tela escondia o motivo.
 
 ## Segredos e deploy
 
