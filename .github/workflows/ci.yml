@@ -70,6 +70,7 @@ jobs:
           # Client ID é público (vai no front); o da homologação tem a
           # origem https://bulklab-homolog.pages.dev cadastrada.
           VITE_GOOGLE_CLIENT_ID: 803188139947-tr1rka38qc5hjsavnus0teg024pghl2r.apps.googleusercontent.com
+          VITE_API_URL: https://bulklab-api-homolog.bulklab.workers.dev
         run: |
           npm run build -w @bulklab/core
           npm run build -w @bulklab/web
@@ -114,6 +115,26 @@ jobs:
           apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           command: pages deploy apps/web/dist --project-name=bulklab-homolog
+      - name: Segredos de push no Worker (homologação)
+        # Deriva o par VAPID e o segredo do cron da senha do banco
+        # do ambiente, grava só o hash no banco e entrega os
+        # valores ao Wrangler como secret do Worker. Nada de
+        # segredo no log: o script imprime só tamanhos e a chave
+        # pública. Sem ação manual.
+        if: ${{ env.CLOUDFLARE_API_TOKEN != '' && env.SUPABASE_DB_PASSWORD != '' }}
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          SUPABASE_DB_PASSWORD: ${{ secrets.SUPABASE_DB_PASSWORD_HOMOLOG }}
+          SUPABASE_PROJECT_REF: ${{ secrets.SUPABASE_PROJECT_REF_HOMOLOG }}
+          PUSH_SECRETS_DIR: /tmp/push-secrets
+        run: |
+          pip install --quiet psycopg2-binary
+          python3 scripts/configurar-push.py
+          npm exec -w @bulklab/api -- wrangler secret put VAPID_PUBLIC_KEY --name bulklab-api-homolog < /tmp/push-secrets/vapid_public
+          npm exec -w @bulklab/api -- wrangler secret put VAPID_PRIVATE_KEY --name bulklab-api-homolog < /tmp/push-secrets/vapid_private
+          npm exec -w @bulklab/api -- wrangler secret put PUSH_CRON_SECRET --name bulklab-api-homolog < /tmp/push-secrets/cron_secret
+          rm -rf /tmp/push-secrets
       - name: Deploy API no Cloudflare Workers (se configurado)
         if: ${{ env.CLOUDFLARE_API_TOKEN != '' }}
         env:
@@ -147,6 +168,7 @@ jobs:
           # cadastrada no Google). Sem este secret, o botão oficial
           # não aparece em produção e o login segue por redirect.
           VITE_GOOGLE_CLIENT_ID: ${{ secrets.VITE_GOOGLE_CLIENT_ID_PROD }}
+          VITE_API_URL: https://bulklab-api.bulklab.workers.dev
         run: |
           npm run build -w @bulklab/core
           npm run build -w @bulklab/web
@@ -159,6 +181,27 @@ jobs:
           apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           command: pages deploy apps/web/dist --project-name=bulklab
+      - name: Segredos de push no Worker (produção, se configurado)
+        # Deriva o par VAPID e o segredo do cron da senha do banco
+        # do ambiente, grava só o hash no banco e entrega os
+        # valores ao Wrangler como secret do Worker. Nada de
+        # segredo no log: o script imprime só tamanhos e a chave
+        # pública. Sem ação manual.
+        if: ${{ env.CLOUDFLARE_API_TOKEN != '' && env.SUPABASE_DB_PASSWORD != '' }}
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          SUPABASE_DB_PASSWORD: ${{ secrets.SUPABASE_DB_PASSWORD_PROD }}
+          SUPABASE_PROJECT_REF: ${{ secrets.SUPABASE_PROJECT_REF_PROD }}
+          SUPABASE_POOLER_HOST: ${{ secrets.SUPABASE_POOLER_HOST_PROD }}
+          PUSH_SECRETS_DIR: /tmp/push-secrets
+        run: |
+          pip install --quiet psycopg2-binary
+          python3 scripts/configurar-push.py
+          npm exec -w @bulklab/api -- wrangler secret put VAPID_PUBLIC_KEY --name bulklab-api < /tmp/push-secrets/vapid_public
+          npm exec -w @bulklab/api -- wrangler secret put VAPID_PRIVATE_KEY --name bulklab-api < /tmp/push-secrets/vapid_private
+          npm exec -w @bulklab/api -- wrangler secret put PUSH_CRON_SECRET --name bulklab-api < /tmp/push-secrets/cron_secret
+          rm -rf /tmp/push-secrets
       - name: Deploy API no Cloudflare Workers (se configurado)
         if: ${{ env.CLOUDFLARE_API_TOKEN != '' }}
         env:

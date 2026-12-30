@@ -997,3 +997,7 @@ li.card { padding: 8px 8px 8px 16px; }
 .add-extra-results { max-height: 320px; overflow-y: auto; }
 .add-extra-option { width: 100%; text-align: left; padding: 12px;
   border-radius: 12px; }
+
+/* Notificações (30/12/2026): tela própria a partir do Perfil. */
+.notifications { display: flex; flex-direction: column; gap: 12px; }
+.notifications-status { display: block; font-size: 0.85rem; }

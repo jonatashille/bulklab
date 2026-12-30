@@ -10,6 +10,7 @@ import Catalog from "./Catalog";
 import HistoryArea from "./History";
 import Audit from "./Audit";
 import Invites from "./Invites";
+import Notifications from "./Notifications";
 import Plans from "./Plans";
 import Training, { RestTimer, type ExerciseTimerContext } from "./Training";
 import { BrandLockup, LogoMark } from "./Logo";
@@ -38,7 +39,10 @@ type InstallPrompt = Event & {
 
 export default function App() {
   const [state, setState] = useState<State>({ kind: "loading" });
-  const [area, setArea] = useState<"catalog" | "plans" | "training" | "history" | "account" | "invites" | "audit">("plans");
+  const [area, setArea] = useState<"catalog" | "plans" | "training" | "history" | "account" | "invites" | "audit" | "notifications">(
+    // Toque na notificação do treino do dia abre direto no Treino.
+    () => (new URLSearchParams(window.location.search).has("treino")
+      ? "training" : "plans"));
   // Dono do app: só ele vê as entradas "Convites" e "Auditoria" no
   // Perfil. Quem decide de verdade é o banco (is_app_admin + RLS/RPCs).
   const [isAdmin, setIsAdmin] = useState(false);
@@ -180,15 +184,18 @@ export default function App() {
   };
 
   if (state.kind === "signed-in") {
-    const go = (next: "catalog" | "plans" | "training" | "history" | "account" | "invites" | "audit") => {
+    const go = (next: "catalog" | "plans" | "training" | "history" | "account" | "invites" | "audit" | "notifications") => {
       navigatedRef.current = true;
       // Tocar de novo no ícone da área atual volta ao início dela
       // (29/12/2026): a tela da área fecha sub-telas pelo evento e
       // a página rola ao topo. Convites e Auditoria são sub-telas
       // do Perfil.
       if (next === area
-          || (next === "account" && (area === "invites" || area === "audit"))) {
-        if (area === "invites" || area === "audit") setArea("account");
+          || (next === "account"
+            && (area === "invites" || area === "audit"
+              || area === "notifications"))) {
+        if (area === "invites" || area === "audit"
+            || area === "notifications") setArea("account");
         window.dispatchEvent(new CustomEvent("bulklab:area-home", {
           detail: next,
         }));
@@ -213,7 +220,8 @@ export default function App() {
             : area === "history" ? "Histórico"
             : area === "account" ? "Perfil"
             : area === "invites" ? "Convites"
-            : area === "audit" ? "Auditoria" : "Catálogo"}</h1>
+            : area === "audit" ? "Auditoria"
+            : area === "notifications" ? "Notificações" : "Catálogo"}</h1>
           <LogoMark size={36} className="logo-mini" />
         </header>
         <div className="app-content">
@@ -239,6 +247,15 @@ export default function App() {
                 <Audit />
               </div>
             )
+            : area === "notifications" ? (
+              <div className="card account-screen">
+                <button type="button" className="ghost invites-back"
+                  onClick={() => go("account")}>
+                  ‹ Perfil
+                </button>
+                <Notifications />
+              </div>
+            )
             : area === "account" ? (
               <section className="card account-screen" aria-label="Perfil">
                 <div className="account-head">
@@ -259,6 +276,11 @@ export default function App() {
                     <p className="hint">{state.email}</p>
                   </div>
                 </div>
+                <button type="button" className="account-item account-entry"
+                  onClick={() => go("notifications")}>
+                  <span>Notificações</span>
+                  <span aria-hidden="true">›</span>
+                </button>
                 {isAdmin && (
                   <button type="button" className="account-item account-entry"
                     onClick={() => go("invites")}>
@@ -309,9 +331,11 @@ export default function App() {
           ))}
           <button type="button"
             className={area === "account" || area === "invites" || area === "audit"
+              || area === "notifications"
               ? "area-nav-item area-nav-account active"
               : "area-nav-item area-nav-account"}
-            aria-current={area === "account" || area === "invites" || area === "audit" ? "page" : undefined}
+            aria-current={area === "account" || area === "invites" || area === "audit"
+              || area === "notifications" ? "page" : undefined}
             onClick={() => go("account")}>
             <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor"
               strokeWidth="1.8" strokeLinecap="round" aria-hidden="true">

@@ -33,6 +33,8 @@ export const AUDIT_ACTION_META = {
     maximum_reset: { feature: "exclusoes", severity: "critico" },
     extra_exercise_added: { feature: "planilhas", severity: "normal" },
     extra_exercise_deleted: { feature: "exclusoes", severity: "critico" },
+    notifications_enabled: { feature: "acessos", severity: "normal" },
+    notifications_disabled: { feature: "acessos", severity: "normal" },
 };
 /** Meta da ação; ação desconhecida (banco mais novo) cai em normal. */
 export function auditActionMeta(action) {
@@ -232,6 +234,10 @@ export function auditSummary(event) {
                 ? `${who} removeu o exercício extra ${item} do dia (${plan})`
                 : `${who} removeu o exercício extra ${item} do dia`;
         }
+        case "notifications_enabled":
+            return `${who} ativou as notificações do treino do dia`;
+        case "notifications_disabled":
+            return `${who} desativou as notificações do treino do dia`;
         case "maximum_reset": {
             const combo = detailText(event, "combo_label");
             return combo

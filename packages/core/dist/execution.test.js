@@ -275,7 +275,10 @@ describe("fila offline", () => {
     it("pendentes aplicados sobre o servidor não somem da tela ao recarregar", () => {
         // Incidente 29/12/2026: fila travada + recarregar = servidor
         // vencia e o registro não sincronizado sumia da tela.
-        const server = [{ id: "a", status: "pending" }];
+        const server = [
+            { id: "a", status: "pending" },
+            { id: "c", status: "pending" },
+        ];
         const queue = [
             { id: "1", table: "days", kind: "upsert",
                 row: { id: "a", status: "completed" }, queuedAt: 1 },
@@ -288,6 +291,7 @@ describe("fila offline", () => {
         ];
         expect(applySyncOps("days", server, queue)).toEqual([
             { id: "a", status: "completed" },
+            { id: "c", status: "pending" },
         ]);
         expect(applySyncOps("records", [], queue)).toEqual([
             { id: "r1", status: "done" },

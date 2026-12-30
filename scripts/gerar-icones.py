@@ -44,6 +44,38 @@ def draw_mark(size: int, mark_fraction: float) -> Image.Image:
     return img.resize((size, size), Image.LANCZOS)
 
 
+def draw_badge(size: int) -> Image.Image:
+    """Badge da notificação (30/12/2026): só o haltere dentro do
+    hexágono, fundo transparente e monocromático — é assim que o
+    Android desenha o ícone pequeno na barra de status, tingindo
+    pela máscara alfa. Sem o fundo escuro nem o nome do app."""
+    big = size * SS
+    img = Image.new("RGBA", (big, big), (0, 0, 0, 0))
+    d = ImageDraw.Draw(img)
+    mark = big * 0.92
+    off = (big - mark) / 2
+    s = mark / 48
+    # Traço mais grosso que o do ícone: em 24dp na barra de status,
+    # o traço fino some.
+    w = max(3, round(3.4 * s))
+    white = (255, 255, 255, 255)
+
+    def pt(x: float, y: float) -> tuple[float, float]:
+        return (off + x * s, off + y * s)
+
+    hexagon = [pt(24, 3.2), pt(42.2, 13.8), pt(42.2, 34.2),
+               pt(24, 44.8), pt(5.8, 34.2), pt(5.8, 13.8)]
+    d.polygon(hexagon, outline=white, width=w)
+    d.line([pt(18.2, 24), pt(29.8, 24)], fill=white, width=w)
+    for x in (12.2, 30.6):
+        d.rounded_rectangle(
+            [*pt(x, 18.2), *pt(x + 5.2, 29.8)],
+            radius=1.4 * s, outline=white, width=w)
+    d.line([pt(9.6, 20.4), pt(9.6, 27.6)], fill=white, width=w)
+    d.line([pt(38.4, 20.4), pt(38.4, 27.6)], fill=white, width=w)
+    return img.resize((size, size), Image.LANCZOS)
+
+
 def main() -> None:
     icons = ROOT / "apps/web/public/icons"
     targets = [
@@ -57,6 +89,9 @@ def main() -> None:
     for path, size, fraction in targets:
         draw_mark(size, fraction).save(path)
         print(path.relative_to(ROOT), f"{size}x{size}")
+    badge = icons / "badge-96.png"
+    draw_badge(96).save(badge)
+    print(badge.relative_to(ROOT), "96x96 transparente")
 
 
 if __name__ == "__main__":

@@ -14,7 +14,8 @@ export type AuditAction =
   | "model_published" | "model_edited"
   | "plan_deleted" | "model_deleted" | "record_deleted"
   | "maximum_reset" | "extra_exercise_added"
-  | "extra_exercise_deleted";
+  | "extra_exercise_deleted" | "notifications_enabled"
+  | "notifications_disabled";
 
 export type AuditFeature = "acessos" | "modelos" | "planilhas" | "exclusoes";
 export type AuditSeverity = "normal" | "atencao" | "critico";
@@ -67,6 +68,8 @@ export const AUDIT_ACTION_META: Record<AuditAction, AuditActionMeta> = {
   maximum_reset: { feature: "exclusoes", severity: "critico" },
   extra_exercise_added: { feature: "planilhas", severity: "normal" },
   extra_exercise_deleted: { feature: "exclusoes", severity: "critico" },
+  notifications_enabled: { feature: "acessos", severity: "normal" },
+  notifications_disabled: { feature: "acessos", severity: "normal" },
 };
 
 /** Meta da ação; ação desconhecida (banco mais novo) cai em normal. */
@@ -305,6 +308,10 @@ export function auditSummary(event: AuditEvent): string {
         ? `${who} removeu o exercício extra ${item} do dia (${plan})`
         : `${who} removeu o exercício extra ${item} do dia`;
     }
+    case "notifications_enabled":
+      return `${who} ativou as notificações do treino do dia`;
+    case "notifications_disabled":
+      return `${who} desativou as notificações do treino do dia`;
     case "maximum_reset": {
       const combo = detailText(event, "combo_label");
       return combo

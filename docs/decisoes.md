@@ -390,3 +390,35 @@ homologação antes do próximo:
   servidor (`applySyncOps` no core), erro de sincronização aparece
   no aviso em vez de ficar silencioso, e voltar ao app tenta
   drenar a fila de novo.
+
+## Notificações push — treino do dia (30/12/2026)
+
+- Pedido do dono, desenho discutido e aprovado: primeira
+  notificação é o **treino do dia**, com frase de motivação de
+  esportista, militar ou pessoa relevante e o foco do dia.
+  Seção **Notificações** no Perfil (tela própria, todo usuário),
+  ativar/desativar e horário por usuário, padrão **6h**.
+  **Sem planilha em uso, não manda nada**; dia de descanso manda
+  frase pessoal de descanso; dia concluído ou pulado fica em
+  silêncio; incompleto recebe o aviso.
+- Banco de frases pronto no sistema (181 de treino, 30 de
+  descanso), sorteio sem repetir por usuário: frase usada sai da
+  fila e só volta quando o ciclo inteiro acabar e embaralhar de
+  novo. Nada é buscado na internet na hora do envio.
+- Ícone como ele pediu: na barra de status, só o haltere dentro
+  do hexágono, fundo transparente e monocromático (badge);
+  expandida, o logo completo do BulkLab. Tocar abre direto no
+  treino do dia. Botão de teste na tela, para conferir no
+  aparelho sem esperar o horário.
+- Push do gestor (aviso genérico/específico disparado pelo dono)
+  fica para depois; a base de assinaturas por usuário/aparelho
+  já nasceu pronta. Permissão só é pedida ao ativar na tela;
+  desativar cancela a assinatura daquele aparelho. Ativar e
+  desativar entram na auditoria como evento normal.
+- Técnica e segredos em `docs/notificacoes.md`: Web Push padrão
+  com VAPID, cron no Worker a cada minuto, janela de 30 minutos
+  no fuso de cada usuário, uma entrega por dia sem duplicar,
+  assinatura expirada limpa no envio. Chaves derivadas pelo
+  pipeline da senha do banco do ambiente e gravadas como secret
+  do Worker; no banco, só o hash do segredo do cron. Nenhuma
+  ação manual, nenhum segredo no repositório.

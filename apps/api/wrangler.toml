@@ -7,3 +7,9 @@ compatibility_date = "2025-01-01"
 [vars]
 SUPABASE_URL = ""
 SUPABASE_ANON_KEY = ""
+
+# Notificação do treino do dia: confere a cada minuto quem está na
+# janela do horário escolhido. Secrets VAPID e PUSH_CRON_SECRET
+# são gravados pelo pipeline, nunca neste arquivo.
+[triggers]
+crons = ["* * * * *"]

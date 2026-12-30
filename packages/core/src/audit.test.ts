@@ -37,6 +37,7 @@ describe("criticidade e funcionalidade por ação", () => {
       "plan_cloned", "execution_started", "execution_paused",
       "execution_resumed", "plan_created", "model_created",
       "model_published", "model_edited", "extra_exercise_added",
+      "notifications_enabled", "notifications_disabled",
     ];
     for (const action of normal) {
       expect(AUDIT_ACTION_META[action].severity).toBe("normal");
@@ -44,6 +45,7 @@ describe("criticidade e funcionalidade por ação", () => {
     expect(AUDIT_ACTION_META.plan_cloned.feature).toBe("planilhas");
     expect(AUDIT_ACTION_META.model_created.feature).toBe("modelos");
     expect(AUDIT_ACTION_META.model_edited.feature).toBe("modelos");
+    expect(AUDIT_ACTION_META.notifications_enabled.feature).toBe("acessos");
   });
 
   it("atenção: convidar, revogar, primeiro acesso e global", () => {
@@ -232,6 +234,10 @@ describe("frase legível do evento", () => {
     expect(auditSummary(event({
       action: "extra_exercise_deleted", itemName: "Rosca Direta",
     }))).toBe("Jonatas Hille removeu o exercício extra Rosca Direta do dia");
+    expect(auditSummary(event({ action: "notifications_enabled" })))
+      .toBe("Jonatas Hille ativou as notificações do treino do dia");
+    expect(auditSummary(event({ action: "notifications_disabled" })))
+      .toBe("Jonatas Hille desativou as notificações do treino do dia");
   });
 
   it("quem fez sem nome cai no e-mail; sem conta, Alguém", () => {

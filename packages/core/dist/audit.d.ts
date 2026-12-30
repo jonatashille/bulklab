@@ -1,4 +1,4 @@
-export type AuditAction = "invite_created" | "invite_revoked" | "first_access" | "model_global_on" | "model_global_off" | "plan_cloned" | "execution_started" | "execution_paused" | "execution_resumed" | "plan_created" | "model_created" | "model_published" | "model_edited" | "plan_deleted" | "model_deleted" | "record_deleted" | "maximum_reset" | "extra_exercise_added" | "extra_exercise_deleted";
+export type AuditAction = "invite_created" | "invite_revoked" | "first_access" | "model_global_on" | "model_global_off" | "plan_cloned" | "execution_started" | "execution_paused" | "execution_resumed" | "plan_created" | "model_created" | "model_published" | "model_edited" | "plan_deleted" | "model_deleted" | "record_deleted" | "maximum_reset" | "extra_exercise_added" | "extra_exercise_deleted" | "notifications_enabled" | "notifications_disabled";
 export type AuditFeature = "acessos" | "modelos" | "planilhas" | "exclusoes";
 export type AuditSeverity = "normal" | "atencao" | "critico";
 export interface AuditEvent {
