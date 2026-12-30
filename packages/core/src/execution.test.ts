@@ -8,6 +8,7 @@ import {
   ladderMetric, ladderShownSteps, ladderTotal, lastRecordFor, maxLoad,
   nextOp, openWeek, personalRecord, plannedDate, pushWeek, recordSaveStatus,
   seriesNumberForRow, setDividerAfter, sortExecutionDays, setsReps, setsVolume, skipWeek, swapDays,
+  trainingFocusTarget,
   techniqueAppliesToRow, techniqueComboKey, weekSummary,
   type ExecutionDayLike, type RecordedSet, type SyncOp,
 } from "./execution.js";
@@ -80,6 +81,30 @@ describe("dia inicial ao abrir o app", () => {
   it("sem pendente, null", () => {
     expect(initialTrainingDay([day("a", 1, "completed")], "2026-12-28")).toBeNull();
     expect(initialTrainingDay([], "2026-12-28")).toBeNull();
+  });
+});
+
+describe("foco no card Agora", () => {
+  it("chegada e volta da folha focam o exercício atual", () => {
+    expect(trainingFocusTarget("arrival", "pending", "item-3"))
+      .toEqual({ kind: "current", itemId: "item-3" });
+    expect(trainingFocusTarget("editor-saved", "pending", "item-4"))
+      .toEqual({ kind: "current", itemId: "item-4" });
+  });
+
+  it("dia encerrado ou sem Agora fica no topo do dia", () => {
+    for (const status of ["completed", "skipped", "incomplete", null] as const) {
+      expect(trainingFocusTarget("arrival", status, "item-3"))
+        .toEqual({ kind: "top" });
+    }
+    expect(trainingFocusTarget("editor-saved", "pending", null))
+      .toEqual({ kind: "top" });
+  });
+
+  it("navegação manual e atualização de dados não puxam a tela", () => {
+    expect(trainingFocusTarget("manual", "pending", "item-3")).toBeNull();
+    expect(trainingFocusTarget("data-refresh", "pending", "item-3"))
+      .toBeNull();
   });
 });
 

@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import {
-  decideAccess, profileIdentity, ACCESS_MESSAGES, THEME_LABELS,
-  nextThemePreference,
+  decideAccess, parseNotificationBanner, profileIdentity,
+  ACCESS_MESSAGES, THEME_LABELS, nextThemePreference,
   type Invite, type ThemePreference,
 } from "@bulklab/core";
 import { supabase } from "./supabase";
@@ -43,6 +43,11 @@ export default function App() {
     // Toque na notificação do treino do dia abre direto no Treino.
     () => (new URLSearchParams(window.location.search).has("treino")
       ? "training" : "plans"));
+  // Faixa da notificação (30/12/2026): só quando a abertura veio do
+  // toque nela, com o resumo e a frase daquela notificação.
+  // Abertura normal não mostra; tocar na faixa ou no ✕ dispensa.
+  const [notificationBanner, setNotificationBanner] = useState(
+    () => parseNotificationBanner(window.location.search));
   // Dono do app: só ele vê as entradas "Convites" e "Auditoria" no
   // Perfil. Quem decide de verdade é o banco (is_app_admin + RLS/RPCs).
   const [isAdmin, setIsAdmin] = useState(false);
@@ -75,6 +80,16 @@ export default function App() {
       window.removeEventListener("bulklab:sheet", onSheet);
       window.removeEventListener("bulklab:exercise-timer", onExerciseTimer);
     };
+  }, []);
+  // Os parâmetros da notificação valem só para esta abertura:
+  // limpar da URL para recarregar não virar uma nova "chegada".
+  useEffect(() => {
+    const url = new URL(window.location.href);
+    const keys = ["treino", "notificacao", "titulo", "frase", "abertura"];
+    if (!keys.some((key) => url.searchParams.has(key))) return;
+    for (const key of keys) url.searchParams.delete(key);
+    window.history.replaceState(
+      window.history.state, "", url.pathname + url.search + url.hash);
   }, []);
   const [avatarFailed, setAvatarFailed] = useState(false);
   const [theme, setTheme] = useState<ThemePreference>(loadThemePreference);
@@ -224,6 +239,22 @@ export default function App() {
             : area === "notifications" ? "Notificações" : "Catálogo"}</h1>
           <LogoMark size={36} className="logo-mini" />
         </header>
+        {area === "training" && notificationBanner && (
+          <section className="notification-banner" role="status"
+            aria-label="Aviso da notificação"
+            onClick={() => setNotificationBanner(null)}>
+            <div className="notification-banner-text">
+              <strong>{notificationBanner.title}</strong>
+              {notificationBanner.body && <p>{notificationBanner.body}</p>}
+            </div>
+            <button type="button" className="notification-banner-close"
+              aria-label="Fechar aviso da notificação"
+              onClick={(event) => {
+                event.stopPropagation();
+                setNotificationBanner(null);
+              }}>✕</button>
+          </section>
+        )}
         <div className="app-content">
           {area === "plans"
             ? <Plans ownerId={state.ownerId} onGoTraining={() => go("training")} />

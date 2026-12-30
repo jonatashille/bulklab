@@ -21,6 +21,7 @@ import {
   restBubbleMode, restBubblePositionValue, restTimerProgress,
   seriesNumberForRow, setDividerAfter, sortExecutionDays, setsReps, setsVolume, skipWeek,
   suggestedRestSeconds, swapDays, techniqueAppliesToRow, techniqueComboKey,
+  trainingFocusTarget,
   toggleExtraTechnique,
   techniqueRecordFields, techniqueTagLabel, validateTechniques,
   weekSummary, weeksOpenPreferenceValue, withTechniqueParamDefaults,
@@ -29,6 +30,7 @@ import {
   type PrescribedTechnique,
   type RecordDisplayOverrides, type RecordedSet, type RecordStatus,
   type RestBubbleFlags, type RestBubblePosition, type RestTimerPhase,
+  type TrainingFocusTrigger,
   type SetKind, type TechniqueScope,
 } from "@bulklab/core";
 import { supabase } from "./supabase";
@@ -777,9 +779,10 @@ type Celebration =
 
 // ---------------- Tela de treino ----------------
 
-// Seleção inicial (dia de hoje) só na abertura do app: trocar de área e
-// voltar não arranca o usuário do dia que ele estava vendo.
-let initialDayChosen = false;
+// Cada montagem do Treino é uma chegada (abrir o app, voltar de
+// outra área ou tocar na notificação): seleciona o treino do dia e
+// foca o card "Agora" (30/12/2026). Dentro da tela, trocar de
+// semana/dia manualmente não puxa a rolagem.
 
 export default function Training({ ownerId, onGoPlans, onGoHistory }: {
   ownerId: string; onGoPlans?: () => void; onGoHistory?: () => void;
@@ -837,6 +840,18 @@ export default function Training({ ownerId, onGoPlans, onGoHistory }: {
   dataRef.current = data;
   const scrollBeforeModal = useRef<number | null>(null);
   const editorRequestClose = useRef<(() => void) | null>(null);
+  const trainingRootRef = useRef<HTMLDivElement | null>(null);
+  // Foco automático só nas chegadas e ao voltar da folha salva.
+  // `arrivalReady` espera a seleção do dia de hoje desta montagem,
+  // para não focar um dia provisório enquanto os dados chegam.
+  const [arrivalReady, setArrivalReady] = useState(false);
+  const arrivalDayChosen = useRef(false);
+  const [focusRequest, setFocusRequest] = useState<{
+    trigger: TrainingFocusTrigger; nonce: number;
+  } | null>({ trigger: "arrival", nonce: 0 });
+  const handledFocusNonce = useRef(-1);
+  const savedInEditor = useRef(false);
+  const suppressEditorFocus = useRef(false);
 
   const [, setQueueTick] = useState(0);
   useEffect(() => onQueueChange((count) => {
@@ -908,14 +923,26 @@ export default function Training({ ownerId, onGoPlans, onGoHistory }: {
 
   useEffect(() => { void reload(); }, [reload]);
 
-  // Abrir o app cai direto no treino de hoje (ou próximo pendente).
+  // Chegar ao Treino cai direto no treino de hoje (ou próximo
+  // pendente). Bolha do descanso reabrindo um exercício manda no
+  // dia/semana dela: nesse caso não há seleção nem foco de chegada.
   useEffect(() => {
-    if (initialDayChosen || loading) return;
+    if (arrivalDayChosen.current || loading) return;
+    if (editing) {
+      arrivalDayChosen.current = true;
+      setFocusRequest(null);
+      setArrivalReady(true);
+      return;
+    }
     const activeExec = chooseActiveExecution(data.executions);
-    if (!activeExec) { initialDayChosen = true; return; }
+    if (!activeExec) {
+      arrivalDayChosen.current = true;
+      setArrivalReady(true);
+      return;
+    }
     const days = data.execDays.filter((d) => d.execution_id === activeExec.id);
     if (days.length === 0) return; // ainda carregando do servidor
-    initialDayChosen = true;
+    arrivalDayChosen.current = true;
     const target = initialTrainingDay(days.map((d) => ({
       id: d.id, weekNumber: d.week_number, dayKey: d.day_key,
       plannedDate: d.planned_date, status: d.status,
@@ -924,7 +951,8 @@ export default function Training({ ownerId, onGoPlans, onGoHistory }: {
       setWeekNumber(target.weekNumber);
       setExecDayId(target.id);
     }
-  }, [data, loading]);
+    setArrivalReady(true);
+  }, [data, loading, editing]);
 
   const mutate = useCallback((next: Snapshot, ops: [string, "upsert" | "delete", Record<string, unknown>][]) => {
     setData(next);
@@ -934,6 +962,8 @@ export default function Training({ ownerId, onGoPlans, onGoHistory }: {
 
   const openEditor = (groupItems: Item[]) => {
     scrollBeforeModal.current = window.scrollY;
+    savedInEditor.current = false;
+    suppressEditorFocus.current = false;
     setEditing(groupItems.map((i) => i.id));
   };
   const closeEditor = useCallback(() => {
@@ -944,7 +974,18 @@ export default function Training({ ownerId, onGoPlans, onGoHistory }: {
     }
     const y = scrollBeforeModal.current;
     scrollBeforeModal.current = null;
-    if (y !== null) requestAnimationFrame(() => window.scrollTo(0, y));
+    // Salvou/concluiu na folha: volta focando o próximo "Agora"
+    // (ou o topo, se o dia acabou). Fechou sem salvar: volta ao
+    // mesmo ponto em que estava, sem puxar a tela.
+    if (savedInEditor.current && !suppressEditorFocus.current) {
+      setFocusRequest((current) => ({
+        trigger: "editor-saved", nonce: (current?.nonce ?? 0) + 1,
+      }));
+    } else if (y !== null) {
+      requestAnimationFrame(() => window.scrollTo(0, y));
+    }
+    savedInEditor.current = false;
+    suppressEditorFocus.current = false;
   }, []);
 
   // Bolha flutuante do descanso: tocar nela volta ao exercício.
@@ -960,7 +1001,12 @@ export default function Training({ ownerId, onGoPlans, onGoHistory }: {
       if (target.execId && current && target.execId !== current.id) return;
       if (target.weekNumber) setWeekNumber(target.weekNumber);
       if (target.execDayId) setExecDayId(target.execDayId);
+      arrivalDayChosen.current = true;
+      setArrivalReady(true);
+      setFocusRequest(null);
       scrollBeforeModal.current = window.scrollY;
+      savedInEditor.current = false;
+      suppressEditorFocus.current = false;
       setEditing(target.itemIds);
     };
     const onReopen = (event: Event) =>
@@ -996,6 +1042,10 @@ export default function Training({ ownerId, onGoPlans, onGoHistory }: {
       setHistoryExercise(null);
       setSwapWith(null);
       setCloseMode(null);
+      // Tocar no ícone de novo é voltar ao topo: esse gesto vence
+      // o foco do próximo "Agora" se a folha fechar salvando.
+      setFocusRequest(null);
+      suppressEditorFocus.current = true;
       if (editing && editorRequestClose.current) {
         editorRequestClose.current();
       }
@@ -1392,6 +1442,8 @@ export default function Training({ ownerId, onGoPlans, onGoHistory }: {
       : `${exercise.name} adicionado como extra no fim do dia.`);
     // Abre direto o registro do extra: é para treinar agora.
     scrollBeforeModal.current = window.scrollY;
+    savedInEditor.current = false;
+    suppressEditorFocus.current = false;
     setEditing([row.id]);
   };
 
@@ -1452,6 +1504,80 @@ export default function Training({ ownerId, onGoPlans, onGoHistory }: {
     return r === null || !isRecordConcluded(r.status);
   })?.id ?? null;
 
+  // Rola até o card "Agora" nas chegadas e ao voltar da folha
+  // salva. Espera dados, dia selecionado, folha e celebração
+  // fecharem; depois consome o pedido uma vez só, para leitura e
+  // atualização de dados não puxarem a tela de novo. O aviso
+  // transitório de sincronização pode sumir logo depois e deslocar
+  // os cards: realinha uma vez ao assentar, salvo se a pessoa
+  // tocar/rolar antes (aí quem manda é ela).
+  useEffect(() => {
+    if (!focusRequest || loading || editing || celebration) return;
+    if (focusRequest.trigger === "arrival" && !arrivalReady) return;
+    if (handledFocusNonce.current === focusRequest.nonce) return;
+    const target = trainingFocusTarget(
+      focusRequest.trigger, execDay?.status ?? null, currentItemId);
+    if (!target) {
+      handledFocusNonce.current = focusRequest.nonce;
+      setFocusRequest(null);
+      return;
+    }
+    const card = target.kind === "current"
+      ? trainingRootRef.current?.querySelector<HTMLElement>(
+        `[data-current-exercise="${target.itemId}"]`)
+      : null;
+    if (target.kind === "current" && !card) return;
+    handledFocusNonce.current = focusRequest.nonce;
+    const reduced = window.matchMedia(
+      "(prefers-reduced-motion: reduce)").matches;
+    const behavior: ScrollBehavior = reduced ? "auto" : "smooth";
+    const offset = () => {
+      const header = document.querySelector<HTMLElement>(".app-header");
+      const banner = document.querySelector<HTMLElement>(
+        ".notification-banner");
+      return (header?.offsetHeight ?? 0) + (banner?.offsetHeight ?? 0) + 12;
+    };
+    const align = (scrollBehavior: ScrollBehavior) => {
+      if (target.kind === "top") {
+        window.scrollTo({ top: 0, behavior: scrollBehavior });
+        return;
+      }
+      if (!card) return;
+      const top = card.getBoundingClientRect().top + window.scrollY - offset();
+      window.scrollTo({ top: Math.max(0, top), behavior: scrollBehavior });
+    };
+    const frame = requestAnimationFrame(() => align(behavior));
+    let settle: number | undefined;
+    const cancelSettle = () => {
+      if (settle !== undefined) window.clearTimeout(settle);
+      settle = undefined;
+      setFocusRequest((current) =>
+        current?.nonce === focusRequest.nonce ? null : current);
+    };
+    settle = window.setTimeout(() => {
+      settle = undefined;
+      if (target.kind === "top") {
+        if (window.scrollY > 2) align(behavior);
+      } else if (card) {
+        const y = card.getBoundingClientRect().top;
+        if (y < offset() - 2 || y > offset() + 80) align(behavior);
+      }
+      setFocusRequest((current) =>
+        current?.nonce === focusRequest.nonce ? null : current);
+    }, 550);
+    const interactions = ["pointerdown", "wheel", "touchstart", "keydown"] as const;
+    for (const name of interactions) {
+      window.addEventListener(name, cancelSettle, { passive: true });
+    }
+    return () => {
+      cancelAnimationFrame(frame);
+      if (settle !== undefined) window.clearTimeout(settle);
+      for (const name of interactions) {
+        window.removeEventListener(name, cancelSettle);
+      }
+    };
+  }, [focusRequest, loading, editing, celebration, arrivalReady,
+    execDay?.status, currentItemId, dayItems.length]);
 
   if (loading) return <p>Carregando treino…</p>;
 
@@ -1461,7 +1587,7 @@ export default function Training({ ownerId, onGoPlans, onGoHistory }: {
     .filter((name): name is string => Boolean(name));
 
   return (
-    <div className="plans training">
+    <div className="plans training" ref={trainingRootRef}>
       {(offline || pending > 0) && (
         <p className="hint" role="status">
           {offline ? "Sem rede: mostrando o cache do aparelho. " : ""}
@@ -1662,6 +1788,7 @@ export default function Training({ ownerId, onGoPlans, onGoHistory }: {
                         && groupItems.some((i) => i.id === currentItemId);
                       return (
                         <li key={chunk.key}
+                          data-current-exercise={isCurrent ? currentItemId ?? undefined : undefined}
                           className={[
                             "exercise-card",
                             first.group_key ? "grouped-card" : "",
@@ -2029,6 +2156,7 @@ export default function Training({ ownerId, onGoPlans, onGoHistory }: {
 
   function saveRecords(entries: { item: Item; payload: EditorPayload }[]) {
     if (!execDay || entries.length === 0) return;
+    if (editing) savedInEditor.current = true;
     const rows: RecordRow[] = entries.map(({ item, payload }) => ({
       id: recordOf(item.id)?.id ?? crypto.randomUUID(),
       owner_id: data.ownerId, execution_day_id: execDay.id,

@@ -120,3 +120,22 @@ usuário/aparelho — já está pronta.
   limpeza de assinatura morta.
 - Playwright: tela de Notificações com push simulado — ativar,
   horário, teste e desativar.
+
+## Abertura pela notificação e foco no "Agora" (30/12/2026)
+
+- Tocar na notificação abre o Treino do dia com uma **faixa no
+  topo** trazendo o resumo e a frase daquela notificação
+  (`notificationOpenUrl`/`parseNotificationBanner` no core; o
+  service worker completa título/frase também para notificação
+  enviada antes da faixa). A faixa fica abaixo do cabeçalho
+  enquanto a tela rola até o card atual e é dispensável tocando
+  nela ou no ✕. Abertura normal não mostra faixa, e os parâmetros
+  são limpos da URL para recarregar não repetir a chegada.
+- Chegar ao Treino — abrir o app, voltar de outra área ou tocar
+  na notificação — seleciona o treino do dia e rola até o card
+  **"Agora"** (`trainingFocusTarget` no core), respeitando
+  `prefers-reduced-motion`. Voltar da folha depois de salvar ou
+  concluir foca o próximo "Agora". Dia encerrado ou sem "Agora"
+  fica no topo do dia. Navegação manual dentro do Treino,
+  atualização de dados e fechar a folha sem salvar não puxam a
+  tela; tocar de novo no ícone Treino continua voltando ao topo.

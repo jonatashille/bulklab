@@ -246,7 +246,7 @@ describe("envio diário", () => {
     const { database, calls } = fakeDatabase({
       dueNotifications: async () => rows,
     });
-    const payloads: { title: string; body: string; tag: string }[] = [];
+    const payloads: { title: string; body: string; url: string; tag: string }[] = [];
     const service = createPushService(database, keys, async (s, payload) => {
       payloads.push(payload);
       return { endpoint: s.endpoint, status: 201 };
@@ -258,6 +258,14 @@ describe("envio diário", () => {
     expect(payloads[0].tag).toBe("bulklab-treino-2026-12-30");
     expect(payloads[1].title).toBe("Hoje é descanso");
     expect(payloads[1].body).toContain("descanso");
+    // Tocar abre no Treino com a faixa daquela notificação no topo.
+    for (const payload of payloads) {
+      const opened = new URL(payload.url, "https://example.com");
+      expect(opened.searchParams.get("treino")).toBe("1");
+      expect(opened.searchParams.get("notificacao")).toBe("1");
+      expect(opened.searchParams.get("titulo")).toBe(payload.title);
+      expect(opened.searchParams.get("frase")).toBe(payload.body);
+    }
     expect(calls.claim).toHaveLength(2);
     expect(calls.finish).toHaveLength(2);
   });
@@ -326,7 +334,7 @@ describe("botão de teste", () => {
     const { database, calls } = fakeDatabase({
       testTarget: async () => target,
     });
-    const payloads: { title: string }[] = [];
+    const payloads: { title: string; body: string; url: string }[] = [];
     const service = createPushService(database, keys, async (s, payload) => {
       payloads.push(payload);
       return { endpoint: s.endpoint, status: 201 };
@@ -334,6 +342,9 @@ describe("botão de teste", () => {
     expect(await service.sendTest("u1"))
       .toEqual({ sent: 1, total: 1, statuses: [201], details: [""] });
     expect(payloads[0].title).toBe("Teste · Hoje é dia de Pernas");
+    const opened = new URL(payloads[0].url, "https://example.com");
+    expect(opened.searchParams.get("titulo")).toBe(payloads[0].title);
+    expect(opened.searchParams.get("frase")).toBe(payloads[0].body);
     expect(calls.advance).toHaveLength(1);
     expect(calls.prune).toHaveLength(0);
   });
@@ -374,7 +385,7 @@ describe("botão de teste", () => {
       subscriptions: [sub("https://push.example.com/a")],
     };
     const { database } = fakeDatabase({ testTarget: async () => target });
-    const payloads: { title: string }[] = [];
+    const payloads: { title: string; body: string; url: string }[] = [];
     const service = createPushService(database, keys, async (s, payload) => {
       payloads.push(payload);
       return { endpoint: s.endpoint, status: 201 };

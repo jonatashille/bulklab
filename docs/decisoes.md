@@ -422,3 +422,17 @@ homologação antes do próximo:
   pipeline da senha do banco do ambiente e gravadas como secret
   do Worker; no banco, só o hash do segredo do cron. Nenhuma
   ação manual, nenhum segredo no repositório.
+
+## Faixa da notificação e foco no "Agora" (30/12/2026)
+
+- Pedido do dono depois de testar a notificação: ao abrir por
+  ela, faixa na parte superior com a descrição resumida do treino
+  e a frase daquela notificação, dispensável ao tocar/fechar;
+  abertura normal sem faixa.
+- Em todos os casos de chegada ao módulo Treino — abrir o app,
+  trocar para a área, voltar de outra área e voltar da folha
+  após salvar/concluir — focar o treino do dia e o card "Agora".
+  Sem brigar com a pessoa: leitura/rolagem manual e atualização
+  de dados não puxam a tela, fechar sem salvar volta ao mesmo
+  ponto e dia encerrado/sem "Agora" fica no topo. Bolha do
+  descanso e voltar ao topo pelo ícone da área seguem como eram.

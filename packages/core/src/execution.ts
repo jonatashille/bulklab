@@ -152,6 +152,37 @@ export function initialTrainingDay<T extends ExecutionDayLike>(days: T[], today:
     ?? pending[0];
 }
 
+/**
+ * O que fez a tela de Treino chegar ao dia: abertura/troca de área
+ * e volta da folha depois de salvar são chegadas e focam o card
+ * "Agora". Navegação manual dentro do Treino e atualização de dados
+ * não puxam a tela de quem já está lendo outro ponto.
+ */
+export type TrainingFocusTrigger =
+  | "arrival" | "editor-saved" | "manual" | "data-refresh";
+
+export type TrainingFocusTarget =
+  | { kind: "current"; itemId: string }
+  | { kind: "top" }
+  | null;
+
+/**
+ * Destino da rolagem numa chegada ao Treino: dia pendente com
+ * exercício atual foca esse card; dia encerrado ou sem "Agora"
+ * fica no topo do dia. Fora das chegadas, nenhum foco automático.
+ */
+export function trainingFocusTarget(
+  trigger: TrainingFocusTrigger,
+  dayStatus: DayStatus | null,
+  currentItemId: string | null,
+): TrainingFocusTarget {
+  if (trigger !== "arrival" && trigger !== "editor-saved") return null;
+  if (dayStatus === "pending" && currentItemId) {
+    return { kind: "current", itemId: currentItemId };
+  }
+  return { kind: "top" };
+}
+
 /** Só a semana aberta libera registro; as seguintes ficam bloqueadas. */
 export function isWeekUnlocked(days: ExecutionDayLike[], weekNumber: number): boolean {
   const open = openWeek(days);

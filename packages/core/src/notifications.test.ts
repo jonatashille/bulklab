@@ -3,7 +3,8 @@ import {
   DEFAULT_NOTIFICATION_TIME, NOTIFICATION_WINDOW_MINUTES,
   REST_PHRASES, TRAINING_PHRASES, dailyNotificationContent,
   formatPhrase, isValidNotificationTime, nextPhrase,
-  notificationDue, phrasesForKind, pushFailureMessage,
+  notificationDue, notificationOpenUrl, parseNotificationBanner,
+  phrasesForKind, pushFailureMessage,
   pushSubscriptionNeedsRenewal, resolveApiUrl,
 } from "./notifications.js";
 
@@ -150,6 +151,41 @@ describe("conteúdo por estado do dia", () => {
         hasActivePlan: true, dayStatus: "pending", focus, phrase,
       })?.title).toBe("Treino de hoje");
     }
+  });
+});
+
+describe("faixa ao abrir pela notificação", () => {
+  it("URL leva resumo e frase e a leitura devolve os dois", () => {
+    const url = notificationOpenUrl(
+      "Hoje é dia de Pernas", "“Constância vence intensidade.” — BulkLab");
+    expect(url.startsWith("/?treino=1&notificacao=1&")).toBe(true);
+    expect(parseNotificationBanner(new URL(url, "https://example.com").search))
+      .toEqual({
+        title: "Hoje é dia de Pernas",
+        body: "“Constância vence intensidade.” — BulkLab",
+      });
+  });
+
+  it("abertura normal ou sem texto não mostra faixa", () => {
+    expect(parseNotificationBanner("")).toBeNull();
+    expect(parseNotificationBanner("?treino=1")).toBeNull();
+    expect(parseNotificationBanner("?notificacao=0&titulo=Oi")).toBeNull();
+    expect(parseNotificationBanner("?notificacao=1&titulo=%20&frase="))
+      .toBeNull();
+  });
+
+  it("título ou frase sozinhos bastam, com espaços limpos", () => {
+    expect(parseNotificationBanner("?notificacao=1&frase=%20Vai%20%20hoje%20"))
+      .toEqual({ title: "Treino de hoje", body: "Vai hoje" });
+    expect(parseNotificationBanner("?notificacao=1&titulo=Descanso"))
+      .toEqual({ title: "Descanso", body: "" });
+  });
+
+  it("texto longo é cortado para a faixa não virar página", () => {
+    const banner = parseNotificationBanner(notificationOpenUrl(
+      "t".repeat(200), "f".repeat(600)).slice(1));
+    expect(banner?.title).toHaveLength(160);
+    expect(banner?.body).toHaveLength(500);
   });
 });
 

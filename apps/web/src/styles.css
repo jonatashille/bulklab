@@ -1001,3 +1001,34 @@ li.card { padding: 8px 8px 8px 16px; }
 /* Notificações (30/12/2026): tela própria a partir do Perfil. */
 .notifications { display: flex; flex-direction: column; gap: 12px; }
 .notifications-status { display: block; font-size: 0.85rem; }
+
+/* Faixa da notificação (30/12/2026): resumo + frase no topo ao
+   abrir pelo toque nela. Fica abaixo do cabeçalho enquanto a tela
+   rola até o card "Agora"; tocar nela ou no ✕ dispensa. */
+.notification-banner {
+  position: sticky; top: 56px; z-index: 19;
+  display: flex; align-items: flex-start; gap: 12px;
+  background: var(--surface-3); color: var(--text);
+  border: 1px solid var(--border-strong); border-radius: 16px;
+  padding: 12px 14px; cursor: pointer;
+  box-shadow: 0 8px 24px rgba(0,0,0,0.28);
+}
+.notification-banner-text { flex: 1 1 auto; min-width: 0; }
+.notification-banner-text strong {
+  display: block; font-size: 1rem; line-height: 1.3;
+  overflow-wrap: anywhere;
+}
+.notification-banner-text p {
+  margin: 3px 0 0; color: var(--muted); line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+.notification-banner-close {
+  flex: 0 0 auto; width: 36px; height: 36px; padding: 0;
+  border-radius: 10px; background: transparent; color: var(--muted);
+  border: 1px solid var(--border);
+}
+.notification-banner-close:focus-visible {
+  outline: 3px solid var(--accent); outline-offset: 2px;
+}
+/* Card focado nasce abaixo de cabeçalho/faixa, sem ficar escondido. */
+.exercise-card { scroll-margin-top: 76px; }

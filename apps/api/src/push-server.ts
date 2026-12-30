@@ -5,6 +5,7 @@
 // sendTest, que não consome a entrega do dia.
 import {
   dailyNotificationContent, dayFocusLabel, formatPhrase, nextPhrase,
+  notificationOpenUrl,
   type NotificationKind,
 } from "@bulklab/core";
 import {
@@ -71,8 +72,6 @@ export interface PushService {
   selfCheck(): Promise<{ secretOk: boolean; vapidPairOk: boolean }>;
 }
 
-const TRAINING_URL = "/?treino=1";
-
 export function createPushService(
   database: PushDatabase,
   keys: VapidKeys,
@@ -123,7 +122,7 @@ export function createPushService(
         const payload: PushPayload = {
           title: content.title,
           body: content.body,
-          url: TRAINING_URL,
+          url: notificationOpenUrl(content.title, content.body),
           tag: `bulklab-treino-${row.occurrence_date}`,
         };
         const results = await Promise.all(
@@ -159,19 +158,17 @@ export function createPushService(
           focus,
           phrase,
         });
-      const payload: PushPayload = content
-        ? {
-          title: `Teste · ${content.title}`,
-          body: content.body,
-          url: TRAINING_URL,
-          tag: "bulklab-teste",
-        }
-        : {
-          title: "Teste do BulkLab",
-          body: `Notificação funcionando neste aparelho. ${formatPhrase(phrase)}`,
-          url: TRAINING_URL,
-          tag: "bulklab-teste",
-        };
+      const testTitle = content
+        ? `Teste · ${content.title}` : "Teste do BulkLab";
+      const testBody = content
+        ? content.body
+        : `Notificação funcionando neste aparelho. ${formatPhrase(phrase)}`;
+      const payload: PushPayload = {
+        title: testTitle,
+        body: testBody,
+        url: notificationOpenUrl(testTitle, testBody),
+        tag: "bulklab-teste",
+      };
       await database.advancePhrase(userId, kind, remainingIds);
       const results = await Promise.all(
         subscriptions.map((subscription) =>
