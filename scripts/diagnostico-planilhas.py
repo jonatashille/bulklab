@@ -75,6 +75,67 @@ QUERIES = [
     ("dias por status (agregado)", """
         select status, count(*), min(planned_date), max(planned_date)
           from public.execution_days group by 1 order by 1"""),
+    # Incidente 29/12/2026: registros do dia sumiram da tela.
+    # Só estados, posições, contagens e horários — sem carga, sem
+    # nome de pessoa/planilha, sem comentário.
+    ("incidente: dia planejado hoje", """
+        select e.status, d.week_number, d.day_key, d.planned_date,
+               d.status, d.closed_at, count(r.id),
+               count(r.id) filter (where r.status = 'done'),
+               count(r.id) filter (where r.status = 'in_progress'),
+               count(r.id) filter (where r.extra_exercise_id is not null)
+          from public.execution_days d
+          join public.executions e on e.id = d.execution_id
+          left join public.execution_records r
+            on r.execution_day_id = d.id
+         where d.planned_date = date '2026-12-29'
+         group by e.status, d.week_number, d.day_key, d.planned_date,
+                  d.status, d.closed_at
+         order by 1, 2"""),
+    ("incidente: registros do dia de hoje por posicao", """
+        select d.week_number, i.position, r.exercise_id, r.status,
+               jsonb_array_length(r.sets),
+               jsonb_array_length(r.techniques),
+               r.extra_exercise_id is not null,
+               r.recorded_on, r.created_at, r.updated_at
+          from public.execution_days d
+          join public.execution_records r on r.execution_day_id = d.id
+          left join public.plan_items i on i.id = r.plan_item_id
+         where d.planned_date = date '2026-12-29'
+         order by d.week_number, i.position nulls last, r.created_at"""),
+    ("incidente: prescritos de hoje sem registro", """
+        select d.week_number, i.position, i.exercise_id
+          from public.execution_days d
+          join public.plan_items i on i.day_id = d.plan_day_id
+          left join public.execution_records r
+            on r.execution_day_id = d.id and r.plan_item_id = i.id
+         where d.planned_date = date '2026-12-29' and r.id is null
+         order by d.week_number, i.position"""),
+    ("incidente: extras de hoje", """
+        select d.week_number, x.position, x.exercise_id,
+               jsonb_array_length(x.techniques), x.created_at,
+               r.status, jsonb_array_length(r.sets)
+          from public.execution_days d
+          join public.execution_extra_exercises x
+            on x.execution_day_id = d.id
+          left join public.execution_records r
+            on r.extra_exercise_id = x.id
+         where d.planned_date = date '2026-12-29'
+         order by d.week_number, x.position"""),
+    ("incidente: auditoria de hoje por acao/horario", """
+        select action, feature, severity, item_type, created_at
+          from public.audit_events
+         where created_at >= timestamptz '2026-12-29 00:00-03'
+         order by created_at"""),
+    ("incidente: registros criados/atualizados hoje", """
+        select d.week_number, d.planned_date, r.status,
+               count(*), min(r.created_at), max(r.updated_at)
+          from public.execution_records r
+          join public.execution_days d on d.id = r.execution_day_id
+         where r.created_at >= timestamptz '2026-12-29 00:00-03'
+            or r.updated_at >= timestamptz '2026-12-29 00:00-03'
+         group by d.week_number, d.planned_date, r.status
+         order by 2, 1, 3"""),
 
 ]
 
