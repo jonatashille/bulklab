@@ -1900,8 +1900,6 @@ export default function Training({ ownerId, onGoPlans, onGoHistory }: {
                                   </span>
                                 </div>
                                 <span className="hint">
-                                  {exercise?.muscle_group
-                                    ? `${exercise.muscle_group} · ` : ""}
                                   {prescriptionLabel({
                                     sets: item.sets, repsLabel: item.reps_label,
                                     restMin: item.rest_min, restMax: item.rest_max,
@@ -1987,7 +1985,6 @@ export default function Training({ ownerId, onGoPlans, onGoHistory }: {
                                 <MuscleIcon group={exercise.muscle_group} small />
                                 <span className="item-text">
                                   <span className="item-name">{exercise.name}</span>
-                                  <span className="hint">{exercise.muscle_group}</span>
                                 </span>
                               </button>
                             </li>

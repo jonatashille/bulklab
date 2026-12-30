@@ -637,7 +637,6 @@ export default function HistoryArea() {
                         : "Sem máxima vigente"}
                     </span>
                     <span className="hint">
-                      {exercise?.muscle_group ? `${exercise.muscle_group} · ` : ""}
                       {summary.comboCount} combinação(ões) de técnica
                       {" · "}{summary.recordCount} registro(s)
                       {" · "}último em {fmtDate(summary.latestOn)}
@@ -826,8 +825,6 @@ export default function HistoryArea() {
                                 {metric ? ` · ${metric.label}` : ""}
                               </span>
                               <span className="hint">
-                                {exercise?.muscle_group
-                                  ? `${exercise.muscle_group} · ` : ""}
                                 {record.techniques.length > 0
                                   ? comboLabel(record.techniques) : "Sem técnica"}
                                 {record.comment ? ` · “${record.comment}”` : ""}

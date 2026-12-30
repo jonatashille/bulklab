@@ -310,11 +310,12 @@ export default function Catalog({ embedded = false }: { embedded?: boolean }) {
         <h2>{selected.item.name}</h2>
       </div>
       {selected.type === "exercise" ? (
-        <p className="hint">
-          {selected.item.muscleGroup}
-          {selected.item.subgroup ? ` · ${selected.item.subgroup}` : ""}
-          {selected.item.modality ? ` · ${selected.item.modality}` : ""}
-        </p>
+        (selected.item.subgroup || selected.item.modality) ? (
+          <p className="hint">
+            {[selected.item.subgroup, selected.item.modality]
+              .filter(Boolean).join(" · ")}
+          </p>
+        ) : null
       ) : (
         <>
           <p className="hint">{KIND_LABELS[selected.item.kind] ?? selected.item.kind}</p>
@@ -454,10 +455,9 @@ export default function Catalog({ embedded = false }: { embedded?: boolean }) {
                       <MuscleIcon group={exercise.muscleGroup} small />
                       <span className="item-text">
                         <span className="item-name">{exercise.name}</span>
-                        <span className="hint">
-                          {exercise.muscleGroup}
-                          {exercise.modality ? ` · ${exercise.modality}` : ""}
-                        </span>
+                        {exercise.modality && (
+                          <span className="hint">{exercise.modality}</span>
+                        )}
                         {badge(overallVideoStatus(exercise.videos))}
                       </span>
                     </button>

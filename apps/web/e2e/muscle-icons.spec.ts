@@ -1,8 +1,9 @@
 import { expect, test } from "@playwright/test";
 
 // Ícones de grupo muscular nos cards (30/12/2026, mock aprovado):
-// desenho da folha de Jonatas à esquerda do título, grupo escrito
-// na linha de baixo, bi-set e extra com ícone próprio, grupo fora
+// desenho da folha de Jonatas à esquerda do título, nome do grupo
+// em negrito logo abaixo do ícone e fora da descrição (ajuste de
+// 30/12/2026), bi-set e extra com ícone próprio, grupo fora
 // da folha no haltere genérico e cor do tema nos dois modos
 // (verde escuro no claro, verde menta no escuro, inclusive no
 // card "Agora" destacado).
@@ -111,33 +112,56 @@ test("ícones de grupo: card, bi-set, extra, reserva e temas", async ({ page }) 
   await page.goto("/");
   const rosca = page.locator(".exercise-card", { hasText: "Rosca Direta" });
   await expect(rosca).toBeVisible();
-  // Card "Agora": ícone de bíceps, grupo escrito na linha de baixo.
+  // Card "Agora": ícone de bíceps com o grupo em negrito abaixo
+  // dele; a descrição começa direto nas séries, sem o grupo.
   await expect(rosca).toHaveClass(/current-card/);
   await expect(rosca).toContainText("Agora");
-  await expect(rosca).toContainText("Bíceps · 1 série(s) · NO REPS · descanso 60–90s");
+  await expect(rosca).toContainText("1 série(s) · NO REPS · descanso 60–90s");
+  await expect(rosca).not.toContainText("Bíceps ·");
   const biceps = rosca.locator('[data-muscle-icon="biceps"]');
   await expect(biceps).toHaveAttribute("aria-hidden", "true");
   const box = await biceps.boundingBox();
   expect(Math.round(box?.width ?? 0)).toBe(46);
   expect(Math.round(box?.height ?? 0)).toBe(46);
+  const bicepsLabel = rosca.locator(".muscle-icon-label");
+  await expect(bicepsLabel).toHaveText("Bíceps");
+  await expect(bicepsLabel).toHaveCSS("font-weight", "700");
+  // Rótulo abaixo do ícone, na mesma coluna (medidos no mesmo
+  // quadro, porque a rolagem de foco muda as coordenadas).
+  const geometry = await biceps.evaluate((icon) => {
+    const label = icon.parentElement?.querySelector(".muscle-icon-label");
+    const i = icon.getBoundingClientRect();
+    const l = label?.getBoundingClientRect();
+    return {
+      labelBelowIcon: (l?.top ?? 0) >= i.bottom - 1,
+      centerDiff: Math.abs(((l?.left ?? 0) + (l?.width ?? 0) / 2)
+        - (i.left + i.width / 2)),
+    };
+  });
+  expect(geometry.labelBelowIcon).toBe(true);
+  expect(geometry.centerDiff).toBeLessThan(2);
 
   // Bi-set: cada exercício do conjunto com o seu ícone e grupo.
   const biset = page.locator(".exercise-card.grouped-card");
   await expect(biset.locator('[data-muscle-icon="peitoral"]')).toHaveCount(1);
   await expect(biset.locator('[data-muscle-icon="triceps"]')).toHaveCount(1);
-  await expect(biset).toContainText("Peitoral · 3 série(s)");
-  await expect(biset).toContainText("Tríceps · 3 série(s)");
+  await expect(biset.locator(".muscle-icon-label")).toHaveText(["Peitoral", "Tríceps"]);
+  await expect(biset).toContainText("3 série(s)");
+  await expect(biset).not.toContainText("Peitoral ·");
+  await expect(biset).not.toContainText("Tríceps ·");
 
   // Grupo fora da folha: haltere genérico, grupo segue escrito.
   const encolhimento = page.locator(".exercise-card", { hasText: "Encolhimento" });
   await expect(encolhimento.locator('[data-muscle-icon="generico"]')).toHaveCount(1);
-  await expect(encolhimento).toContainText("Trapézio · 3 série(s)");
+  await expect(encolhimento.locator(".muscle-icon-label")).toHaveText("Trapézio");
+  await expect(encolhimento).not.toContainText("Trapézio ·");
 
   // Extra ao fim do dia também ganha o ícone do grupo dele.
   const extra = page.locator(".exercise-card", { hasText: "Panturrilha em Pé" });
   await expect(extra.locator('[data-muscle-icon="panturrilha"]')).toHaveCount(1);
   await expect(extra).toContainText("extra");
-  await expect(extra).toContainText("Panturrilha · 3 série(s)");
+  await expect(extra.locator(".muscle-icon-label")).toHaveText("Panturrilha");
+  await expect(extra).not.toContainText("Panturrilha ·");
 
   // A máscara do desenho é servida (precache do PWA).
   const mask = await page.request.get("/icons/grupos/biceps.png");

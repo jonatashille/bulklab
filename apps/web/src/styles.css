@@ -1054,13 +1054,27 @@ li.card { padding: 8px 8px 8px 16px; }
 }
 .muscle-icon-small { width: 38px; height: 38px; border-radius: 11px; }
 .muscle-icon-small .muscle-icon-mask { width: 31px; height: 31px; }
+/* Coluna do ícone: desenho e, logo abaixo, o nome do grupo em
+   negrito (30/12/2026). Largura fixa para os cards alinharem e
+   o nome mais longo (Panturrilha) caber sem quebrar nem empurrar
+   o título ou o ⋯; a cor é a do texto, legível nos dois temas. */
+.muscle-icon-wrap {
+  flex: 0 0 auto; width: 62px;
+  display: inline-flex; flex-direction: column; align-items: center; gap: 4px;
+}
+.muscle-icon-wrap-small { width: 58px; }
+.muscle-icon-label {
+  font-size: 10.5px; font-weight: 700; line-height: 1.15;
+  text-align: center; letter-spacing: -0.01em;
+  overflow-wrap: anywhere;
+}
 /* Card do Treino: ícone à esquerda, título e linhas à direita. */
 .exercise-entry { flex-direction: row; align-items: flex-start; gap: 10px; }
 .exercise-entry-body {
   flex: 1 1 auto; min-width: 0;
   display: flex; flex-direction: column; gap: 3px;
 }
-.exercise-entry .muscle-icon { margin-top: 2px; }
+.exercise-entry .muscle-icon-wrap { margin-top: 2px; }
 /* Linhas de exercício fora do Treino (catálogo, planilha,
    histórico, buscas): ícone menor à esquerda do texto. */
 .item-with-icon { display: flex; flex-direction: row; align-items: center; gap: 10px; }

@@ -1390,7 +1390,6 @@ export default function Plans({ ownerId, onGoTraining }: {
                         ]} />
                       </div>
                       <p className="hint">
-                        {exercise?.muscleGroup ? `${exercise.muscleGroup} · ` : ""}
                         {prescriptionLabel({ sets: item.sets, repsLabel: item.reps_label, restMin: item.rest_min, restMax: item.rest_max })}
                       </p>
                       {techs.map((t) => (
@@ -1460,7 +1459,6 @@ export default function Plans({ ownerId, onGoTraining }: {
                               <MuscleIcon group={e.muscleGroup} small />
                               <span className="item-text">
                                 <span className="item-name">+ {e.name}</span>
-                                <span className="hint">{e.muscleGroup}</span>
                               </span>
                             </button>
                           </li>
