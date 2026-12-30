@@ -56,6 +56,7 @@ describe("push", () => {
   const push = {
     publicKey: "chave-publica",
     runDailyNotifications: async () => ({ sent: 0, skipped: 0 }),
+    selfCheck: async () => ({ secretOk: true, vapidPairOk: true }),
     sendTest: async (userId: string) =>
       userId === "1"
         ? { sent: 1, total: 1, statuses: [201] }
@@ -106,6 +107,7 @@ describe("push: falha do teste explica o motivo", () => {
     const appExpired = createApp(gateway, {
       publicKey: "chave-publica",
       runDailyNotifications: async () => ({ sent: 0, skipped: 0 }),
+    selfCheck: async () => ({ secretOk: true, vapidPairOk: true }),
       sendTest: async () => ({ sent: 0, total: 1, statuses: [410] }),
     });
     const res = await appExpired.request("/push/test", {
@@ -121,6 +123,7 @@ describe("push: falha do teste explica o motivo", () => {
     const appEmpty = createApp(gateway, {
       publicKey: "chave-publica",
       runDailyNotifications: async () => ({ sent: 0, skipped: 0 }),
+    selfCheck: async () => ({ secretOk: true, vapidPairOk: true }),
       sendTest: async () => ({ sent: 0, total: 0, statuses: [] }),
     });
     const res = await appEmpty.request("/push/test", {
@@ -134,6 +137,7 @@ describe("push: falha do teste explica o motivo", () => {
     const appBroken = createApp(gateway, {
       publicKey: "chave-publica",
       runDailyNotifications: async () => ({ sent: 0, skipped: 0 }),
+    selfCheck: async () => ({ secretOk: true, vapidPairOk: true }),
       sendTest: async () => {
         throw new Error("RPC respondeu 400");
       },
@@ -143,5 +147,25 @@ describe("push: falha do teste explica o motivo", () => {
     });
     expect(res.status).toBe(502);
     expect((await res.json()).error).toContain("preparar o envio");
+  });
+});
+
+describe("push: auto-checagem", () => {
+  it("sem configuração responde 503", async () => {
+    expect((await app.request("/push/self-check")).status).toBe(503);
+  });
+
+  it("segredo e par VAPID conferindo", async () => {
+    const appOk = createApp(gateway, {
+      publicKey: "chave-publica",
+      runDailyNotifications: async () => ({ sent: 0, skipped: 0 }),
+      selfCheck: async () => ({ secretOk: true, vapidPairOk: true }),
+      sendTest: async () => ({ sent: 0, total: 0, statuses: [] }),
+    });
+    const res = await appOk.request("/push/self-check");
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({
+      configured: true, secretOk: true, vapidPairOk: true,
+    });
   });
 });

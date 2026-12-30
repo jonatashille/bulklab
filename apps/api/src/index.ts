@@ -103,6 +103,8 @@ function pushDatabase(env: Env): PushDatabase {
         p_secret: secret, p_endpoints: endpoints,
       });
     },
+    secretOk: () =>
+      rpc<boolean>("push_server_configured", { p_secret: secret }),
   };
 }
 

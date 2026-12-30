@@ -8,7 +8,7 @@ import {
   type NotificationKind,
 } from "@bulklab/core";
 import {
-  isGoneSubscription, sendPushNotification,
+  isGoneSubscription, sendPushNotification, vapidPairMatches,
   type PushPayload, type PushSendResult, type PushSubscriptionKeys,
   type VapidKeys,
 } from "./push.js";
@@ -52,6 +52,7 @@ export interface PushDatabase {
     userId: string, kind: NotificationKind, remainingIds: string[],
   ): Promise<void>;
   pruneSubscriptions(endpoints: string[]): Promise<void>;
+  secretOk(): Promise<boolean>;
 }
 
 export type PushSender = (
@@ -66,6 +67,7 @@ export interface PushService {
   sendTest(userId: string): Promise<{
     sent: number; total: number; statuses: number[];
   }>;
+  selfCheck(): Promise<{ secretOk: boolean; vapidPairOk: boolean }>;
 }
 
 const TRAINING_URL = "/?treino=1";
@@ -77,6 +79,14 @@ export function createPushService(
 ): PushService {
   return {
     publicKey: keys.publicKey,
+
+    async selfCheck() {
+      const [secretOk, vapidPairOk] = await Promise.all([
+        database.secretOk().catch(() => false),
+        vapidPairMatches(keys),
+      ]);
+      return { secretOk, vapidPairOk };
+    },
 
     async runDailyNotifications(now = new Date()) {
       const rows = await database.dueNotifications(now.toISOString());

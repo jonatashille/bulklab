@@ -207,3 +207,40 @@ export async function sendPushNotification(
 export function isGoneSubscription(status: number): boolean {
   return status === 404 || status === 410;
 }
+
+/**
+ * O par VAPID do servidor confere? Assina um texto de teste com a
+ * privada e verifica com a pública. Só sim/não, sem expor chave:
+ * é a auto-checagem que faltou no diagnóstico de 30/12/2026.
+ */
+export async function vapidPairMatches(keys: VapidKeys): Promise<boolean> {
+  try {
+    const publicBytes = base64UrlDecode(keys.publicKey);
+    if (publicBytes.length !== 65 || publicBytes[0] !== 4) return false;
+    const privateKey = await crypto.subtle.importKey(
+      "jwk",
+      {
+        kty: "EC",
+        crv: "P-256",
+        x: base64UrlEncode(publicBytes.slice(1, 33)),
+        y: base64UrlEncode(publicBytes.slice(33, 65)),
+        d: keys.privateKey,
+      },
+      { name: "ECDSA", namedCurve: "P-256" },
+      false,
+      ["sign"],
+    );
+    const publicKey = await crypto.subtle.importKey(
+      "raw", publicBytes as BufferSource,
+      { name: "ECDSA", namedCurve: "P-256" }, false, ["verify"]);
+    const data = encoder.encode("bulklab-push-auto-checagem");
+    const signature = await crypto.subtle.sign(
+      { name: "ECDSA", hash: "SHA-256" },
+      privateKey, data as BufferSource);
+    return await crypto.subtle.verify(
+      { name: "ECDSA", hash: "SHA-256" },
+      publicKey, signature, data as BufferSource);
+  } catch {
+    return false;
+  }
+}

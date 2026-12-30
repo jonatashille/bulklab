@@ -201,6 +201,7 @@ function fakeDatabase(overrides: Partial<PushDatabase> = {}) {
     pruneSubscriptions: async (endpoints) => {
       calls.prune.push(endpoints);
     },
+    secretOk: async () => true,
     ...overrides,
   };
   return { database, calls };
@@ -365,5 +366,29 @@ describe("botão de teste", () => {
     });
     await service.sendTest("u1");
     expect(payloads[0].title).toBe("Teste · Hoje é descanso");
+  });
+});
+
+describe("auto-checagem", () => {
+  it("par VAPID certo e segredo aceito", async () => {
+    const keys = await makeVapidKeys();
+    const { database } = fakeDatabase();
+    const service = createPushService(database, keys, async (s) =>
+      ({ endpoint: s.endpoint, status: 201 }));
+    expect(await service.selfCheck())
+      .toEqual({ secretOk: true, vapidPairOk: true });
+  });
+
+  it("par VAPID trocado não confere", async () => {
+    const keys = await makeVapidKeys();
+    const other = await makeVapidKeys();
+    const { database } = fakeDatabase({
+      secretOk: async () => false,
+    });
+    const service = createPushService(
+      database, { ...keys, privateKey: other.privateKey },
+      async (s) => ({ endpoint: s.endpoint, status: 201 }));
+    expect(await service.selfCheck())
+      .toEqual({ secretOk: false, vapidPairOk: false });
   });
 });

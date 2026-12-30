@@ -55,6 +55,17 @@ export function createApp(
     return c.json({ publicKey: push.publicKey });
   });
 
+  // Auto-checagem sem segredo: o segredo do Worker confere com
+  // o banco e o par VAPID confere entre si? Só booleanos.
+  app.get("/push/self-check", async (c) => {
+    if (!push) {
+      return c.json({ configured: false }, 503);
+    }
+    const check = await push.selfCheck();
+    return c.json({ configured: check.secretOk && check.vapidPairOk,
+      ...check });
+  });
+
   app.post("/push/test", async (c) => {
     if (!push) {
       return c.json({ error: "notificações não configuradas" }, 503);
