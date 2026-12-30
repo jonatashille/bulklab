@@ -63,7 +63,9 @@ export type PushSender = (
 export interface PushService {
   publicKey: string;
   runDailyNotifications(now?: Date): Promise<{ sent: number; skipped: number }>;
-  sendTest(userId: string): Promise<{ sent: number; total: number }>;
+  sendTest(userId: string): Promise<{
+    sent: number; total: number; statuses: number[];
+  }>;
 }
 
 const TRAINING_URL = "/?treino=1";
@@ -131,7 +133,7 @@ export function createPushService(
       const target = await database.testTarget(userId);
       const subscriptions = target?.subscriptions ?? [];
       if (!target || subscriptions.length === 0) {
-        return { sent: 0, total: 0 };
+        return { sent: 0, total: 0, statuses: [] };
       }
       const kind: NotificationKind =
         target.kind === "rest" ? "rest" : "training";
@@ -171,6 +173,9 @@ export function createPushService(
         sent: results.filter((result) =>
           result.status >= 200 && result.status < 300).length,
         total: subscriptions.length,
+        // Códigos por aparelho para a tela explicar a falha e
+        // recuperar assinatura expirada (404/410) assinando de novo.
+        statuses: results.map((result) => result.status),
       };
     },
   };

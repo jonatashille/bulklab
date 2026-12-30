@@ -136,6 +136,29 @@ QUERIES = [
             or r.updated_at >= timestamptz '2026-12-29 00:00-03'
          group by d.week_number, d.planned_date, r.status
          order by 2, 1, 3"""),
+    # Notificações push (30/12/2026): só host do endpoint,
+    # tamanhos e horários — sem endpoint, chave ou e-mail.
+    ("push: assinaturas por host/tamanhos", """
+        select split_part(split_part(endpoint, '/', 3), '.', 1),
+               length(endpoint), length(p256dh), length(auth),
+               created_at, last_seen_at, count(*)
+          from public.push_subscriptions
+         group by 1, 2, 3, 4, 5, 6 order by 5"""),
+    ("push: preferencias", """
+        select daily_training_enabled, daily_training_time, timezone,
+               created_at, updated_at, count(*)
+          from public.notification_preferences
+         group by 1, 2, 3, 4, 5 order by 4"""),
+    ("push: config do servidor", """
+        select key, length(value), updated_at
+          from public.push_server_config order by 1"""),
+    ("push: entregas e frases", """
+        select (select count(*) from public.notification_deliveries),
+               (select count(*) from public.notification_phrase_state)"""),
+    ("push: auditoria de notificacoes", """
+        select action, created_at from public.audit_events
+         where action like 'notifications_%' order by created_at"""),
+
 
 ]
 

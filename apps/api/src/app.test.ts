@@ -57,7 +57,9 @@ describe("push", () => {
     publicKey: "chave-publica",
     runDailyNotifications: async () => ({ sent: 0, skipped: 0 }),
     sendTest: async (userId: string) =>
-      userId === "1" ? { sent: 1, total: 1 } : { sent: 0, total: 0 },
+      userId === "1"
+        ? { sent: 1, total: 1, statuses: [201] }
+        : { sent: 0, total: 0, statuses: [] },
   };
   const appWithPush = createApp(gateway, push);
 
@@ -92,6 +94,54 @@ describe("push", () => {
       headers: { Authorization: "Bearer token-aprovado" },
     });
     expect(res.status).toBe(200);
-    expect(await res.json()).toEqual({ sent: 1, total: 1 });
+    expect(await res.json())
+      .toEqual({ sent: 1, total: 1, statuses: [201] });
+  });
+});
+
+describe("push: falha do teste explica o motivo", () => {
+  const headers = { Authorization: "Bearer token-aprovado" };
+
+  it("assinatura expirada devolve 502 com motivo e códigos", async () => {
+    const appExpired = createApp(gateway, {
+      publicKey: "chave-publica",
+      runDailyNotifications: async () => ({ sent: 0, skipped: 0 }),
+      sendTest: async () => ({ sent: 0, total: 1, statuses: [410] }),
+    });
+    const res = await appExpired.request("/push/test", {
+      method: "POST", headers,
+    });
+    expect(res.status).toBe(502);
+    const body = await res.json();
+    expect(body.statuses).toEqual([410]);
+    expect(body.error).toContain("expirou");
+  });
+
+  it("sem aparelho assinado devolve 409 com motivo", async () => {
+    const appEmpty = createApp(gateway, {
+      publicKey: "chave-publica",
+      runDailyNotifications: async () => ({ sent: 0, skipped: 0 }),
+      sendTest: async () => ({ sent: 0, total: 0, statuses: [] }),
+    });
+    const res = await appEmpty.request("/push/test", {
+      method: "POST", headers,
+    });
+    expect(res.status).toBe(409);
+    expect((await res.json()).error).toContain("Nenhum aparelho assinado");
+  });
+
+  it("erro interno vira 502 com motivo, não 500 sem corpo", async () => {
+    const appBroken = createApp(gateway, {
+      publicKey: "chave-publica",
+      runDailyNotifications: async () => ({ sent: 0, skipped: 0 }),
+      sendTest: async () => {
+        throw new Error("RPC respondeu 400");
+      },
+    });
+    const res = await appBroken.request("/push/test", {
+      method: "POST", headers,
+    });
+    expect(res.status).toBe(502);
+    expect((await res.json()).error).toContain("preparar o envio");
   });
 });

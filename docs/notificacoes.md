@@ -60,6 +60,14 @@ usuário/aparelho — já está pronta.
 - Ativar/desativar notificação entra na auditoria como evento
   normal em Acessos (`notifications_enabled`/`disabled`), gravado
   por trigger no banco.
+- Assinatura que expira no serviço de push (404/410) ou feita
+  com chave antiga não deixa a tela mentindo "ativado": ao abrir
+  Notificações e antes do teste, a tela confere a assinatura
+  contra a chave atual e refaz o registro; se o teste voltar
+  expirado, ela assina outra vez neste aparelho e repete o
+  envio uma vez, sozinha. Falha que sobra mostra o motivo em
+  linguagem clara com o código do serviço (`pushFailureMessage`
+  no core), nunca um "não consegui" genérico.
 
 ## Segredos e deploy
 

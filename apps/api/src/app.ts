@@ -1,6 +1,8 @@
 import { Hono } from "hono";
 import { cors } from "hono/cors";
-import { decideAccess, ACCESS_MESSAGES, type Invite } from "@bulklab/core";
+import {
+  decideAccess, ACCESS_MESSAGES, pushFailureMessage, type Invite,
+} from "@bulklab/core";
 import type { PushService } from "./push-server.js";
 
 export interface AuthUser {
@@ -68,10 +70,25 @@ export function createApp(
         user ? 403 : 401,
       );
     }
-    const result = await push.sendTest(user!.id);
+    let result;
+    try {
+      result = await push.sendTest(user!.id);
+    } catch {
+      // Banco/segredo do servidor: a tela recebe o motivo em vez
+      // de um 500 sem corpo que virava "não consegui" genérico.
+      return c.json({
+        sent: 0, total: 0, statuses: [],
+        error: "O servidor não conseguiu preparar o envio agora. "
+          + "Tente de novo em instantes; se repetir, avise o dono do app.",
+      }, 502);
+    }
     if (result.total === 0) {
       return c.json(
-        { sent: 0, total: 0, error: "nenhum aparelho assinado" }, 409);
+        { ...result, error: pushFailureMessage([]) }, 409);
+    }
+    if (result.sent === 0) {
+      return c.json(
+        { ...result, error: pushFailureMessage(result.statuses) }, 502);
     }
     return c.json(result);
   });

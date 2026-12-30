@@ -88,6 +88,41 @@ export default function Notifications() {
     return rpcError ? "Não consegui salvar a preferência agora." : null;
   }, [timezone]);
 
+  // Garante assinatura válida deste aparelho registrada no
+  // servidor: reaproveita a existente se ela foi feita com a
+  // chave atual; chave trocada ou forceNew (assinatura expirada
+  // no serviço de push) cancela e assina outra vez.
+  const ensureSubscription = useCallback(async (
+    forceNew: boolean,
+  ): Promise<string | null> => {
+    const registration = await navigator.serviceWorker.ready;
+    const response = await fetch(`${apiUrl()}/push/public-key`);
+    if (!response.ok) {
+      return "As notificações ainda não estão configuradas no servidor.";
+    }
+    const { publicKey } = await response.json() as { publicKey: string };
+    const keyBytes = urlBase64ToUint8Array(publicKey);
+    const existing = await registration.pushManager.getSubscription();
+    if (existing && !forceNew) {
+      const current = existing.options?.applicationServerKey;
+      const sameKey = !current
+        || (current.byteLength === keyBytes.byteLength
+          && new Uint8Array(current).every(
+            (byte, index) => byte === keyBytes[index]));
+      if (sameKey) {
+        setSubscribedHere(true);
+        return registerSubscription(existing);
+      }
+    }
+    if (existing) await existing.unsubscribe();
+    const subscription = await registration.pushManager.subscribe({
+      userVisibleOnly: true,
+      applicationServerKey: keyBytes as BufferSource,
+    });
+    setSubscribedHere(true);
+    return registerSubscription(subscription);
+  }, []);
+
   useEffect(() => {
     if (!supabase) return;
     let cancelled = false;
@@ -104,37 +139,26 @@ export default function Notifications() {
       if (supported) {
         const subscription = await currentSubscription().catch(() => null);
         if (cancelled) return;
-        setSubscribedHere(Boolean(subscription));
-        // Assinatura deste aparelho já existia: renova o registro
-        // no banco (chaves e último uso) sem pedir permissão de novo.
         if (subscription && data?.daily_training_enabled) {
-          await registerSubscription(subscription);
+          // Conta ativada e aparelho assinado: confere se a
+          // assinatura vale para a chave atual do servidor e
+          // renova o registro no banco. Assinatura de chave antiga
+          // ou apagada do servidor é refeita aqui, sem a pessoa
+          // precisar desligar e ligar — "ativado neste aparelho"
+          // só aparece com assinatura válida registrada.
+          const repairError = await ensureSubscription(false)
+            .catch(() => "erro");
+          if (cancelled) return;
+          setSubscribedHere(!repairError);
+        } else {
+          setSubscribedHere(Boolean(subscription));
         }
       }
       setLoaded(true);
     })();
     return () => { cancelled = true; };
-  }, [supported]);
+  }, [supported, ensureSubscription]);
 
-  const subscribeHere = async (): Promise<string | null> => {
-    const registration = await navigator.serviceWorker.ready;
-    const existing = await registration.pushManager.getSubscription();
-    if (existing) {
-      setSubscribedHere(true);
-      return registerSubscription(existing);
-    }
-    const response = await fetch(`${apiUrl()}/push/public-key`);
-    if (!response.ok) {
-      return "As notificações ainda não estão configuradas no servidor.";
-    }
-    const { publicKey } = await response.json() as { publicKey: string };
-    const subscription = await registration.pushManager.subscribe({
-      userVisibleOnly: true,
-      applicationServerKey: urlBase64ToUint8Array(publicKey) as BufferSource,
-    });
-    setSubscribedHere(true);
-    return registerSubscription(subscription);
-  };
 
   const enable = async () => {
     setError(null);
@@ -149,7 +173,7 @@ export default function Notifications() {
           + "nas configurações do aparelho para ativar.");
         return;
       }
-      const subscribeError = await subscribeHere();
+      const subscribeError = await ensureSubscription(false);
       if (subscribeError) {
         setError(subscribeError);
         return;
@@ -214,23 +238,48 @@ export default function Notifications() {
     setNotice(null);
     setBusy(true);
     try {
+      // Antes de testar, garante a assinatura deste aparelho
+      // válida e registrada: é o que faltava quando a tela
+      // mostrava ativado mas o servidor não tinha para onde mandar.
+      const ensureError = await ensureSubscription(false);
+      if (ensureError) {
+        setError(ensureError);
+        return;
+      }
       const { data } = await supabase.auth.getSession();
       const token = data.session?.access_token;
-      const response = await fetch(`${apiUrl()}/push/test`, {
-        method: "POST",
-        headers: { Authorization: `Bearer ${token ?? ""}` },
-      });
-      const result = await response.json().catch(() => ({})) as {
-        sent?: number; total?: number; error?: string;
+      const attempt = async () => {
+        const response = await fetch(`${apiUrl()}/push/test`, {
+          method: "POST",
+          headers: { Authorization: `Bearer ${token ?? ""}` },
+        });
+        const result = await response.json().catch(() => ({})) as {
+          sent?: number; total?: number; statuses?: number[];
+          error?: string;
+        };
+        return { response, result };
       };
+      let { response, result } = await attempt();
+      const gone = (result.statuses ?? []).length > 0
+        && (result.statuses ?? []).every(
+          (status) => status === 404 || status === 410);
+      if (!result.sent && gone) {
+        // Assinatura expirada no serviço de push: assina outra
+        // vez neste aparelho e repete o teste uma vez, sozinho.
+        const renewError = await ensureSubscription(true);
+        if (!renewError) ({ response, result } = await attempt());
+      }
       if (!response.ok || !result.sent) {
         setError(result.error
-          ?? "Não consegui enviar o teste agora.");
+          ?? "O servidor respondeu sem dizer o motivo "
+            + `(código ${response.status}). Tente de novo; `
+            + "se repetir, avise o dono do app.");
         return;
       }
       setNotice("Teste enviado. Olhe a barra de notificações do aparelho.");
     } catch {
-      setError("Não consegui enviar o teste agora.");
+      setError("Não consegui falar com o servidor para enviar o "
+        + "teste. Confira a conexão e tente de novo.");
     } finally {
       setBusy(false);
     }

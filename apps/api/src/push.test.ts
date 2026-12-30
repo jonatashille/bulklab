@@ -296,7 +296,8 @@ describe("botão de teste", () => {
     const { database } = fakeDatabase();
     const service = createPushService(database, keys, async (s) =>
       ({ endpoint: s.endpoint, status: 201 }));
-    expect(await service.sendTest("u1")).toEqual({ sent: 0, total: 0 });
+    expect(await service.sendTest("u1"))
+      .toEqual({ sent: 0, total: 0, statuses: [] });
   });
 
   it("manda o conteúdo de hoje com prefixo de teste", async () => {
@@ -314,7 +315,8 @@ describe("botão de teste", () => {
       payloads.push(payload);
       return { endpoint: s.endpoint, status: 201 };
     });
-    expect(await service.sendTest("u1")).toEqual({ sent: 1, total: 1 });
+    expect(await service.sendTest("u1"))
+      .toEqual({ sent: 1, total: 1, statuses: [201] });
     expect(payloads[0].title).toBe("Teste · Hoje é dia de Pernas");
     expect(calls.advance).toHaveLength(1);
     expect(calls.prune).toHaveLength(0);
@@ -341,7 +343,8 @@ describe("botão de teste", () => {
         status: s.endpoint.endsWith("morta") ? 410 : 201,
       };
     });
-    expect(await service.sendTest("u1")).toEqual({ sent: 1, total: 2 });
+    expect(await service.sendTest("u1"))
+      .toEqual({ sent: 1, total: 2, statuses: [410, 201] });
     expect(payloads[0].title).toBe("Teste do BulkLab");
     expect(payloads[0].body).toContain("funcionando neste aparelho");
     expect(calls.prune).toEqual([["https://push.example.com/morta"]]);

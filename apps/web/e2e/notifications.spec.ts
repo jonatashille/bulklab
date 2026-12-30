@@ -15,6 +15,7 @@ interface FakeState {
   subscriptions: string[];
   deleted: string[];
   testCalls: number;
+  testFailures: number;
 }
 
 async function signIn(page: Page, state: FakeState) {
@@ -130,7 +131,17 @@ async function signIn(page: Page, state: FakeState) {
     route.fulfill({ json: { publicKey: "chave-vapid-publica" } }));
   await page.route("**/push/test", (route) => {
     state.testCalls += 1;
-    return route.fulfill({ json: { sent: 1, total: 1 } });
+    if (state.testFailures > 0) {
+      state.testFailures -= 1;
+      return route.fulfill({
+        status: 502,
+        json: {
+          sent: 0, total: 1, statuses: [410],
+          error: "A assinatura deste aparelho expirou.",
+        },
+      });
+    }
+    return route.fulfill({ json: { sent: 1, total: 1, statuses: [201] } });
   });
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto("/");
@@ -140,7 +151,8 @@ async function signIn(page: Page, state: FakeState) {
 
 test("ativar, horário, teste e desativar notificações", async ({ page }) => {
   const state: FakeState = {
-    preference: null, subscriptions: [], deleted: [], testCalls: 0,
+    preference: null, subscriptions: [], deleted: [],
+    testCalls: 0, testFailures: 0,
   };
   await signIn(page, state);
 
@@ -192,6 +204,7 @@ test("preferência já ativada abre ligada neste aparelho", async ({ page }) => 
     subscriptions: [],
     deleted: [],
     testCalls: 0,
+    testFailures: 0,
   };
   await signIn(page, state);
   await page.getByRole("button", { name: "Notificações" }).click();
@@ -205,3 +218,25 @@ test("preferência já ativada abre ligada neste aparelho", async ({ page }) => 
   expect(state.subscriptions)
     .toEqual(["https://push.example.com/aparelho-1"]);
 });
+
+test("assinatura expirada no teste assina de novo e repete sozinha",
+  async ({ page }) => {
+    const state: FakeState = {
+      preference: null, subscriptions: [], deleted: [],
+      testCalls: 0, testFailures: 1,
+    };
+    await signIn(page, state);
+    await page.getByRole("button", { name: "Notificações" }).click();
+    await page.getByLabel(/Treino do dia/).click();
+    await expect(page.getByText("Ativado neste aparelho")).toBeVisible();
+
+    // Primeiro envio volta 410 (expirada): a tela assina outra
+    // vez neste aparelho e repete o teste sem a pessoa fazer nada.
+    await page.getByRole("button", {
+      name: "Enviar notificação de teste",
+    }).click();
+    await expect(page.getByText(/Teste enviado/)).toBeVisible();
+    expect(state.testCalls).toBe(2);
+    expect(state.subscriptions)
+      .toEqual(["https://push.example.com/aparelho-1"]);
+  });
