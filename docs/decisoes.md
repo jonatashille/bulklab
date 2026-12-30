@@ -436,3 +436,23 @@ homologação antes do próximo:
   de dados não puxam a tela, fechar sem salvar volta ao mesmo
   ponto e dia encerrado/sem "Agora" fica no topo. Bolha do
   descanso e voltar ao topo pelo ícone da área seguem como eram.
+
+## Fila presa por FK do extra (30/12/2026)
+
+- Print do dono: 17 alterações aguardando sincronização, servidor
+  recusando o registro do exercício extra por FK
+  (`extra_exercise_id`). Causa: salvar o registro do extra
+  re-enfileirava o extra (com a técnica) depois do registro — o
+  upsert substituía o anterior e ia para o fim da fila — e o extra
+  nunca tinha subido (no incidente de 29/12 ele foi recusado pela
+  auditoria; corrigida a auditoria, a ordem continuava errada).
+  Tudo atrás do registro ficou preso no aparelho, sem perda: a
+  tela mostrava o estado local e o servidor, o anterior.
+- Correção na raiz: a fila ordena pai antes do filho
+  (execução → dia → extra → registro), inclusive fila antiga já
+  persistida no aparelho, que drena sozinha ao atualizar/recarregar
+  sem duplicar (ids gerados no cliente, upsert idempotente).
+  Salvar o extra também enfileira o extra antes do registro.
+- Operação recusada fica isolada: continua guardada no aparelho,
+  as seguintes independentes sobem, e o aviso mostra o motivo
+  legível, sem nome de constraint. Nada é descartado em silêncio.

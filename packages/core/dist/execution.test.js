@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { addDays, applySyncOps, applyTechniqueStructure, chooseActiveExecution, cleanSets, clusterReading, copyPreviousSeries, canAddExtraExercise, celebrationLevel, countedSets, displayDayKey, dayAutoCompletes, dequeueOp, enqueueOp, ensureOtherSidePerSet, extraExerciseReopensDay, toggleExtraTechnique, initialSets, initialTrainingDay, orderSyncOps, resolveTrainingExecution, isExecutionFinished, isRecordComplete, isRecordConcluded, isWeekClosed, isWeekUnlocked, ladderMetric, ladderShownSteps, ladderTotal, lastRecordFor, maxLoad, nextOp, openWeek, personalRecord, plannedDate, pushWeek, recordSaveStatus, seriesNumberForRow, setDividerAfter, sortExecutionDays, setsReps, setsVolume, skipWeek, swapDays, trainingFocusTarget, techniqueAppliesToRow, techniqueComboKey, weekSummary, } from "./execution.js";
+import { addDays, applySyncOps, applyTechniqueStructure, chooseActiveExecution, cleanSets, clusterReading, copyPreviousSeries, canAddExtraExercise, celebrationLevel, countedSets, displayDayKey, dayAutoCompletes, dequeueOp, enqueueOp, ensureOtherSidePerSet, extraExerciseReopensDay, toggleExtraTechnique, initialSets, initialTrainingDay, orderSyncOps, resolveTrainingExecution, isExecutionFinished, isRecordComplete, isRecordConcluded, isWeekClosed, isWeekUnlocked, ladderMetric, ladderShownSteps, ladderTotal, lastRecordFor, maxLoad, nextOp, openWeek, personalRecord, plannedDate, pushWeek, recordSaveStatus, syncErrorMessage, syncOpDependsOn, seriesNumberForRow, setDividerAfter, sortExecutionDays, setsReps, setsVolume, skipWeek, swapDays, trainingFocusTarget, techniqueAppliesToRow, techniqueComboKey, weekSummary, } from "./execution.js";
 const day = (id, weekNumber, status, planned = "2026-12-28") => ({ id, weekNumber, dayKey: "seg", plannedDate: planned, status });
 const set = (partial) => ({ kind: "normal", reps: null, loadKg: null, drops: [], ...partial });
 describe("datas planejadas", () => {
@@ -960,5 +960,64 @@ describe("fila offline: pausar antes de ativar outra", () => {
         expect(orderSyncOps([execOp("b", "B", "active"), unknown]).map((q) => q.id))
             .toEqual(["b", "sem-status"]);
         expect(orderSyncOps([])).toEqual([]);
+    });
+});
+describe("fila offline: pai antes do filho (FK do extra)", () => {
+    const op = (id, table, row, kind = "upsert") => ({ id, table, kind, row, queuedAt: 1 });
+    it("fila antiga presa: registro do extra antes do extra reordena", () => {
+        // Incidente 30/12/2026: salvar o registro re-enfileirava o
+        // extra depois dele e a FK travava a fila inteira.
+        const queue = [
+            op("registro-extra", "execution_records", { id: "rec-1", execution_day_id: "dia-1", extra_exercise_id: "extra-1" }),
+            op("extra", "execution_extra_exercises", { id: "extra-1", execution_day_id: "dia-1" }),
+            op("depois", "execution_records", { id: "rec-2", execution_day_id: "dia-1", plan_item_id: "item-1" }),
+        ];
+        expect(orderSyncOps(queue).map((q) => q.id))
+            .toEqual(["extra", "registro-extra", "depois"]);
+        expect(nextOp(queue)?.id).toBe("extra");
+    });
+    it("enqueue na ordem do salvar (registro, depois extra) já ordena", () => {
+        let queue = enqueueOp([], op("extra-v1", "execution_extra_exercises", { id: "extra-1", execution_day_id: "dia-1", techniques: [] }));
+        queue = enqueueOp(queue, op("registro", "execution_records", { id: "rec-1", execution_day_id: "dia-1", extra_exercise_id: "extra-1" }));
+        // Técnica salva junto substitui o extra e iria para o fim.
+        queue = enqueueOp(queue, op("extra-v2", "execution_extra_exercises", { id: "extra-1", execution_day_id: "dia-1", techniques: [{ name: "Drop-Set" }] }));
+        expect(queue.map((q) => q.id)).toEqual(["extra-v2", "registro"]);
+    });
+    it("execução antes do dia, dia antes de registro/extra/próprio", () => {
+        const queue = [
+            op("registro", "execution_records", { id: "rec-1", execution_day_id: "dia-1", plan_item_id: "item-1" }),
+            op("dia", "execution_days", { id: "dia-1", execution_id: "exec-1" }),
+            op("execucao", "executions", { id: "exec-1", status: "active" }),
+            op("proprio", "execution_own_items", { id: "own-1", execution_day_id: "dia-1" }),
+        ];
+        expect(orderSyncOps(queue).map((q) => q.id))
+            .toEqual(["execucao", "dia", "registro", "proprio"]);
+    });
+    it("dependência só entre upserts que apontam um para o outro", () => {
+        const extra = op("extra", "execution_extra_exercises", { id: "extra-1" });
+        const record = op("registro", "execution_records", { id: "rec-1", extra_exercise_id: "extra-1" });
+        expect(syncOpDependsOn(record, extra)).toBe(true);
+        expect(syncOpDependsOn(extra, record)).toBe(false);
+        expect(syncOpDependsOn(record, record)).toBe(false);
+        expect(syncOpDependsOn(op("del", "execution_records", { id: "rec-1" }, "delete"), extra)).toBe(false);
+        expect(syncOpDependsOn(record, op("del-extra", "execution_extra_exercises", { id: "extra-1" }, "delete")))
+            .toBe(false);
+        expect(syncOpDependsOn(op("outro", "execution_records", { id: "rec-2", extra_exercise_id: null }), extra)).toBe(false);
+        expect(syncOpDependsOn(op("sem-ref", "personal_record_resets", { id: "r-1" }), extra)).toBe(false);
+    });
+    it("motivo legível, sem nome de constraint", () => {
+        expect(syncErrorMessage('insert or update on table "execution_records" violates foreign key '
+            + 'constraint "execution_records_extra_exercise_id_fkey"'))
+            .toBe("um exercício extra ainda não chegou ao servidor");
+        expect(syncErrorMessage("violates foreign key constraint x"))
+            .toBe("uma alteração depende de outra que ainda não subiu");
+        expect(syncErrorMessage("duplicate key value violates unique constraint"))
+            .toBe("o servidor já tem um registro igual");
+        expect(syncErrorMessage("new row violates row-level security policy"))
+            .toBe("o servidor não autorizou esta alteração");
+        expect(syncErrorMessage("Failed to fetch"))
+            .toBe("sem conexão com o servidor");
+        expect(syncErrorMessage("qualquer outra coisa"))
+            .toBe("o servidor recusou uma alteração");
     });
 });

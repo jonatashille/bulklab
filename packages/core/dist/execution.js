@@ -681,29 +681,84 @@ const freesActiveExecutionSlot = (op) => op.table === "executions"
         || (op.kind === "upsert"
             && NON_ACTIVE_EXECUTION_STATUSES.has(String(op.row.status))));
 /**
+ * Dependência de chave estrangeira entre operações da fila: a linha
+ * "pai" precisa existir no servidor antes da "filha" que aponta
+ * para ela. Incidente de 30/12/2026: salvar o registro do exercício
+ * extra re-enfileirava o extra (com a técnica) DEPOIS do registro —
+ * o upsert substituía o do extra e ia para o fim da fila — e o
+ * registro batia na FK do extra que nunca tinha subido, travando
+ * 17 alterações atrás dele.
+ */
+const SYNC_PARENT_REFS = {
+    // tabela filha -> [campo que aponta, tabela pai]
+    execution_days: [["execution_id", "executions"]],
+    execution_records: [
+        ["execution_day_id", "execution_days"],
+        ["extra_exercise_id", "execution_extra_exercises"],
+    ],
+    execution_extra_exercises: [["execution_day_id", "execution_days"]],
+    execution_own_items: [["execution_day_id", "execution_days"]],
+};
+/** A operação `op` aponta para a linha que `parent` grava? */
+export function syncOpDependsOn(op, parent) {
+    if (op.kind !== "upsert" || parent.kind !== "upsert")
+        return false;
+    if (op.id === parent.id)
+        return false;
+    return (SYNC_PARENT_REFS[op.table] ?? []).some(([field, table]) => table === parent.table
+        && op.row[field] != null && op.row[field] === parent.row.id);
+}
+/**
  * Ordem segura de envio da fila: quem libera o lugar de ativa vai
- * antes de quem ativa outra execução. Sem isso, retomar a execução B
- * antes de pausar a A (ordem em que as ações foram enfileiradas)
- * bateria no índice único de uma ativa por usuário no banco.
- * O movimento é mínimo: só a operação que libera sobe, para logo
- * antes da primeira ativação de OUTRA execução; todo o resto mantém
- * a ordem de chegada (dias/registros da execução nova continuam
- * depois dela). Operação da mesma execução nunca passa na frente da
+ * antes de quem ativa outra execução, e linha pai vai antes da
+ * filha que aponta para ela. Sem isso, retomar a execução B antes
+ * de pausar a A bateria no índice único de uma ativa por usuário, e
+ * o registro do extra bateria na FK do extra ainda não sincronizado.
+ * O movimento é mínimo: só a operação necessária sobe, para logo
+ * antes da primeira que depende dela; todo o resto mantém a ordem
+ * de chegada. Operação da mesma execução nunca passa na frente da
  * ativação dela — o estado final dela é o último que foi pedido.
+ * Fila antiga já persistida no aparelho também se reordena ao ler.
  */
 export function orderSyncOps(queue) {
     const ordered = [];
     for (const op of queue) {
+        let insertAt = -1;
         if (freesActiveExecutionSlot(op)) {
-            const activation = ordered.findIndex((q) => isActiveExecutionUpsert(q) && q.row.id !== op.row.id);
-            if (activation >= 0) {
-                ordered.splice(activation, 0, op);
-                continue;
-            }
+            insertAt = ordered.findIndex((q) => isActiveExecutionUpsert(q) && q.row.id !== op.row.id);
         }
-        ordered.push(op);
+        if (insertAt < 0 && op.kind === "upsert") {
+            insertAt = ordered.findIndex((q) => syncOpDependsOn(q, op));
+        }
+        if (insertAt >= 0)
+            ordered.splice(insertAt, 0, op);
+        else
+            ordered.push(op);
     }
     return ordered;
+}
+/**
+ * Motivo legível de uma recusa de sincronização, sem nome de
+ * constraint nem jargão do banco para o usuário.
+ */
+export function syncErrorMessage(raw) {
+    const text = raw.toLowerCase();
+    if (text.includes("extra_exercise_id")) {
+        return "um exercício extra ainda não chegou ao servidor";
+    }
+    if (text.includes("foreign key")) {
+        return "uma alteração depende de outra que ainda não subiu";
+    }
+    if (text.includes("duplicate key") || text.includes("unique")) {
+        return "o servidor já tem um registro igual";
+    }
+    if (text.includes("row-level security") || text.includes("permission")) {
+        return "o servidor não autorizou esta alteração";
+    }
+    if (text.includes("failed to fetch") || text.includes("network")) {
+        return "sem conexão com o servidor";
+    }
+    return "o servidor recusou uma alteração";
 }
 /**
  * Enfileira uma mutação. Upsert do mesmo registro substitui o anterior

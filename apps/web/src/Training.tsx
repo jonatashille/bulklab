@@ -1594,8 +1594,8 @@ export default function Training({ ownerId, onGoPlans, onGoHistory }: {
           {offline ? "Sem rede: mostrando o cache do aparelho. " : ""}
           {pending > 0 ? `${pending} alteração(ões) aguardando sincronização.` : ""}
           {pending > 0 && syncError()
-            ? ` O servidor recusou a última tentativa (${syncError()}); `
-              + "seus registros continuam guardados neste aparelho e "
+            ? ` Última tentativa: ${syncError()}. `
+              + "Seus registros continuam guardados neste aparelho e "
               + "a sincronização tenta de novo ao voltar ao app."
             : ""}
         </p>
@@ -2203,11 +2203,13 @@ export default function Training({ ownerId, onGoPlans, onGoHistory }: {
         extraExercises: data.extraExercises.map((x) =>
           extraUpdates.find((u) => u.id === x.id) ?? x),
       },
+      // Extra antes do registro dele: o registro aponta para o
+      // extra (FK) e o servidor recusa se o extra ainda não subiu.
       [
-        ...rows.map((row) =>
-          ["execution_records", "upsert", { ...row }] as [string, "upsert", Record<string, unknown>]),
         ...extraUpdates.map((row) =>
           ["execution_extra_exercises", "upsert", { ...row }] as [string, "upsert", Record<string, unknown>]),
+        ...rows.map((row) =>
+          ["execution_records", "upsert", { ...row }] as [string, "upsert", Record<string, unknown>]),
       ]);
     if (!autoComplete) return;
     // Fixa semana/dia na tela: sem isso a semana aberta avança e o

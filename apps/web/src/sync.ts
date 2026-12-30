@@ -1,5 +1,6 @@
 import {
-  dequeueOp, enqueueOp, nextOp, orderSyncOps, type SyncOp,
+  dequeueOp, enqueueOp, orderSyncOps, syncErrorMessage,
+  syncOpDependsOn, type SyncOp,
 } from "@bulklab/core";
 import { supabase } from "./supabase";
 
@@ -154,14 +155,25 @@ export function queueMutation(
   void flushQueue();
 }
 
-/** Drena a fila em ordem; para no primeiro erro e tenta de novo depois. */
+/**
+ * Drena a fila em ordem segura (pai antes do filho). Operação
+ * recusada pelo servidor fica isolada nesta passada: continua na
+ * fila, guardada no aparelho, e as seguintes que não dependem dela
+ * sobem mesmo assim — uma operação inválida não trava o resto para
+ * sempre (incidente de 30/12/2026: 17 alterações presas atrás de
+ * um registro cuja FK ainda não existia no servidor). Na próxima
+ * volta ao app a recusada tenta de novo, já reordenada.
+ */
 export async function flushQueue(): Promise<void> {
   if (flushing || !supabase || !navigator.onLine || !syncOwnerId) return;
   flushing = true;
   try {
     queue = orderSyncOps(queue);
+    const refused = new Set<string>();
     for (;;) {
-      const op = nextOp(queue);
+      const op = orderSyncOps(queue).find((q) =>
+        !refused.has(q.id)
+        && !queue.some((p) => refused.has(p.id) && syncOpDependsOn(q, p)));
       if (!op) break;
       // Ativar uma execução com outra ativa no servidor (mudou em
       // outro aparelho, ou a pausa ficou para trás): pausa a outra
@@ -178,9 +190,10 @@ export async function flushQueue(): Promise<void> {
           .eq("status", "active")
           .neq("id", op.row.id);
         if (pauseError) {
-          lastSyncError = pauseError.message;
+          lastSyncError = syncErrorMessage(pauseError.message);
+          refused.add(op.id);
           notify();
-          break;
+          continue;
         }
       }
       const { error } =
@@ -188,14 +201,18 @@ export async function flushQueue(): Promise<void> {
           ? await supabase.from(op.table).upsert(op.row)
           : await supabase.from(op.table).delete().eq("id", op.row.id as string);
       if (error) {
-        // Erro não pode ser silencioso: em 29/12/2026 uma operação
-        // recusada pelo banco travou a fila inteira atrás dela e a
-        // tela só mostrava "aguardando sincronização".
-        lastSyncError = error.message;
+        // Erro não pode ser silencioso nem travar o resto: a
+        // operação fica guardada no aparelho, o aviso mostra o
+        // motivo legível e as seguintes independentes sobem.
+        // Sem rede, para a passada inteira.
+        lastSyncError = syncErrorMessage(error.message);
+        refused.add(op.id);
         notify();
-        break;
+        if (!navigator.onLine
+          || /failed to fetch|network/i.test(error.message)) break;
+        continue;
       }
-      lastSyncError = null;
+      if (refused.size === 0) lastSyncError = null;
       queue = dequeueOp(queue, op.id);
       saveQueue(queue);
       notify();

@@ -381,18 +381,26 @@ export interface SyncOp {
     row: Record<string, unknown>;
     queuedAt: number;
 }
+/** A operação `op` aponta para a linha que `parent` grava? */
+export declare function syncOpDependsOn(op: SyncOp, parent: SyncOp): boolean;
 /**
  * Ordem segura de envio da fila: quem libera o lugar de ativa vai
- * antes de quem ativa outra execução. Sem isso, retomar a execução B
- * antes de pausar a A (ordem em que as ações foram enfileiradas)
- * bateria no índice único de uma ativa por usuário no banco.
- * O movimento é mínimo: só a operação que libera sobe, para logo
- * antes da primeira ativação de OUTRA execução; todo o resto mantém
- * a ordem de chegada (dias/registros da execução nova continuam
- * depois dela). Operação da mesma execução nunca passa na frente da
+ * antes de quem ativa outra execução, e linha pai vai antes da
+ * filha que aponta para ela. Sem isso, retomar a execução B antes
+ * de pausar a A bateria no índice único de uma ativa por usuário, e
+ * o registro do extra bateria na FK do extra ainda não sincronizado.
+ * O movimento é mínimo: só a operação necessária sobe, para logo
+ * antes da primeira que depende dela; todo o resto mantém a ordem
+ * de chegada. Operação da mesma execução nunca passa na frente da
  * ativação dela — o estado final dela é o último que foi pedido.
+ * Fila antiga já persistida no aparelho também se reordena ao ler.
  */
 export declare function orderSyncOps(queue: SyncOp[]): SyncOp[];
+/**
+ * Motivo legível de uma recusa de sincronização, sem nome de
+ * constraint nem jargão do banco para o usuário.
+ */
+export declare function syncErrorMessage(raw: string): string;
 /**
  * Enfileira uma mutação. Upsert do mesmo registro substitui o anterior
  * (só o estado final importa); delete remove upserts pendentes do mesmo

@@ -164,6 +164,42 @@ QUERIES = [
     ("push: auditoria de notificacoes", """
         select action, created_at from public.audit_events
          where action like 'notifications_%' order by created_at"""),
+    # Fila presa por FK do extra (30/12/2026): o que o servidor
+    # tem dos dias 29 e 30/12 — só estados/contagens/horários.
+    ("fila: dias 29 e 30/12 no servidor", """
+        select d.planned_date, d.week_number, d.day_key, d.status,
+               d.closed_at, count(r.id),
+               count(r.id) filter (where r.status = 'done'),
+               count(r.id) filter (where r.extra_exercise_id is not null),
+               (select count(*) from public.execution_extra_exercises x
+                 where x.execution_day_id = d.id)
+          from public.execution_days d
+          join public.executions e on e.id = d.execution_id
+          left join public.execution_records r
+            on r.execution_day_id = d.id
+         where d.planned_date in (date '2026-12-29', date '2026-12-30')
+           and e.status = 'active'
+         group by d.id, d.planned_date, d.week_number, d.day_key,
+                  d.status, d.closed_at
+         order by d.planned_date"""),
+    ("fila: registros criados desde 29/12 por dia planejado", """
+        select d.planned_date, r.status, count(*),
+               min(r.created_at), max(r.updated_at)
+          from public.execution_records r
+          join public.execution_days d on d.id = r.execution_day_id
+         where r.created_at >= timestamptz '2026-12-29 00:00-03'
+            or r.updated_at >= timestamptz '2026-12-29 00:00-03'
+         group by d.planned_date, r.status
+         order by 1, 2"""),
+    ("fila: extras no servidor", """
+        select d.planned_date, x.position, x.exercise_id,
+               jsonb_array_length(x.techniques), x.created_at,
+               r.status
+          from public.execution_extra_exercises x
+          join public.execution_days d on d.id = x.execution_day_id
+          left join public.execution_records r
+            on r.extra_exercise_id = x.id
+         order by d.planned_date, x.position"""),
 
 
 ]
