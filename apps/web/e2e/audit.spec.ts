@@ -226,7 +226,8 @@ test("dono vê auditoria das ações e filtra de todo jeito", async ({ page }) =
   page.once("dialog", (dialog) => void dialog.accept());
   await invites.locator(".invites-item", { hasText: "amigo@example.com" })
     .getByRole("button", { name: "Revogar" }).click();
-  await expect(invites.getByText(/revogado/)).toBeVisible();
+  await expect(invites.getByText(/Acesso de amigo@example.com revogado/))
+    .toBeVisible();
   await page.getByRole("button", { name: "‹ Perfil" }).click();
 
   await page.getByRole("button", { name: "Auditoria" }).click();
