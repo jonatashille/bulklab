@@ -6,7 +6,7 @@ import { createPortal } from "react-dom";
 import {
   DAY_LABELS, INITIAL_REST_BUBBLE_FLAGS, REST_BEEP_PARTIALS,
   REST_TIMER_PRESETS, REST_TIMER_STEP_SEC,
-  adjustRemainingSeconds, applyTechniqueStructure, canAddExtraExercise, celebrationLevel, clampRestBubblePosition, chooseActiveExecution, cleanSets, clusterReading,
+  adjustRemainingSeconds, applySyncOps, applyTechniqueStructure, canAddExtraExercise, celebrationLevel, clampRestBubblePosition, chooseActiveExecution, cleanSets, clusterReading,
   copyPreviousSeries,
   countedSets, dayAutoCompletes, displayDayKey, dayFocusLabel, ensureOtherSidePerSet, extraExerciseReopensDay,
   exerciseHistory, filterByCombo, formatRestClock, historyMaximum,
@@ -34,7 +34,7 @@ import {
 import { supabase } from "./supabase";
 import { Collapsible, ContextMenu, WeekGrid } from "./ui";
 import { VideoButton, videosFromRow } from "./Video";
-import { flushQueue, loadCacheForOwner, onQueueChange, queueMutation, saveCache } from "./sync";
+import { flushQueue, loadCacheForOwner, loadQueue, onQueueChange, queueMutation, saveCache, syncError } from "./sync";
 import {
   ExerciseHistory, mapHistoryRecords,
   type HistoryData, type ResetRow,
@@ -838,7 +838,13 @@ export default function Training({ ownerId, onGoPlans, onGoHistory }: {
   const scrollBeforeModal = useRef<number | null>(null);
   const editorRequestClose = useRef<(() => void) | null>(null);
 
-  useEffect(() => onQueueChange(setPending), []);
+  const [, setQueueTick] = useState(0);
+  useEffect(() => onQueueChange((count) => {
+    setPending(count);
+    // Erro de sincronização com a mesma contagem também re-renderiza
+    // o aviso, em vez de ficar silencioso.
+    setQueueTick((t) => t + 1);
+  }), []);
 
   const reload = useCallback(async () => {
     if (!supabase) return;
@@ -862,9 +868,28 @@ export default function Training({ ownerId, onGoPlans, onGoHistory }: {
         fetchAll<ResetRow>("personal_record_resets"),
         fetchAll<ExtraExercise>("execution_extra_exercises"),
       ]);
+      // Fila ainda pendente depois de tentar drenar: o estado do
+      // aparelho entra por cima do servidor. Sem isso, recarregar
+      // com a fila travada fazia registro não sincronizado sumir da
+      // tela (incidente de 29/12/2026).
+      const pendingOps = loadQueue();
       const snap: Snapshot = {
-        ownerId, plans, weeks, planDays, items, itemTechs, planOwn, exercises,
-        techniques, executions, execDays, records, execOwn, resets, extraExercises,
+        ownerId,
+        plans: applySyncOps("plans", plans, pendingOps),
+        weeks: applySyncOps("plan_weeks", weeks, pendingOps),
+        planDays: applySyncOps("plan_days", planDays, pendingOps),
+        items: applySyncOps("plan_items", items, pendingOps),
+        itemTechs: applySyncOps("plan_item_techniques", itemTechs, pendingOps),
+        planOwn: applySyncOps("plan_day_own_items", planOwn, pendingOps),
+        exercises: applySyncOps("exercises", exercises, pendingOps),
+        techniques: applySyncOps("techniques", techniques, pendingOps),
+        executions: applySyncOps("executions", executions, pendingOps),
+        execDays: applySyncOps("execution_days", execDays, pendingOps),
+        records: applySyncOps("execution_records", records, pendingOps),
+        execOwn: applySyncOps("execution_own_items", execOwn, pendingOps),
+        resets: applySyncOps("personal_record_resets", resets, pendingOps),
+        extraExercises: applySyncOps(
+          "execution_extra_exercises", extraExercises, pendingOps),
       };
       setData(snap);
       saveCache(snap);
@@ -1441,6 +1466,11 @@ export default function Training({ ownerId, onGoPlans, onGoHistory }: {
         <p className="hint" role="status">
           {offline ? "Sem rede: mostrando o cache do aparelho. " : ""}
           {pending > 0 ? `${pending} alteração(ões) aguardando sincronização.` : ""}
+          {pending > 0 && syncError()
+            ? ` O servidor recusou a última tentativa (${syncError()}); `
+              + "seus registros continuam guardados neste aparelho e "
+              + "a sincronização tenta de novo ao voltar ao app."
+            : ""}
         </p>
       )}
       {message && <p className="hint" role="status">{message}</p>}

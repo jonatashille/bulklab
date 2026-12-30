@@ -720,3 +720,30 @@ export function nextOp(queue) {
 export function dequeueOp(queue, opId) {
     return queue.filter((q) => q.id !== opId);
 }
+/**
+ * Aplica as operações ainda pendentes da fila sobre as linhas que
+ * vieram do servidor, para a tela mostrar o estado do aparelho
+ * enquanto a sincronização não termina. Sem isso, recarregar o app
+ * (ex.: atualização do PWA após um deploy) com a fila travada fazia
+ * o servidor "vencer" e os registros não sincronizados sumiam da
+ * tela, mesmo continuando na fila (incidente de 29/12/2026).
+ * Upsert substitui a linha de mesmo id ou acrescenta; delete remove.
+ * Operação de outra tabela não mexe nas linhas.
+ */
+export function applySyncOps(table, rows, queue) {
+    let result = rows;
+    for (const op of orderSyncOps(queue)) {
+        if (op.table !== table)
+            continue;
+        if (op.kind === "delete") {
+            result = result.filter((r) => r.id !== op.row.id);
+        }
+        else if (result.some((r) => r.id === op.row.id)) {
+            result = result.map((r) => r.id === op.row.id ? { ...r, ...op.row } : r);
+        }
+        else {
+            result = [...result, op.row];
+        }
+    }
+    return result;
+}

@@ -366,3 +366,27 @@ homologação antes do próximo:
   máxima, histórico, gráfico e volume seguem a combinação
   realmente feita. Auditoria sem evento novo (update do extra não
   audita; adicionar/remover seguem como antes).
+
+## Incidente de sincronização do exercício extra (29/12/2026)
+
+- Relato do dono às 21h07: treino de pernas da Semana 2 registrado
+  e concluído, com exercício extra e técnica, e depois 2 exercícios
+  faltando na tela, dia como se estivesse em andamento.
+- Causa raiz: a migração do extra ensinou `audit_log` e o trigger a
+  gravar `extra_exercise_added`/`extra_exercise_deleted`, mas a
+  CHECK constraint de `audit_events.action` não ganhou essas ações.
+  O trigger derrubava a transação do insert do extra; a operação
+  travava na fila offline e tudo atrás dela (técnica, registro do
+  extra, exercícios seguintes, conclusão do dia) não sincronizava.
+  Ao recarregar, o servidor vencia e o não sincronizado sumia da
+  tela, embora continuasse na fila do aparelho. As simulações em
+  Postgres não pegaram porque rodam sem `auth.uid()` e aí a
+  auditoria não grava.
+- Correção (migração `20251229000007`): constraint aceita todas as
+  ações do `audit_log`. A fila do aparelho drena sozinha na próxima
+  abertura — não limpar dados do site nem redigitar o que falta
+  antes disso, para não duplicar registro.
+- Blindagem: recarregar aplica a fila pendente sobre os dados do
+  servidor (`applySyncOps` no core), erro de sincronização aparece
+  no aviso em vez de ficar silencioso, e voltar ao app tenta
+  drenar a fila de novo.

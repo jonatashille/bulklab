@@ -88,7 +88,13 @@ function saveQueue(queue: SyncOp[]): void {
 
 let queue: SyncOp[] = [];
 let flushing = false;
+let lastSyncError: string | null = null;
 const listeners = new Set<(pending: number) => void>();
+
+/** Último erro de sincronização, para a tela avisar em vez de calar. */
+export function syncError(): string | null {
+  return lastSyncError;
+}
 
 function notify(): void {
   for (const listener of listeners) listener(queue.length);
@@ -171,13 +177,25 @@ export async function flushQueue(): Promise<void> {
           .eq("owner_id", syncOwnerId)
           .eq("status", "active")
           .neq("id", op.row.id);
-        if (pauseError) break;
+        if (pauseError) {
+          lastSyncError = pauseError.message;
+          notify();
+          break;
+        }
       }
       const { error } =
         op.kind === "upsert"
           ? await supabase.from(op.table).upsert(op.row)
           : await supabase.from(op.table).delete().eq("id", op.row.id as string);
-      if (error) break;
+      if (error) {
+        // Erro não pode ser silencioso: em 29/12/2026 uma operação
+        // recusada pelo banco travou a fila inteira atrás dela e a
+        // tela só mostrava "aguardando sincronização".
+        lastSyncError = error.message;
+        notify();
+        break;
+      }
+      lastSyncError = null;
       queue = dequeueOp(queue, op.id);
       saveQueue(queue);
       notify();
@@ -191,4 +209,10 @@ export async function flushQueue(): Promise<void> {
 
 if (typeof window !== "undefined") {
   window.addEventListener("online", () => void flushQueue());
+  // Voltar ao app tenta drenar de novo: fila travada por erro do
+  // servidor se recupera sozinha quando a causa é corrigida.
+  window.addEventListener("focus", () => void flushQueue());
+  document.addEventListener("visibilitychange", () => {
+    if (document.visibilityState === "visible") void flushQueue();
+  });
 }

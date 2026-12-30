@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
-  addDays, applyTechniqueStructure, chooseActiveExecution, cleanSets, clusterReading, copyPreviousSeries,
+  addDays, applySyncOps, applyTechniqueStructure, chooseActiveExecution, cleanSets, clusterReading, copyPreviousSeries,
   canAddExtraExercise, celebrationLevel, countedSets, displayDayKey, dayAutoCompletes, dequeueOp, enqueueOp, ensureOtherSidePerSet, extraExerciseReopensDay,
   toggleExtraTechnique,
   initialSets, initialTrainingDay, orderSyncOps, resolveTrainingExecution,
@@ -302,6 +302,32 @@ describe("fila offline", () => {
     const queue = enqueueOp([op("1", "a")], op("2", "a", "delete"));
     expect(queue.map((q) => q.id)).toEqual(["2"]);
     expect(nextOp([])).toBeNull();
+  });
+  it("pendentes aplicados sobre o servidor não somem da tela ao recarregar", () => {
+    // Incidente 29/12/2026: fila travada + recarregar = servidor
+    // vencia e o registro não sincronizado sumia da tela.
+    const server = [
+      { id: "a", status: "pending" },
+      { id: "c", status: "pending" },
+    ];
+    const queue: SyncOp[] = [
+      { id: "1", table: "days", kind: "upsert",
+        row: { id: "a", status: "completed" }, queuedAt: 1 },
+      { id: "2", table: "records", kind: "upsert",
+        row: { id: "r1", status: "done" }, queuedAt: 2 },
+      { id: "3", table: "days", kind: "upsert",
+        row: { id: "b", status: "pending" }, queuedAt: 3 },
+      { id: "4", table: "days", kind: "delete",
+        row: { id: "b" }, queuedAt: 4 },
+    ];
+    expect(applySyncOps("days", server, queue)).toEqual([
+      { id: "a", status: "completed" },
+      { id: "c", status: "pending" },
+    ]);
+    expect(applySyncOps("records", [], queue)).toEqual([
+      { id: "r1", status: "done" },
+    ]);
+    expect(applySyncOps("days", server, [])).toEqual(server);
   });
 });
 
