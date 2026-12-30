@@ -93,6 +93,8 @@ jobs:
           SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
           SUPABASE_PROJECT_REF: ${{ secrets.SUPABASE_PROJECT_REF_HOMOLOG }}
           SUPABASE_DB_PASSWORD: ${{ secrets.SUPABASE_DB_PASSWORD_HOMOLOG }}
+          SUPABASE_URL: ${{ secrets.VITE_SUPABASE_URL_HOMOLOG }}
+          SUPABASE_ANON_KEY: ${{ secrets.VITE_SUPABASE_ANON_KEY_HOMOLOG }}
         run: |
           pip install --quiet psycopg2-binary
           python3 scripts/diagnostico-planilhas.py pos-migracoes-homolog

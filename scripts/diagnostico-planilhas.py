@@ -8,8 +8,11 @@ sem expor dado pessoal. Uso no CI, antes e depois das migrações.
 import base64
 import hashlib
 import hmac
+import json
 import os
 import sys
+import urllib.error
+import urllib.request
 from urllib.parse import quote
 
 import psycopg2
@@ -210,6 +213,37 @@ def main() -> int:
                         (cron_secret, row[0]))
                     print(f"[{label}] push: alvo do teste: "
                           f"{cur.fetchall()}")
+                    # Mesma chamada que o Worker faz (PostgREST,
+                    # papel anon): status e contagem, sem segredo
+                    # nem endpoint no log.
+                    supabase_url = os.environ.get("SUPABASE_URL", "")
+                    anon_key = os.environ.get("SUPABASE_ANON_KEY", "")
+                    if supabase_url and anon_key:
+                        req = urllib.request.Request(
+                            supabase_url.rstrip("/")
+                            + "/rest/v1/rpc/push_test_target",
+                            data=json.dumps({
+                                "p_secret": cron_secret,
+                                "p_user_id": str(row[0]),
+                            }).encode(),
+                            headers={
+                                "apikey": anon_key,
+                                "Authorization": f"Bearer {anon_key}",
+                                "Content-Type": "application/json",
+                            }, method="POST")
+                        try:
+                            with urllib.request.urlopen(
+                                    req, timeout=30) as resp:
+                                rows = json.loads(resp.read() or b"[]")
+                                print(f"[{label}] push: rpc http "
+                                      f"{resp.status} kind="
+                                      f"{rows[0]['kind'] if rows else None} "
+                                      f"assinaturas="
+                                      f"{len(rows[0]['subscriptions']) if rows else 0}")
+                        except urllib.error.HTTPError as http_exc:
+                            print(f"[{label}] push: rpc http "
+                                  f"{http_exc.code} "
+                                  f"{http_exc.read()[:200]!r}")
             except Exception as exc:
                 conn.rollback()
                 print(f"[{label}] push: rpc indisponivel "
