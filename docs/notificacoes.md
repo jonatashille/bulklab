@@ -71,9 +71,22 @@ usuário/aparelho — já está pronta.
 - `GET /push/self-check` responde só booleanos — segredo do
   Worker confere com o banco (`push_server_configured`) e par
   VAPID confere entre si — para diagnosticar o servidor sem
-  expor segredo. Na falha de 30/12/2026 a assinatura estava
-  íntegra no banco e a RPC respondia; o envio morria antes de
-  avançar a fila de frases, e a tela escondia o motivo.
+  expor segredo.
+- Falhas de 30/12/2026, em sequência: primeiro a tela escondia
+  o motivo; depois ela mostrou "código 403". Esse 403 era da
+  nossa rota, não do serviço de push: o Worker consultava a
+  tabela de convites com a chave anon, mas ela só tem grant para
+  `authenticated` e a RLS lê o e-mail do JWT — a consulta voltava
+  vazia e o acesso era negado para todo mundo, antes de qualquer
+  envio. A consulta passou a ir com o token do usuário (vale
+  também para o `/me`). Assinatura expirada (404/410) ou de
+  chave VAPID divergente (401/403 do serviço) a tela recupera
+  sozinha: assina outra vez com a chave atual e repete o teste.
+  A recusa do serviço guarda o corpo do motivo, que vai para o
+  log do Worker e para a mensagem da tela. O deploy de
+  homologação roda um envio real controlado, uma única vez
+  (`scripts/teste-push-real.py`, com marcador no banco), para
+  provar que o serviço aceita a assinatura do dono.
 
 ## Segredos e deploy
 

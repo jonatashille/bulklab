@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import {
-  DEFAULT_NOTIFICATION_TIME, isValidNotificationTime, resolveApiUrl,
+  DEFAULT_NOTIFICATION_TIME, isValidNotificationTime,
+  pushSubscriptionNeedsRenewal, resolveApiUrl,
 } from "@bulklab/core";
 import { supabase } from "./supabase";
 
@@ -260,12 +261,12 @@ export default function Notifications() {
         return { response, result };
       };
       let { response, result } = await attempt();
-      const gone = (result.statuses ?? []).length > 0
-        && (result.statuses ?? []).every(
-          (status) => status === 404 || status === 410);
-      if (!result.sent && gone) {
-        // Assinatura expirada no serviço de push: assina outra
-        // vez neste aparelho e repete o teste uma vez, sozinho.
+      if (!result.sent
+          && pushSubscriptionNeedsRenewal(result.statuses ?? [])) {
+        // Assinatura expirada (404/410) ou feita com chave VAPID
+        // divergente da atual (401/403 do serviço de push):
+        // assina outra vez neste aparelho, com a chave atual, e
+        // repete o teste uma vez, sozinho.
         const renewError = await ensureSubscription(true);
         if (!renewError) ({ response, result } = await attempt());
       }

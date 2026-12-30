@@ -8,7 +8,10 @@ const gateway: AuthGateway = {
     if (token === "token-pendente") return { id: "3", email: "pendente@example.com" };
     return null;
   },
-  async inviteForEmail(email) {
+  async inviteForEmail(email, token) {
+    // Como no banco: sem o token do usuário a consulta de
+    // convites volta vazia (grant só para authenticated + RLS).
+    if (!token) return null;
     if (email === "dono@example.com") return { email, status: "approved" };
     if (email === "pendente@example.com") return { email, status: "pending" };
     return null;
@@ -59,8 +62,8 @@ describe("push", () => {
     selfCheck: async () => ({ secretOk: true, vapidPairOk: true }),
     sendTest: async (userId: string) =>
       userId === "1"
-        ? { sent: 1, total: 1, statuses: [201] }
-        : { sent: 0, total: 0, statuses: [] },
+        ? { sent: 1, total: 1, statuses: [201], details: [""] }
+        : { sent: 0, total: 0, statuses: [], details: [] },
   };
   const appWithPush = createApp(gateway, push);
 
@@ -96,7 +99,7 @@ describe("push", () => {
     });
     expect(res.status).toBe(200);
     expect(await res.json())
-      .toEqual({ sent: 1, total: 1, statuses: [201] });
+      .toEqual({ sent: 1, total: 1, statuses: [201], details: [""] });
   });
 });
 
@@ -108,7 +111,7 @@ describe("push: falha do teste explica o motivo", () => {
       publicKey: "chave-publica",
       runDailyNotifications: async () => ({ sent: 0, skipped: 0 }),
     selfCheck: async () => ({ secretOk: true, vapidPairOk: true }),
-      sendTest: async () => ({ sent: 0, total: 1, statuses: [410] }),
+      sendTest: async () => ({ sent: 0, total: 1, statuses: [410], details: [""] }),
     });
     const res = await appExpired.request("/push/test", {
       method: "POST", headers,
@@ -119,12 +122,32 @@ describe("push: falha do teste explica o motivo", () => {
     expect(body.error).toContain("expirou");
   });
 
+  it("chave divergente devolve 502 com detalhe do serviço", async () => {
+    const appMismatch = createApp(gateway, {
+      publicKey: "chave-publica",
+      runDailyNotifications: async () => ({ sent: 0, skipped: 0 }),
+      selfCheck: async () => ({ secretOk: true, vapidPairOk: true }),
+      sendTest: async () => ({
+        sent: 0, total: 1, statuses: [403],
+        details: ["VAPID credentials do not correspond"],
+      }),
+    });
+    const res = await appMismatch.request("/push/test", {
+      method: "POST", headers,
+    });
+    expect(res.status).toBe(502);
+    const body = await res.json();
+    expect(body.statuses).toEqual([403]);
+    expect(body.error).toContain("chave do servidor");
+    expect(body.error).toContain("do not correspond");
+  });
+
   it("sem aparelho assinado devolve 409 com motivo", async () => {
     const appEmpty = createApp(gateway, {
       publicKey: "chave-publica",
       runDailyNotifications: async () => ({ sent: 0, skipped: 0 }),
     selfCheck: async () => ({ secretOk: true, vapidPairOk: true }),
-      sendTest: async () => ({ sent: 0, total: 0, statuses: [] }),
+      sendTest: async () => ({ sent: 0, total: 0, statuses: [], details: [] }),
     });
     const res = await appEmpty.request("/push/test", {
       method: "POST", headers,
@@ -160,7 +183,7 @@ describe("push: auto-checagem", () => {
       publicKey: "chave-publica",
       runDailyNotifications: async () => ({ sent: 0, skipped: 0 }),
       selfCheck: async () => ({ secretOk: true, vapidPairOk: true }),
-      sendTest: async () => ({ sent: 0, total: 0, statuses: [] }),
+      sendTest: async () => ({ sent: 0, total: 0, statuses: [], details: [] }),
     });
     const res = await appOk.request("/push/self-check");
     expect(res.status).toBe(200);

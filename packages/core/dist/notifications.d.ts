@@ -68,4 +68,20 @@ export declare function dailyNotificationContent(input: DailyNotificationInput):
  * pública do push e botão de teste). Variável de build manda;
  * sem ela, o endereço segue o ambiente pelo nome do site.
  */
+/**
+ * Motivo legível da falha de envio, a partir dos códigos que o
+ * serviço de push (FCM e afins) respondeu por aparelho. A tela
+ * mostra isso em vez de um "não consegui" genérico: assinatura
+ * expirada (404/410) a própria tela recupera assinando de novo;
+ * chave recusada (401/403) é problema do servidor.
+ */
+/**
+ * A assinatura precisa ser refeita neste aparelho? Expirada
+ * (404/410) ou feita com chave VAPID antiga/divergente da que o
+ * servidor assina hoje (401/403 do serviço de push): nos dois
+ * casos a tela assina outra vez com a chave atual e repete o
+ * envio sozinha, sem a pessoa desligar e ligar.
+ */
+export declare function pushSubscriptionNeedsRenewal(statuses: number[]): boolean;
+export declare function pushFailureMessage(statuses: number[]): string;
 export declare function resolveApiUrl(envUrl: string | null | undefined, hostname: string): string;

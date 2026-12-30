@@ -66,6 +66,7 @@ export interface PushService {
   runDailyNotifications(now?: Date): Promise<{ sent: number; skipped: number }>;
   sendTest(userId: string): Promise<{
     sent: number; total: number; statuses: number[];
+    details: string[];
   }>;
   selfCheck(): Promise<{ secretOk: boolean; vapidPairOk: boolean }>;
 }
@@ -143,7 +144,7 @@ export function createPushService(
       const target = await database.testTarget(userId);
       const subscriptions = target?.subscriptions ?? [];
       if (!target || subscriptions.length === 0) {
-        return { sent: 0, total: 0, statuses: [] };
+        return { sent: 0, total: 0, statuses: [], details: [] };
       }
       const kind: NotificationKind =
         target.kind === "rest" ? "rest" : "training";
@@ -179,13 +180,24 @@ export function createPushService(
         .filter((result) => isGoneSubscription(result.status))
         .map((result) => result.endpoint);
       if (gone.length > 0) await database.pruneSubscriptions(gone);
+      for (const result of results) {
+        if (result.status < 200 || result.status >= 300) {
+          // Status + motivo do serviço no log do Worker, sem
+          // endpoint (que é credencial do aparelho).
+          console.error(
+            `push de teste recusado: ${result.status} `
+            + `${result.detail ?? ""}`.trim());
+        }
+      }
       return {
         sent: results.filter((result) =>
           result.status >= 200 && result.status < 300).length,
         total: subscriptions.length,
         // Códigos por aparelho para a tela explicar a falha e
-        // recuperar assinatura expirada (404/410) assinando de novo.
+        // recuperar assinatura expirada (404/410) ou de chave
+        // divergente (401/403) assinando de novo.
         statuses: results.map((result) => result.status),
+        details: results.map((result) => result.detail ?? ""),
       };
     },
   };

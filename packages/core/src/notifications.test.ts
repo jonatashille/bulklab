@@ -3,7 +3,8 @@ import {
   DEFAULT_NOTIFICATION_TIME, NOTIFICATION_WINDOW_MINUTES,
   REST_PHRASES, TRAINING_PHRASES, dailyNotificationContent,
   formatPhrase, isValidNotificationTime, nextPhrase,
-  notificationDue, phrasesForKind, pushFailureMessage, resolveApiUrl,
+  notificationDue, phrasesForKind, pushFailureMessage,
+  pushSubscriptionNeedsRenewal, resolveApiUrl,
 } from "./notifications.js";
 
 describe("banco de frases", () => {
@@ -195,6 +196,16 @@ describe("motivo da falha de envio", () => {
 
   it("sem resposta do serviço", () => {
     expect(pushFailureMessage([0, 0])).toContain("não conseguiu falar");
+  });
+
+  it("expirada ou chave divergente pede assinar de novo", () => {
+    expect(pushSubscriptionNeedsRenewal([410])).toBe(true);
+    expect(pushSubscriptionNeedsRenewal([403])).toBe(true);
+    expect(pushSubscriptionNeedsRenewal([401, 404])).toBe(true);
+    expect(pushSubscriptionNeedsRenewal([])).toBe(false);
+    expect(pushSubscriptionNeedsRenewal([201])).toBe(false);
+    expect(pushSubscriptionNeedsRenewal([403, 500])).toBe(false);
+    expect(pushSubscriptionNeedsRenewal([0])).toBe(false);
   });
 
   it("outro código cai no motivo genérico com o código", () => {

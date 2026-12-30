@@ -32,9 +32,13 @@ function supabaseGateway(env: Env): AuthGateway {
       const data = (await res.json()) as { id: string; email?: string };
       return data.email ? { id: data.id, email: data.email } : null;
     },
-    async inviteForEmail(email) {
+    async inviteForEmail(email, token) {
+      // Com o token do usuário, não com a chave anon: invites só
+      // tem grant para authenticated e a RLS lê o e-mail do JWT.
+      // Sem o token a consulta volta vazia e o acesso é negado
+      // para todo mundo (403 do teste em 30/12/2026).
       const url = `${env.SUPABASE_URL}/rest/v1/invites?select=email,status&email=eq.${encodeURIComponent(email.toLowerCase())}`;
-      const res = await fetch(url, { headers: headers() });
+      const res = await fetch(url, { headers: headers(token) });
       if (!res.ok) return null;
       const rows = (await res.json()) as Invite[];
       return rows[0] ?? null;

@@ -13,7 +13,12 @@ export interface AuthUser {
 /** Verifica o token no provedor de autenticação e busca o convite. */
 export interface AuthGateway {
   userFromToken(token: string): Promise<AuthUser | null>;
-  inviteForEmail(email: string): Promise<Invite | null>;
+  // O token vai junto: a tabela de convites só é legível pelo
+  // próprio usuário autenticado (grant + RLS pelo e-mail do JWT).
+  // Consultar com a chave anon devolve vazio e nega todo mundo —
+  // foi o 403 do botão de teste em 30/12/2026, antes de qualquer
+  // envio ao serviço de push.
+  inviteForEmail(email: string, token: string): Promise<Invite | null>;
 }
 
 export function createApp(
@@ -37,7 +42,7 @@ export function createApp(
     const header = c.req.header("Authorization") ?? "";
     const token = header.startsWith("Bearer ") ? header.slice(7) : "";
     const user = token ? await gateway.userFromToken(token) : null;
-    const invite = user ? await gateway.inviteForEmail(user.email) : null;
+    const invite = user ? await gateway.inviteForEmail(user.email, token) : null;
     const decision = decideAccess(user?.email, invite);
     if (!decision.allowed) {
       return c.json(
@@ -73,7 +78,7 @@ export function createApp(
     const header = c.req.header("Authorization") ?? "";
     const token = header.startsWith("Bearer ") ? header.slice(7) : "";
     const user = token ? await gateway.userFromToken(token) : null;
-    const invite = user ? await gateway.inviteForEmail(user.email) : null;
+    const invite = user ? await gateway.inviteForEmail(user.email, token) : null;
     const decision = decideAccess(user?.email, invite);
     if (!decision.allowed) {
       return c.json(
@@ -88,7 +93,7 @@ export function createApp(
       // Banco/segredo do servidor: a tela recebe o motivo em vez
       // de um 500 sem corpo que virava "não consegui" genérico.
       return c.json({
-        sent: 0, total: 0, statuses: [],
+        sent: 0, total: 0, statuses: [], details: [],
         error: "O servidor não conseguiu preparar o envio agora. "
           + "Tente de novo em instantes; se repetir, avise o dono do app.",
       }, 502);
@@ -98,8 +103,12 @@ export function createApp(
         { ...result, error: pushFailureMessage([]) }, 409);
     }
     if (result.sent === 0) {
-      return c.json(
-        { ...result, error: pushFailureMessage(result.statuses) }, 502);
+      const detail = result.details.find((text) => text);
+      return c.json({
+        ...result,
+        error: pushFailureMessage(result.statuses)
+          + (detail ? ` Detalhe do serviço: ${detail}` : ""),
+      }, 502);
     }
     return c.json(result);
   });

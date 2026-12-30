@@ -172,6 +172,8 @@ export interface PushSendResult {
   endpoint: string;
   /** Status HTTP do serviço de push; 0 quando nem respondeu. */
   status: number;
+  /** Corpo da recusa do serviço (sem segredo), para diagnóstico. */
+  detail?: string;
 }
 
 /** Envia uma notificação para um aparelho. Nunca lança. */
@@ -197,7 +199,18 @@ export async function sendPushNotification(
       },
       body: body as BodyInit,
     });
-    return { endpoint: subscription.endpoint, status: response.status };
+    if (response.ok) {
+      return { endpoint: subscription.endpoint, status: response.status };
+    }
+    // O corpo da recusa diz o motivo (ex.: credencial VAPID não
+    // corresponde à da assinatura). Sem ele, 403 vira chute.
+    const detail = (await response.text().catch(() => ""))
+      .trim().slice(0, 300);
+    return {
+      endpoint: subscription.endpoint,
+      status: response.status,
+      ...(detail ? { detail } : {}),
+    };
   } catch {
     return { endpoint: subscription.endpoint, status: 0 };
   }

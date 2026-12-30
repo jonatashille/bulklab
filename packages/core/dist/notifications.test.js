@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { DEFAULT_NOTIFICATION_TIME, NOTIFICATION_WINDOW_MINUTES, REST_PHRASES, TRAINING_PHRASES, dailyNotificationContent, formatPhrase, isValidNotificationTime, nextPhrase, notificationDue, phrasesForKind, resolveApiUrl, } from "./notifications.js";
+import { DEFAULT_NOTIFICATION_TIME, NOTIFICATION_WINDOW_MINUTES, REST_PHRASES, TRAINING_PHRASES, dailyNotificationContent, formatPhrase, isValidNotificationTime, nextPhrase, notificationDue, phrasesForKind, pushFailureMessage, pushSubscriptionNeedsRenewal, resolveApiUrl, } from "./notifications.js";
 describe("banco de frases", () => {
     it("tem cerca de 150 frases de treino e conjunto próprio de descanso", () => {
         expect(TRAINING_PHRASES.length).toBeGreaterThanOrEqual(150);
@@ -141,5 +141,41 @@ describe("endereço da API", () => {
         expect(resolveApiUrl("  ", "127.0.0.1")).toBe("http://localhost:8787");
         expect(resolveApiUrl(undefined, "bulklab.pages.dev"))
             .toBe("https://bulklab-api.bulklab.workers.dev");
+    });
+});
+describe("motivo da falha de envio", () => {
+    it("sem aparelho assinado orienta assinar de novo", () => {
+        expect(pushFailureMessage([])).toContain("Nenhum aparelho assinado");
+    });
+    it("assinatura expirada em todos os aparelhos", () => {
+        expect(pushFailureMessage([410])).toContain("expirou");
+        expect(pushFailureMessage([404, 410])).toContain("expirou");
+    });
+    it("chave do servidor recusada", () => {
+        expect(pushFailureMessage([401])).toContain("código 401");
+        expect(pushFailureMessage([0, 403])).toContain("chave do servidor");
+    });
+    it("mensagem recusada", () => {
+        expect(pushFailureMessage([400])).toContain("recusou a mensagem");
+        expect(pushFailureMessage([413])).toContain("código 413");
+    });
+    it("serviço indisponível", () => {
+        expect(pushFailureMessage([429])).toContain("indisponível");
+        expect(pushFailureMessage([503])).toContain("código 503");
+    });
+    it("sem resposta do serviço", () => {
+        expect(pushFailureMessage([0, 0])).toContain("não conseguiu falar");
+    });
+    it("expirada ou chave divergente pede assinar de novo", () => {
+        expect(pushSubscriptionNeedsRenewal([410])).toBe(true);
+        expect(pushSubscriptionNeedsRenewal([403])).toBe(true);
+        expect(pushSubscriptionNeedsRenewal([401, 404])).toBe(true);
+        expect(pushSubscriptionNeedsRenewal([])).toBe(false);
+        expect(pushSubscriptionNeedsRenewal([201])).toBe(false);
+        expect(pushSubscriptionNeedsRenewal([403, 500])).toBe(false);
+        expect(pushSubscriptionNeedsRenewal([0])).toBe(false);
+    });
+    it("outro código cai no motivo genérico com o código", () => {
+        expect(pushFailureMessage([418])).toContain("código 418");
     });
 });

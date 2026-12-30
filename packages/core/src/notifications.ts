@@ -406,6 +406,21 @@ export function dailyNotificationContent(
  * expirada (404/410) a própria tela recupera assinando de novo;
  * chave recusada (401/403) é problema do servidor.
  */
+/**
+ * A assinatura precisa ser refeita neste aparelho? Expirada
+ * (404/410) ou feita com chave VAPID antiga/divergente da que o
+ * servidor assina hoje (401/403 do serviço de push): nos dois
+ * casos a tela assina outra vez com a chave atual e repete o
+ * envio sozinha, sem a pessoa desligar e ligar.
+ */
+export function pushSubscriptionNeedsRenewal(
+  statuses: number[],
+): boolean {
+  return statuses.length > 0 && statuses.every(
+    (status) => status === 401 || status === 403
+      || status === 404 || status === 410);
+}
+
 export function pushFailureMessage(statuses: number[]): string {
   if (statuses.length === 0) {
     return "Nenhum aparelho assinado para receber o teste. "

@@ -147,6 +147,18 @@ jobs:
           accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           workingDirectory: apps/api
           command: deploy --name bulklab-api-homolog --var SUPABASE_URL:${{ secrets.VITE_SUPABASE_URL_HOMOLOG }} --var SUPABASE_ANON_KEY:${{ secrets.VITE_SUPABASE_ANON_KEY_HOMOLOG }}
+      - name: Teste real de push para o dono (uma vez, homologação)
+        # Prova de ponta a ponta que o serviço de push aceita a
+        # assinatura do dono com o par VAPID do ambiente: envia um
+        # teste real e grava marcador para nunca repetir. Só
+        # status e motivo no log, sem endpoint nem chave.
+        if: ${{ env.SUPABASE_DB_PASSWORD != '' }}
+        env:
+          SUPABASE_DB_PASSWORD: ${{ secrets.SUPABASE_DB_PASSWORD_HOMOLOG }}
+          SUPABASE_PROJECT_REF: ${{ secrets.SUPABASE_PROJECT_REF_HOMOLOG }}
+        run: |
+          pip install --quiet psycopg2-binary cryptography
+          python3 scripts/teste-push-real.py
 
   deploy-prod:
     needs: test

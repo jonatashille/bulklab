@@ -173,6 +173,21 @@ describe("payload aes128gcm", () => {
     expect(failed.status).toBe(0);
   });
 
+  it("recusa do serviço guarda o motivo do corpo", async () => {
+    const keys = await makeVapidKeys();
+    const { subscription } = await makeSubscription();
+    const refused = vi.fn(async () => new Response(
+      "the VAPID credentials do not correspond", { status: 403 }));
+    const result = await sendPushNotification(
+      subscription,
+      { title: "Oi", body: "Corpo", url: "/", tag: "t" },
+      keys,
+      refused as unknown as typeof fetch,
+    );
+    expect(result.status).toBe(403);
+    expect(result.detail).toContain("do not correspond");
+  });
+
   it("404/410 é assinatura morta", () => {
     expect(isGoneSubscription(404)).toBe(true);
     expect(isGoneSubscription(410)).toBe(true);
@@ -298,7 +313,7 @@ describe("botão de teste", () => {
     const service = createPushService(database, keys, async (s) =>
       ({ endpoint: s.endpoint, status: 201 }));
     expect(await service.sendTest("u1"))
-      .toEqual({ sent: 0, total: 0, statuses: [] });
+      .toEqual({ sent: 0, total: 0, statuses: [], details: [] });
   });
 
   it("manda o conteúdo de hoje com prefixo de teste", async () => {
@@ -317,7 +332,7 @@ describe("botão de teste", () => {
       return { endpoint: s.endpoint, status: 201 };
     });
     expect(await service.sendTest("u1"))
-      .toEqual({ sent: 1, total: 1, statuses: [201] });
+      .toEqual({ sent: 1, total: 1, statuses: [201], details: [""] });
     expect(payloads[0].title).toBe("Teste · Hoje é dia de Pernas");
     expect(calls.advance).toHaveLength(1);
     expect(calls.prune).toHaveLength(0);
@@ -345,7 +360,7 @@ describe("botão de teste", () => {
       };
     });
     expect(await service.sendTest("u1"))
-      .toEqual({ sent: 1, total: 2, statuses: [410, 201] });
+      .toEqual({ sent: 1, total: 2, statuses: [410, 201], details: ["", ""] });
     expect(payloads[0].title).toBe("Teste do BulkLab");
     expect(payloads[0].body).toContain("funcionando neste aparelho");
     expect(calls.prune).toEqual([["https://push.example.com/morta"]]);

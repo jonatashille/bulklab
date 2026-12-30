@@ -332,6 +332,55 @@ export function dailyNotificationContent(input) {
  * pública do push e botão de teste). Variável de build manda;
  * sem ela, o endereço segue o ambiente pelo nome do site.
  */
+/**
+ * Motivo legível da falha de envio, a partir dos códigos que o
+ * serviço de push (FCM e afins) respondeu por aparelho. A tela
+ * mostra isso em vez de um "não consegui" genérico: assinatura
+ * expirada (404/410) a própria tela recupera assinando de novo;
+ * chave recusada (401/403) é problema do servidor.
+ */
+/**
+ * A assinatura precisa ser refeita neste aparelho? Expirada
+ * (404/410) ou feita com chave VAPID antiga/divergente da que o
+ * servidor assina hoje (401/403 do serviço de push): nos dois
+ * casos a tela assina outra vez com a chave atual e repete o
+ * envio sozinha, sem a pessoa desligar e ligar.
+ */
+export function pushSubscriptionNeedsRenewal(statuses) {
+    return statuses.length > 0 && statuses.every((status) => status === 401 || status === 403
+        || status === 404 || status === 410);
+}
+export function pushFailureMessage(statuses) {
+    if (statuses.length === 0) {
+        return "Nenhum aparelho assinado para receber o teste. "
+            + "Desligue e ligue o Treino do dia para assinar este aparelho.";
+    }
+    if (statuses.every((status) => status === 404 || status === 410)) {
+        return "A assinatura deste aparelho expirou no serviço de "
+            + "notificações. Toque em enviar o teste de novo para "
+            + "assinar outra vez.";
+    }
+    const code = statuses.find((status) => status !== 0) ?? 0;
+    if (code === 401 || code === 403) {
+        return `O serviço de notificações recusou a chave do servidor `
+            + `(código ${code}). Isso é problema do servidor, não do `
+            + `aparelho: avise o dono do app.`;
+    }
+    if (code === 400 || code === 413) {
+        return `O serviço de notificações recusou a mensagem `
+            + `(código ${code}). Avise o dono do app.`;
+    }
+    if (code === 429 || code >= 500) {
+        return `O serviço de notificações está indisponível agora `
+            + `(código ${code}). Tente de novo em alguns minutos.`;
+    }
+    if (code === 0) {
+        return "O servidor não conseguiu falar com o serviço de "
+            + "notificações. Confira a conexão e tente de novo.";
+    }
+    return `O serviço de notificações recusou o envio (código ${code}). `
+        + `Tente de novo; se repetir, avise o dono do app.`;
+}
 export function resolveApiUrl(envUrl, hostname) {
     const clean = (envUrl ?? "").trim().replace(/\/+$/, "");
     if (clean)

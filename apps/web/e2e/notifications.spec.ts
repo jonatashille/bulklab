@@ -16,6 +16,7 @@ interface FakeState {
   deleted: string[];
   testCalls: number;
   testFailures: number;
+  testFailureStatus?: number;
 }
 
 async function signIn(page: Page, state: FakeState) {
@@ -136,7 +137,8 @@ async function signIn(page: Page, state: FakeState) {
       return route.fulfill({
         status: 502,
         json: {
-          sent: 0, total: 1, statuses: [410],
+          sent: 0, total: 1,
+          statuses: [state.testFailureStatus ?? 410],
           error: "A assinatura deste aparelho expirou.",
         },
       });
@@ -239,4 +241,24 @@ test("assinatura expirada no teste assina de novo e repete sozinha",
     expect(state.testCalls).toBe(2);
     expect(state.subscriptions)
       .toEqual(["https://push.example.com/aparelho-1"]);
+  });
+
+test("chave divergente no teste assina de novo e repete sozinha",
+  async ({ page }) => {
+    const state: FakeState = {
+      preference: null, subscriptions: [], deleted: [],
+      testCalls: 0, testFailures: 1, testFailureStatus: 403,
+    };
+    await signIn(page, state);
+    await page.getByRole("button", { name: "Notificações" }).click();
+    await page.getByLabel(/Treino do dia/).click();
+    await expect(page.getByText("Ativado neste aparelho")).toBeVisible();
+
+    // Primeiro envio volta 403 (assinatura de chave antiga): a
+    // tela assina outra vez com a chave atual e repete o teste.
+    await page.getByRole("button", {
+      name: "Enviar notificação de teste",
+    }).click();
+    await expect(page.getByText(/Teste enviado/)).toBeVisible();
+    expect(state.testCalls).toBe(2);
   });
