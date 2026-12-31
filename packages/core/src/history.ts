@@ -8,6 +8,7 @@ import {
 } from "./execution.js";
 import { isIsoDateInRange, type DateRange } from "./audit.js";
 import { normalizeText } from "./catalog.js";
+import { averageRating } from "./effort.js";
 
 export interface HistoryTechnique {
   id: number;
@@ -27,6 +28,10 @@ export interface HistoryRecord {
   techniques: HistoryTechnique[];
   sets: RecordedSet[];
   comment: string;
+  /** Esforço percebido 1–5 (30/12/2026); null = pulou ou antigo. */
+  effort?: number | null;
+  /** Chave do conjunto bi/tri-set; null = exercício sozinho/extra. */
+  effortGroupKey?: string | null;
   muscleGroup: string | null;
   modality: string | null;
 }
@@ -337,6 +342,8 @@ export interface HistoryDayLike {
   plannedDate: string;
   status: DayStatus;
   comment: string;
+  /** Avaliação do treino 1–5 estrelas (30/12/2026). */
+  rating?: number | null;
 }
 
 export interface HistoryDaySummary<T extends HistoryDayLike> {
@@ -385,6 +392,8 @@ export interface HistoryWeekSummary {
   dayCount: number;
   volume: number;
   muscleVolumes: MuscleVolume[];
+  /** Média das avaliações dos dias avaliados; null sem nenhuma. */
+  averageRating: number | null;
 }
 
 /**
@@ -404,6 +413,7 @@ export function historyWeekSummary<T extends HistoryDayLike>(
     dayCount: week.length,
     volume: historyVolume(records),
     muscleVolumes: volumeByMuscleGroup(records),
+    averageRating: averageRating(week.map((s) => s.day.rating)),
   };
 }
 
@@ -430,6 +440,7 @@ export interface HistoryPeriodSummary {
   dayCount: number;
   volume: number;
   muscleVolumes: MuscleVolume[];
+  averageRating: number | null;
 }
 
 /**
@@ -446,6 +457,7 @@ export function historyPeriodSummary<T extends HistoryDayLike>(
     dayCount: summaries.length,
     volume: historyVolume(records),
     muscleVolumes: volumeByMuscleGroup(records),
+    averageRating: averageRating(summaries.map((s) => s.day.rating)),
   };
 }
 
@@ -453,6 +465,7 @@ export interface PlanCompletionDayLike {
   weekNumber: number;
   plannedDate: string; // AAAA-MM-DD
   status: DayStatus;
+  rating?: number | null;
 }
 
 export interface PlanCompletionSummary {
@@ -481,6 +494,8 @@ export interface PlanCompletionSummary {
    * NÃO conta — só superar conta; empatar não conta.
    */
   newMaximums: number;
+  /** Média das avaliações dos treinos avaliados; null sem nenhuma. */
+  averageRating: number | null;
 }
 
 /**
@@ -541,5 +556,6 @@ export function planCompletionSummary(
     reps: done.reduce((acc, r) => acc + setsReps(r.sets), 0),
     volume: historyVolume(done),
     newMaximums,
+    averageRating: averageRating(days.map((d) => d.rating)),
   };
 }

@@ -12,6 +12,7 @@ import { supabase } from "./supabase";
 import { loadCache, queueMutation } from "./sync";
 import { DateFilter } from "./ui";
 import { MuscleIcon } from "./MuscleIcon";
+import { EffortTag, RatingStars } from "./EffortFace";
 
 // Bloco 4 — Histórico e máximas. A mesma tela de histórico do
 // exercício abre do treino (menu do card) e da área Histórico —
@@ -35,6 +36,7 @@ export interface HistoryExecDay {
   id: string; execution_id: string; plan_day_id: string;
   week_number: number; day_key: string; planned_date: string;
   status: DayStatus; comment: string;
+  rating?: number | null;
 }
 export interface HistoryRecordRow {
   id: string; owner_id: string; execution_day_id: string;
@@ -42,6 +44,8 @@ export interface HistoryRecordRow {
   techniques: { id: number; name: string; kind: string; params: Record<string, unknown> }[];
   sets: RecordedSet[]; comment: string; recorded_on: string;
   updated_at: string;
+  perceived_effort?: number | null;
+  effort_group_key?: string | null;
 }
 export interface ResetRow {
   id: string; owner_id: string; exercise_id: number;
@@ -149,6 +153,8 @@ export function mapHistoryRecords(data: HistoryData): Mapped[] {
         recordedOn: row.recorded_on, recordedAt: row.updated_at,
         techniques: row.techniques ?? [], sets: row.sets ?? [],
         comment: row.comment ?? "",
+        effort: row.perceived_effort ?? null,
+        effortGroupKey: row.effort_group_key ?? null,
         muscleGroup: exercise?.muscle_group ?? null,
         modality: exercise?.modality ?? null,
       },
@@ -185,6 +191,12 @@ function RecordDetail({ mapped }: { mapped: Mapped }) {
           <li key={index}>{setLabel(set, index, normalCount)}</li>
         ))}
       </ul>
+      {mapped.core.effort ? (
+        <p className="hint">
+          <EffortTag effort={mapped.core.effort}
+            group={Boolean(mapped.core.effortGroupKey)} />
+        </p>
+      ) : null}
       {mapped.core.comment && <p className="hint">“{mapped.core.comment}”</p>}
     </div>
   );
@@ -480,6 +492,8 @@ export function ExerciseHistory({ exerciseId, exerciseName, data: given, onReset
                 <span className="hint">
                   {record.sets.filter((s) => s.kind !== "warmup").length} série(s)
                   {record.comment ? ` · “${record.comment}”` : ""}
+                  {record.effort ? <>{" · "}<EffortTag effort={record.effort}
+                    group={Boolean(record.effortGroupKey)} /></> : null}
                 </span>
               </button>
             </li>
@@ -709,10 +723,12 @@ export default function HistoryArea() {
     executionById.get(latest.day.executionId)?.plan_id ?? "")?.name;
   const topSummary = filterActive
     ? { title: "Resumo do período", dayCount: period.dayCount,
-        volume: period.volume, muscleVolumes: period.muscleVolumes }
+        volume: period.volume, muscleVolumes: period.muscleVolumes,
+        averageRating: period.averageRating }
     : { title: `Semana ${week.weekNumber}${latestPlan ? ` · ${latestPlan}` : ""}`,
         dayCount: week.dayCount, volume: week.volume,
-        muscleVolumes: week.muscleVolumes };
+        muscleVolumes: week.muscleVolumes,
+        averageRating: week.averageRating };
 
   return (
     <div className="plans history-area">
@@ -730,6 +746,9 @@ export default function HistoryArea() {
         <strong>{topSummary.title}</strong>
         <p className="hint">
           {topSummary.dayCount} dia(s) treinado(s) · volume {fmtVolume(topSummary.volume)}
+          {topSummary.averageRating !== null
+            ? ` · avaliação média ${topSummary.averageRating.toLocaleString("pt-BR")} ★`
+            : ""}
         </p>
         {topSummary.muscleVolumes.length > 0 && (
           <p className="hint">
@@ -789,6 +808,7 @@ export default function HistoryArea() {
                 <span className="hint">
                   {summary.exerciseCount} exercício(s) · {summary.setCount} séries
                   {" · "}volume {fmtVolume(summary.volume)}
+                  {day.rating ? <>{" "}<RatingStars rating={day.rating} /></> : null}
                   {day.comment ? ` · “${day.comment}”` : ""}
                 </span>
               </button>
@@ -804,7 +824,15 @@ export default function HistoryArea() {
                   <p className="hint">
                     Semana {dayWeek.weekNumber}: {dayWeek.dayCount} dia(s)
                     {" · "}volume {fmtVolume(dayWeek.volume)}
+                    {dayWeek.averageRating !== null
+                      ? ` · avaliação média ${dayWeek.averageRating.toLocaleString("pt-BR")} ★`
+                      : ""}
                   </p>
+                  {day.rating ? (
+                    <p className="hint">
+                      Avaliação do treino: <RatingStars rating={day.rating} />
+                    </p>
+                  ) : null}
                   {day.comment && <p className="hint">Comentário do dia: “{day.comment}”</p>}
                   <ul className="items">
                     {summary.records.map((record) => {
@@ -828,6 +856,9 @@ export default function HistoryArea() {
                                 {record.techniques.length > 0
                                   ? comboLabel(record.techniques) : "Sem técnica"}
                                 {record.comment ? ` · “${record.comment}”` : ""}
+                                {record.effort ? <>{" · "}<EffortTag
+                                  effort={record.effort}
+                                  group={Boolean(record.effortGroupKey)} /></> : null}
                               </span>
                             </span>
                           </button>

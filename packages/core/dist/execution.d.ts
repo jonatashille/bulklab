@@ -281,18 +281,16 @@ export declare function dayAutoCompletes(dayStatus: DayStatus, itemIds: string[]
 }[]): boolean;
 /**
  * Exercício extra ao fim do dia (29/12/2026): fora da prescrição,
- * adicionado no treino quando a flag da planilha está ligada. Dia
- * pendente recebe direto; dia já concluído reabre para o extra
- * (continuar treinando), sem apagar celebração nem registro. Dia
- * pulado/incompleto e semana bloqueada não recebem extra.
+ * adicionado no treino quando a flag da planilha está ligada. Só
+ * dia pendente recebe: dia encerrado é somente leitura
+ * (30/12/2026) e qualquer mudança exige Reabrir dia primeiro —
+ * o extra não reabre mais o dia sozinho.
  */
 export declare function canAddExtraExercise(input: {
     enabled: boolean;
     weekUnlocked: boolean;
     dayStatus: DayStatus;
 }): boolean;
-/** Adicionar extra num dia concluído reabre o dia. */
-export declare function extraExerciseReopensDay(dayStatus: DayStatus): boolean;
 /**
  * Técnica do exercício extra (29/12/2026): só o extra escolhe
  * técnica na hora — exercício prescrito segue a planilha. Vale a

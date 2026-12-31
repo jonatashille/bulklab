@@ -17,6 +17,10 @@ export interface HistoryRecord {
     techniques: HistoryTechnique[];
     sets: RecordedSet[];
     comment: string;
+    /** Esforço percebido 1–5 (30/12/2026); null = pulou ou antigo. */
+    effort?: number | null;
+    /** Chave do conjunto bi/tri-set; null = exercício sozinho/extra. */
+    effortGroupKey?: string | null;
     muscleGroup: string | null;
     modality: string | null;
 }
@@ -143,6 +147,8 @@ export interface HistoryDayLike {
     plannedDate: string;
     status: DayStatus;
     comment: string;
+    /** Avaliação do treino 1–5 estrelas (30/12/2026). */
+    rating?: number | null;
 }
 export interface HistoryDaySummary<T extends HistoryDayLike> {
     day: T;
@@ -166,6 +172,8 @@ export interface HistoryWeekSummary {
     dayCount: number;
     volume: number;
     muscleVolumes: MuscleVolume[];
+    /** Média das avaliações dos dias avaliados; null sem nenhuma. */
+    averageRating: number | null;
 }
 /**
  * Resumo da semana (execução + número da semana) a partir dos dias já
@@ -183,6 +191,7 @@ export interface HistoryPeriodSummary {
     dayCount: number;
     volume: number;
     muscleVolumes: MuscleVolume[];
+    averageRating: number | null;
 }
 /**
  * Resumo do que o filtro de data/busca deixou visível no Histórico
@@ -195,6 +204,7 @@ export interface PlanCompletionDayLike {
     weekNumber: number;
     plannedDate: string;
     status: DayStatus;
+    rating?: number | null;
 }
 export interface PlanCompletionSummary {
     /** Treinos da planilha (dias da execução). */
@@ -222,6 +232,8 @@ export interface PlanCompletionSummary {
      * NÃO conta — só superar conta; empatar não conta.
      */
     newMaximums: number;
+    /** Média das avaliações dos treinos avaliados; null sem nenhuma. */
+    averageRating: number | null;
 }
 /**
  * Resumo da planilha concluída para a celebração (29/12/2026):

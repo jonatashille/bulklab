@@ -4,11 +4,11 @@ import {
 } from "react";
 import { createPortal } from "react-dom";
 import {
-  DAY_LABELS, INITIAL_REST_BUBBLE_FLAGS, REST_BEEP_PARTIALS,
+  DAY_LABELS, EFFORT_LABELS, INITIAL_REST_BUBBLE_FLAGS, REST_BEEP_PARTIALS,
   REST_TIMER_PRESETS, REST_TIMER_STEP_SEC,
   adjustRemainingSeconds, applySyncOps, applyTechniqueStructure, canAddExtraExercise, celebrationLevel, clampRestBubblePosition, chooseActiveExecution, cleanSets, clusterReading,
   copyPreviousSeries,
-  countedSets, dayAutoCompletes, displayDayKey, dayFocusLabel, ensureOtherSidePerSet, extraExerciseReopensDay,
+  averageRating, countedSets, dayAutoCompletes, dayIsReadOnly, displayDayKey, dayFocusLabel, effortGroupKey, ensureOtherSidePerSet,
   exerciseHistory, filterByCombo, formatRestClock, historyMaximum,
   historyVolume, initialSets, initialTrainingDay, isExecutionFinished,
   isRecordComplete,
@@ -19,14 +19,14 @@ import {
   prescriptionLabel, pushWeek,
   recordSaveStatus, resolveRecordDisplay, restBeepPlan,
   restBubbleMode, restBubblePositionValue, restTimerProgress,
-  seriesNumberForRow, setDividerAfter, sortExecutionDays, setsReps, setsVolume, skipWeek,
+  seriesNumberForRow, setDividerAfter, shouldPromptEffort, sortExecutionDays, setsReps, setsVolume, skipWeek,
   suggestedRestSeconds, swapDays, techniqueAppliesToRow, techniqueComboKey,
-  trainingFocusTarget,
+  trainingFocusTarget, validScaleValue,
   toggleExtraTechnique,
   techniqueRecordFields, techniqueTagLabel, validateTechniques,
   weekSummary, weeksOpenPreferenceValue, withTechniqueParamDefaults,
   availableVideoSources,
-  type DayStatus, type ExecutionStatus, type PlanCompletionSummary,
+  type DayStatus, type EffortLevel, type ExecutionStatus, type PlanCompletionSummary,
   type PrescribedTechnique,
   type RecordDisplayOverrides, type RecordedSet, type RecordStatus,
   type RestBubbleFlags, type RestBubblePosition, type RestTimerPhase,
@@ -36,6 +36,7 @@ import {
 import { supabase } from "./supabase";
 import { Collapsible, ContextMenu, WeekGrid } from "./ui";
 import { MuscleIcon } from "./MuscleIcon";
+import { EffortFace, EffortTag, RatingStars } from "./EffortFace";
 import { VideoButton, videosFromRow } from "./Video";
 import { flushQueue, loadCacheForOwner, loadQueue, onQueueChange, queueMutation, saveCache, syncError } from "./sync";
 import {
@@ -93,6 +94,8 @@ interface ExecDay {
   id: string; owner_id: string; execution_id: string; plan_day_id: string;
   week_number: number; day_key: string; planned_date: string;
   status: DayStatus; comment: string; closed_at: string | null;
+  /** Avaliação do treino 1–5 estrelas (30/12/2026). */
+  rating?: number | null;
 }
 interface DoneTechnique { id: number; name: string; kind: string; params: Record<string, unknown>; }
 interface RecordRow {
@@ -100,6 +103,9 @@ interface RecordRow {
   plan_item_id: string | null; extra_exercise_id?: string | null;
   exercise_id: number; status: RecordStatus; techniques: DoneTechnique[];
   sets: RecordedSet[]; comment: string; recorded_on: string; updated_at: string;
+  /** Esforço percebido 1–5 e chave do conjunto (30/12/2026). */
+  perceived_effort?: number | null;
+  effort_group_key?: string | null;
 }
 interface ExecOwn {
   id: string; owner_id: string; execution_day_id: string;
@@ -767,16 +773,26 @@ type Celebration =
   | {
       kind: "day"; dayId: string;
       exercises: number; sets: number; reps: number; volume: number;
+      /** Avaliação/comentário já guardados no dia (rascunho ou final). */
+      rating: number | null; comment: string;
     }
   | {
       kind: "week"; dayId: string; weekNumber: number;
       days: { dayKey: string; status: DayStatus }[];
-      volume: number;
+      volume: number; averageRating: number | null;
     }
   | {
       kind: "plan"; dayId: string; planName: string;
       summary: PlanCompletionSummary;
     };
+
+interface EffortPrompt {
+  dayId: string;
+  groupKind: string | null; // "bi-set" | "tri-set" | null
+  groupKey: string | null;
+  initialEffort: number | null;
+  entries: { itemId: string; name: string; comment: string }[];
+}
 
 // ---------------- Tela de treino ----------------
 
@@ -834,6 +850,11 @@ export default function Training({ ownerId, onGoPlans, onGoHistory }: {
   // confirmação — registros já salvos, dia só fecha no "Concluir
   // treino"; "Continuar treinando" mantém aberto para extra/aeróbico.
   const [celebration, setCelebration] = useState<Celebration | null>(null);
+  // Esforço percebido (30/12/2026): modal depois de concluir o
+  // exercício/conjunto e antes do modal do dia, quando os dois
+  // caem juntos (último exercício do dia).
+  const [effortPrompt, setEffortPrompt] = useState<EffortPrompt | null>(null);
+  const effortPendingRef = useRef(false);
   // Salvar o último exercício dentro da folha não joga a celebração
   // por cima do editor: ela espera a folha fechar.
   const pendingCelebration = useRef<Celebration | null>(null);
@@ -969,7 +990,7 @@ export default function Training({ ownerId, onGoPlans, onGoHistory }: {
   };
   const closeEditor = useCallback(() => {
     setEditing(null);
-    if (pendingCelebration.current) {
+    if (pendingCelebration.current && !effortPendingRef.current) {
       setCelebration(pendingCelebration.current);
       pendingCelebration.current = null;
     }
@@ -1283,9 +1304,9 @@ export default function Training({ ownerId, onGoPlans, onGoHistory }: {
    * que já comemorou: só semana/planilha abrem modal novo. Manual
    * pelo menu idem. Sem exercício feito, fecha sem comemorar.
    */
-  const concludeDay = (day: ExecDay, comment: string) => {
+  const concludeDay = (day: ExecDay, comment: string, rating: number | null) => {
     const closedDay: ExecDay = {
-      ...day, status: "completed", comment,
+      ...day, status: "completed", comment, rating,
       closed_at: new Date().toISOString(),
     };
     const nextDays = data.execDays.map((d) =>
@@ -1295,6 +1316,7 @@ export default function Training({ ownerId, onGoPlans, onGoHistory }: {
       .map((d) => ({
         id: d.id, weekNumber: d.week_number, dayKey: d.day_key,
         plannedDate: d.planned_date, status: d.status,
+        rating: d.rating ?? null,
       }));
     const before = core(data.execDays);
     const after = core(nextDays);
@@ -1355,6 +1377,10 @@ export default function Training({ ownerId, onGoPlans, onGoHistory }: {
           })),
         volume: recordsVolume(data.records.filter((r) =>
           weekDayIds.has(r.execution_day_id))),
+        averageRating: averageRating(nextDays
+          .filter((d) => d.execution_id === execution?.id
+            && d.week_number === day.week_number)
+          .map((d) => d.rating)),
       });
       setMessage(null);
     } else {
@@ -1363,13 +1389,49 @@ export default function Training({ ownerId, onGoPlans, onGoHistory }: {
     }
   };
 
+  // Modal do dia (30/12/2026): concluir pede avaliação de 1 a 5
+  // estrelas, obrigatória, e o comentário do dia como último campo.
+  // Vale para o fechamento automático e para "Encerrar concluído"
+  // pelo menu; pular/incompleto seguem no formulário simples, sem
+  // avaliação.
+  const dayCelebrationFor = (day: ExecDay): Celebration => {
+    const doneRows = data.records.filter((r) =>
+      r.execution_day_id === day.id && r.status === "done");
+    return {
+      kind: "day", dayId: day.id,
+      exercises: doneRows.length,
+      sets: doneRows.reduce((acc, r) => acc + countedSets(r.sets), 0),
+      reps: doneRows.reduce((acc, r) => acc + setsReps(r.sets), 0),
+      volume: recordsVolume(doneRows),
+      rating: day.rating ?? null, comment: day.comment,
+    };
+  };
+
+  // Continuar treinando não exige avaliação, mas o que a pessoa já
+  // marcou/digitou no modal fica guardado no dia (ainda pendente),
+  // para o modal voltar do mesmo jeito ao concluir depois.
+  const saveDayDraft = (dayId: string, rating: number | null, comment: string) => {
+    const day = dataRef.current.execDays.find((d) => d.id === dayId);
+    if (!day || day.status !== "pending") return;
+    if ((day.rating ?? null) === rating && day.comment === comment) return;
+    const next = { ...day, rating, comment };
+    mutate(
+      {
+        ...dataRef.current,
+        execDays: dataRef.current.execDays.map((d) =>
+          d.id === next.id ? next : d),
+      },
+      [["execution_days", "upsert", { ...next }]],
+    );
+  };
+
   const closeDay = (status: DayStatus) => {
     if (!execDay) return;
     setCloseMode(null);
     const comment = closeComment;
     setCloseComment("");
     if (status === "completed") {
-      concludeDay(execDay, comment);
+      setCelebration(dayCelebrationFor(execDay));
       return;
     }
     const next = execDays.map((d) => d.id === execDay.id
@@ -1405,42 +1467,16 @@ export default function Training({ ownerId, onGoPlans, onGoHistory }: {
       position: dayExtras.length, created_at: new Date().toISOString(),
       techniques: [],
     };
-    // Dia concluído reabre para o extra (continuar treinando);
-    // execução concluída volta a ativa junto.
-    const reopen = extraExerciseReopensDay(execDay.status)
-      ? { ...execDay, status: "pending" as DayStatus, closed_at: null }
-      : null;
-    const reactivate = reopen && execution.status === "completed"
-      ? { ...execution, status: "active" as ExecutionStatus,
-          updated_at: new Date().toISOString() }
-      : null;
+    // Dia encerrado é somente leitura (30/12/2026): o botão nem
+    // aparece fora de dia pendente (canAddExtraExercise), então o
+    // extra nunca reabre o dia sozinho.
     mutate(
-      {
-        ...data,
-        extraExercises: [...data.extraExercises, row],
-        execDays: reopen
-          ? data.execDays.map((d) => d.id === reopen.id ? reopen : d)
-          : data.execDays,
-        executions: reactivate
-          ? data.executions.map((e) => e.id === reactivate.id ? reactivate : e)
-          : data.executions,
-      },
-      [
-        ["execution_extra_exercises", "upsert", { ...row }],
-        ...(reopen
-          ? [["execution_days", "upsert", { ...reopen }] as [string, "upsert", Record<string, unknown>]]
-          : []),
-        ...(reactivate
-          ? [["executions", "upsert", { ...reactivate }] as [string, "upsert", Record<string, unknown>]]
-          : []),
-      ],
+      { ...data, extraExercises: [...data.extraExercises, row] },
+      [["execution_extra_exercises", "upsert", { ...row }]],
     );
-    if (reactivate) setFinishedExecId(null);
     setAddExtraOpen(false);
     setAddExtraQuery("");
-    setMessage(reopen
-      ? `${exercise.name} adicionado como extra e dia reaberto.`
-      : `${exercise.name} adicionado como extra no fim do dia.`);
+    setMessage(`${exercise.name} adicionado como extra no fim do dia.`);
     // Abre direto o registro do extra: é para treinar agora.
     scrollBeforeModal.current = window.scrollY;
     savedInEditor.current = false;
@@ -1513,7 +1549,7 @@ export default function Training({ ownerId, onGoPlans, onGoHistory }: {
   // os cards: realinha uma vez ao assentar, salvo se a pessoa
   // tocar/rolar antes (aí quem manda é ela).
   useEffect(() => {
-    if (!focusRequest || loading || editing || celebration) return;
+    if (!focusRequest || loading || editing || celebration || effortPrompt) return;
     if (focusRequest.trigger === "arrival" && !arrivalReady) return;
     if (handledFocusNonce.current === focusRequest.nonce) return;
     const target = trainingFocusTarget(
@@ -1577,7 +1613,7 @@ export default function Training({ ownerId, onGoPlans, onGoHistory }: {
         window.removeEventListener(name, cancelSettle);
       }
     };
-  }, [focusRequest, loading, editing, celebration, arrivalReady,
+  }, [focusRequest, loading, editing, celebration, effortPrompt, arrivalReady,
     execDay?.status, currentItemId, dayItems.length]);
 
   if (loading) return <p>Carregando treino…</p>;
@@ -1697,7 +1733,7 @@ export default function Training({ ownerId, onGoPlans, onGoHistory }: {
                 <ContextMenu label="Ações do dia" actions={[
                   ...(execDay.status === "pending" && weekUnlocked ? [
                     { label: "Trocar com outro dia…", onClick: () => setSwapWith("") },
-                    { label: "Encerrar concluído", onClick: () => { setCloseMode("completed"); setCloseComment(execDay.comment); } },
+                    { label: "Encerrar concluído", onClick: () => setCelebration(dayCelebrationFor(execDay)) },
                     { label: "Encerrar incompleto", onClick: () => { setCloseMode("incomplete"); setCloseComment(execDay.comment); } },
                     { label: "Pular dia", onClick: () => { setCloseMode("skipped"); setCloseComment(execDay.comment); } },
                   ] : []),
@@ -1707,9 +1743,13 @@ export default function Training({ ownerId, onGoPlans, onGoHistory }: {
               </div>
               <p className="hint day-focus-line">
                 {focusLabel ? `${focusLabel} · ` : ""}{fmtDate(execDay.planned_date)} · {STATUS_LABEL[execDay.status]}
+                {execDay.status === "completed" && execDay.rating
+                  ? <>{" "}<RatingStars rating={execDay.rating} /></> : null}
                 {execDay.comment ? ` · “${execDay.comment}”` : ""}
                 {!weekUnlocked && execDay.status === "pending"
                   ? " · semana bloqueada: feche a atual para registrar" : ""}
+                {dayIsReadOnly(execDay.status)
+                  ? " · somente leitura: reabra o dia para alterar" : ""}
               </p>
               <div className="progress" aria-label="Progresso do dia">
                 <div className="progress-bar"
@@ -1802,6 +1842,14 @@ export default function Training({ ownerId, onGoPlans, onGoHistory }: {
                             <p className="group-label">
                               {first.group_kind === "tri-set" ? "Tri-set" : "Bi-set"}
                               {first.group_rest_sec ? ` · descanso do conjunto ${first.group_rest_sec}s` : ""}
+                              {(() => {
+                                const effort = groupItems
+                                  .map((i) => recordOf(i.id)?.perceived_effort)
+                                  .find((v) => validScaleValue(v) !== null);
+                                return effort
+                                  ? <>{" · "}<EffortTag effort={effort} group /></>
+                                  : null;
+                              })()}
                             </p>
                           )}
                           {chunk.entries.map(({ item, index }) => {
@@ -1862,37 +1910,26 @@ export default function Training({ ownerId, onGoPlans, onGoHistory }: {
                                         label: "Pular exercício",
                                         onClick: () => saveRecord(item, {
                                           status: "skipped", techniques: [], sets: [], comment: "",
-                                        }),
+                                        }, true),
                                       }] : []),
                                       ...(item.is_extra && canRegister ? [{
                                         label: "Remover exercício extra", danger: true,
                                         onClick: () => removeExtraExercise(item),
                                       }] : []),
-                                      ...(record ? [{
+                                      // Dia encerrado é somente leitura:
+                                      // apagar registro exige Reabrir dia.
+                                      ...(record && execDay.status === "pending" ? [{
                                         label: "Apagar registro", danger: true,
                                         onClick: () => {
                                           if (window.confirm("Apagar o registro deste exercício?")) {
-                                            const reopen = execDay.status === "completed"
-                                              ? { ...execDay, status: "pending" as DayStatus, closed_at: null }
-                                              : null;
                                             mutate(
                                               {
                                                 ...data,
                                                 records: data.records.filter((r) => r.id !== record.id),
-                                                execDays: reopen
-                                                  ? data.execDays.map((d) => d.id === reopen.id ? reopen : d)
-                                                  : data.execDays,
                                               },
-                                              [
-                                                ["execution_records", "delete", { id: record.id }],
-                                                ...(reopen
-                                                  ? [["execution_days", "upsert", { ...reopen }] as [string, "upsert", Record<string, unknown>]]
-                                                  : []),
-                                              ],
+                                              [["execution_records", "delete", { id: record.id }]],
                                             );
-                                            setMessage(reopen
-                                              ? "Registro apagado e dia reaberto."
-                                              : "Registro apagado.");
+                                            setMessage("Registro apagado.");
                                           }
                                         },
                                       }] : []),
@@ -1939,6 +1976,9 @@ export default function Training({ ownerId, onGoPlans, onGoHistory }: {
                                       }).join(" · ");
                                     })()}
                                     {record.comment ? ` · “${record.comment}”` : ""}
+                                    {!item.group_key && record.perceived_effort
+                                      ? <>{" · "}<EffortTag effort={record.perceived_effort} /></>
+                                      : null}
                                   </span>
                                 )}
                                 </div>
@@ -2005,7 +2045,8 @@ export default function Training({ ownerId, onGoPlans, onGoHistory }: {
                     <li key={own.id} className="own-item row-between">
                       <span>{own.kind === "aerobico" ? "🏃" : "🧘"} {own.name}
                         {own.minutes ? ` · ${own.minutes} min` : ""}{own.done ? " ✓ feito" : ""}</span>
-                      <button type="button" className="ghost" disabled={!weekUnlocked}
+                      <button type="button" className="ghost"
+                        disabled={!weekUnlocked || execDay.status !== "pending"}
                         onClick={() => {
                           const next = { ...own, done: !own.done };
                           mutate(
@@ -2019,7 +2060,9 @@ export default function Training({ ownerId, onGoPlans, onGoHistory }: {
                   ))}
                 </ul>
               )}
-              <DayComment key={execDay.id} initial={execDay.comment}
+              <DayComment key={`${execDay.id}-${execDay.status}`}
+                initial={execDay.comment}
+                readOnly={dayIsReadOnly(execDay.status)}
                 onSave={(comment) => {
                   const next = { ...execDay, comment };
                   mutate(
@@ -2078,7 +2121,11 @@ export default function Training({ ownerId, onGoPlans, onGoHistory }: {
                 }}
                 onSaveAll={(entries) => saveRecords(entries.map(({ itemId, payload }) => ({
                   item: dayItems.find((i) => i.id === itemId)!, payload,
-                })))}
+                })), true)}
+                onCloseWithEffort={() => {
+                  closeEditor();
+                  openEffortPrompt(groupItems);
+                }}
                 onDone={closeEditor}
               />
             </section>
@@ -2110,14 +2157,25 @@ export default function Training({ ownerId, onGoPlans, onGoHistory }: {
         </div>
       )}
 
+      {effortPrompt && (
+        <EffortModal
+          prompt={effortPrompt}
+          onSave={(effort, comments) => resolveEffort(effort, comments)}
+          onSkip={() => resolveEffort(null, null)}
+        />
+      )}
+
       {celebration && (
         <CelebrationModal
           celebration={celebration}
-          onConcludeDay={() => {
+          onConcludeDay={(rating, comment) => {
             const day = data.execDays.find((d) => d.id === celebration.dayId);
-            if (day) concludeDay(day, day.comment);
+            if (day) concludeDay(day, comment, rating);
           }}
-          onContinue={() => {
+          onContinue={(rating, comment) => {
+            if (celebration.kind === "day") {
+              saveDayDraft(celebration.dayId, rating, comment);
+            }
             // Dia: continua aberto (ainda não fechou). Semana: reabre
             // o dia que fechou a semana, para extra/aeróbico.
             if (celebration.kind === "week") {
@@ -2141,10 +2199,11 @@ export default function Training({ ownerId, onGoPlans, onGoHistory }: {
           }}
           onGoPlans={() => { setCelebration(null); onGoPlans?.(); }}
           onGoHistory={() => { setCelebration(null); onGoHistory?.(); }}
-          onDismiss={() => {
+          onDismiss={(rating, comment) => {
             // Tocar fora/Esc no dia = continuar treinando (nada fecha
             // sem escolha); semana/planilha já fecharam, só dispensa.
             if (celebration.kind === "day") {
+              saveDayDraft(celebration.dayId, rating, comment);
               setMessage("Dia aberto para extra ou aeróbico. "
                 + "Conclua pelo menu do dia ou ao salvar de novo.");
             }
@@ -2156,23 +2215,102 @@ export default function Training({ ownerId, onGoPlans, onGoHistory }: {
     </div>
   );
 
-  function saveRecord(item: Item, payload: EditorPayload) {
-    saveRecords([{ item, payload }]);
+  function saveRecord(item: Item, payload: EditorPayload, promptEffort = false) {
+    saveRecords([{ item, payload }], promptEffort);
   }
 
-  function saveRecords(entries: { item: Item; payload: EditorPayload }[]) {
+  // Abre o modal de esforço para um conjunto já gravado e concluído
+  // (fechar a folha depois de salvar individual, por exemplo).
+  function openEffortPrompt(groupItems: Item[]) {
+    if (!execDay) return;
+    const current = dataRef.current;
+    const recordFor = (item: Item) => current.records.find((r) =>
+      r.execution_day_id === execDay.id
+      && (r.plan_item_id === item.id || r.extra_exercise_id === item.id)) ?? null;
+    const statuses = groupItems.map((i) => recordFor(i)?.status ?? null);
+    if (!shouldPromptEffort({
+      groupStatuses: statuses,
+      savedStatuses: statuses.filter((st): st is RecordStatus => st !== null),
+    })) return;
+    effortPendingRef.current = true;
+    setEffortPrompt({
+      dayId: execDay.id,
+      groupKind: groupItems[0].group_kind,
+      groupKey: effortGroupKey(execDay.id, groupItems[0].group_key),
+      initialEffort: groupItems
+        .map((i) => recordFor(i)?.perceived_effort)
+        .find((v) => validScaleValue(v) !== null) ?? null,
+      entries: groupItems.map((item) => ({
+        itemId: item.id,
+        name: item.display_name
+          || exerciseById.get(item.exercise_id)?.name || "exercício",
+        comment: recordFor(item)?.comment ?? "",
+      })),
+    });
+  }
+
+  // Salvar esforço grava esforço + comentários nos mesmos registros;
+  // Pular não mexe em nada (comentário existente fica). Depois, a
+  // celebração do dia que esperava entra.
+  function resolveEffort(
+    effort: EffortLevel | null,
+    comments: Record<string, string> | null,
+  ) {
+    const prompt = effortPrompt;
+    setEffortPrompt(null);
+    effortPendingRef.current = false;
+    if (prompt && effort !== null && comments) {
+      const current = dataRef.current;
+      const updated = current.records.map((r) => {
+        if (r.execution_day_id !== prompt.dayId) return r;
+        const itemId = r.plan_item_id ?? r.extra_exercise_id ?? "";
+        if (!(itemId in comments)) return r;
+        return {
+          ...r, perceived_effort: effort,
+          effort_group_key: prompt.groupKey,
+          comment: comments[itemId],
+          updated_at: new Date().toISOString(),
+        };
+      });
+      const changed = updated.filter((r) =>
+        current.records.find((x) => x.id === r.id) !== r);
+      mutate(
+        { ...current, records: updated },
+        changed.map((row) =>
+          ["execution_records", "upsert", { ...row }] as [string, "upsert", Record<string, unknown>]),
+      );
+    }
+    if (pendingCelebration.current) {
+      setCelebration(pendingCelebration.current);
+      pendingCelebration.current = null;
+    }
+  }
+
+  function saveRecords(
+    entries: { item: Item; payload: EditorPayload }[],
+    promptEffort = false,
+  ) {
     if (!execDay || entries.length === 0) return;
     if (editing) savedInEditor.current = true;
-    const rows: RecordRow[] = entries.map(({ item, payload }) => ({
-      id: recordOf(item.id)?.id ?? crypto.randomUUID(),
-      owner_id: data.ownerId, execution_day_id: execDay.id,
-      plan_item_id: item.is_extra ? null : item.id,
-      extra_exercise_id: item.is_extra ? item.id : null,
-      exercise_id: item.exercise_id,
-      status: payload.status, techniques: payload.techniques,
-      sets: payload.sets, comment: payload.comment,
-      recorded_on: todayIso(), updated_at: new Date().toISOString(),
-    }));
+    const rows: RecordRow[] = entries.map(({ item, payload }) => {
+      const existing = recordOf(item.id);
+      return {
+        id: existing?.id ?? crypto.randomUUID(),
+        owner_id: data.ownerId, execution_day_id: execDay.id,
+        plan_item_id: item.is_extra ? null : item.id,
+        extra_exercise_id: item.is_extra ? item.id : null,
+        exercise_id: item.exercise_id,
+        status: payload.status, techniques: payload.techniques,
+        sets: payload.sets, comment: payload.comment,
+        recorded_on: todayIso(), updated_at: new Date().toISOString(),
+        // Esforço já gravado sobrevive a regravar concluído (o modal
+        // volta preenchido); desfazer a conclusão limpa o esforço.
+        perceived_effort: payload.status === "done"
+          ? existing?.perceived_effort ?? null : null,
+        effort_group_key: payload.status === "done"
+          ? existing?.effort_group_key ?? null : null,
+      };
+    });
     const rowById = new Map(rows.map((r) => [r.id, r]));
     const records = [
       ...data.records.map((r) => rowById.get(r.id) ?? r),
@@ -2211,6 +2349,41 @@ export default function Training({ ownerId, onGoPlans, onGoHistory }: {
         ...rows.map((row) =>
           ["execution_records", "upsert", { ...row }] as [string, "upsert", Record<string, unknown>]),
       ]);
+    // Esforço percebido: concluir o exercício/conjunto pelos
+    // caminhos de fechar (Concluir registro, salvar e fechar, pular
+    // o último do conjunto) abre o modal. Salvar individual dentro
+    // da folha não abre — abre ao fechar, se concluiu.
+    let effortOpened = false;
+    if (promptEffort) {
+      const first = entries[0].item;
+      const groupItems = first.group_key
+        ? dayItems.filter((i) => i.group_key === first.group_key)
+        : [first];
+      const recordAfter = (item: Item) => records.find((r) =>
+        r.execution_day_id === execDay.id
+        && (r.plan_item_id === item.id || r.extra_exercise_id === item.id)) ?? null;
+      if (shouldPromptEffort({
+        groupStatuses: groupItems.map((i) => recordAfter(i)?.status ?? null),
+        savedStatuses: entries.map((e) => e.payload.status),
+      })) {
+        effortOpened = true;
+        effortPendingRef.current = true;
+        setEffortPrompt({
+          dayId: execDay.id,
+          groupKind: first.group_kind,
+          groupKey: effortGroupKey(execDay.id, first.group_key),
+          initialEffort: groupItems
+            .map((i) => recordAfter(i)?.perceived_effort)
+            .find((v) => validScaleValue(v) !== null) ?? null,
+          entries: groupItems.map((item) => ({
+            itemId: item.id,
+            name: item.display_name
+              || exerciseById.get(item.exercise_id)?.name || "exercício",
+            comment: recordAfter(item)?.comment ?? "",
+          })),
+        });
+      }
+    }
     if (!autoComplete) return;
     // Fixa semana/dia na tela: sem isso a semana aberta avança e o
     // dia some debaixo do modal.
@@ -2259,11 +2432,87 @@ export default function Training({ ownerId, onGoPlans, onGoHistory }: {
       sets: doneRows.reduce((acc, r) => acc + countedSets(r.sets), 0),
       reps: doneRows.reduce((acc, r) => acc + setsReps(r.sets), 0),
       volume: recordsVolume(doneRows),
+      rating: execDay.rating ?? null, comment: execDay.comment,
     };
-    if (editing) pendingCelebration.current = dayCelebration;
+    // Esforço primeiro, modal do dia depois (último exercício).
+    if (editing || effortOpened) pendingCelebration.current = dayCelebration;
     else setCelebration(dayCelebration);
     setMessage(null);
   }
+}
+
+/**
+ * Modal de esforço percebido (30/12/2026, mock v3 aprovado): escala
+ * de 1 a 5 com rostos monocromáticos e botões grandes, comentário
+ * no mesmo campo do exercício (um por exercício no bi/tri-set).
+ * Não é obrigatório: Pular conclui sem esforço e sem apagar
+ * comentário. Sem tocar fora para dispensar — a saída é Pular ou
+ * Salvar esforço.
+ */
+function EffortModal({ prompt, onSave, onSkip }: {
+  prompt: EffortPrompt;
+  onSave: (effort: EffortLevel, comments: Record<string, string>) => void;
+  onSkip: () => void;
+}) {
+  const [effort, setEffort] = useState<EffortLevel | null>(
+    validScaleValue(prompt.initialEffort));
+  const [comments, setComments] = useState<Record<string, string>>(
+    Object.fromEntries(prompt.entries.map((e) => [e.itemId, e.comment])));
+  const group = prompt.entries.length > 1;
+  const groupLabel = prompt.groupKind === "tri-set" ? "tri-set" : "bi-set";
+  return createPortal(
+    <div className="celebration-overlay effort-overlay">
+      <section className="celebration-sheet effort-sheet" role="dialog"
+        aria-modal="true" aria-label="Esforço percebido">
+        <h3>Esforço percebido</h3>
+        <p>
+          De 1 a 5, como foi {group
+            ? `o ${groupLabel} inteiro`
+            : prompt.entries[0].name}?
+        </p>
+        <div className="effort-face-big" aria-hidden="true">
+          <EffortFace level={effort ?? 3} />
+        </div>
+        <div className="effort-value" aria-live="polite">
+          {effort ? <>{effort} · {EFFORT_LABELS[effort]}</> : "Toque em um número"}
+        </div>
+        <div className="effort-scale" role="group" aria-label="Esforço de 1 a 5">
+          {([1, 2, 3, 4, 5] as EffortLevel[]).map((level) => (
+            <button key={level} type="button"
+              className={effort === level ? "effort-option on" : "effort-option"}
+              aria-pressed={effort === level}
+              aria-label={`${level} · ${EFFORT_LABELS[level]}`}
+              onClick={() => setEffort(level)}>
+              {level}
+            </button>
+          ))}
+        </div>
+        <div className="effort-ends" aria-hidden="true">
+          <span>1 · Tranquilo</span><span>5 · Morte</span>
+        </div>
+        {prompt.entries.map((entry) => (
+          <label key={entry.itemId} className="effort-comment">
+            {group ? `Comentário · ${entry.name}` : "Comentário"}
+            <textarea rows={2} value={comments[entry.itemId] ?? ""}
+              placeholder="Opcional"
+              onChange={(e) => setComments({
+                ...comments, [entry.itemId]: e.target.value,
+              })} />
+          </label>
+        ))}
+        <div className="effort-actions">
+          <button type="button" className="ghost" onClick={onSkip}>
+            Pular
+          </button>
+          <button type="button" disabled={effort === null}
+            onClick={() => { if (effort) onSave(effort, comments); }}>
+            Salvar esforço
+          </button>
+        </div>
+      </section>
+    </div>,
+    document.body,
+  );
 }
 
 /**
@@ -2275,20 +2524,32 @@ export default function Training({ ownerId, onGoPlans, onGoHistory }: {
 function CelebrationModal({ celebration, onConcludeDay, onContinue,
   onNextWeek, onGoPlans, onGoHistory, onDismiss }: {
   celebration: Celebration;
-  onConcludeDay: () => void;
-  onContinue: () => void;
+  onConcludeDay: (rating: number | null, comment: string) => void;
+  onContinue: (rating: number | null, comment: string) => void;
   onNextWeek: () => void;
   onGoPlans: () => void;
   onGoHistory: () => void;
-  onDismiss: () => void;
+  onDismiss: (rating: number | null, comment: string) => void;
 }) {
+  // Avaliação do treino (30/12/2026): 5 estrelas, padrão em branco
+  // (ou a já guardada no dia), obrigatória para concluir. O
+  // comentário do dia é o último campo antes dos botões, no mesmo
+  // campo de sempre.
+  const [rating, setRating] = useState<number | null>(
+    celebration.kind === "day" ? celebration.rating : null);
+  const [comment, setComment] = useState(
+    celebration.kind === "day" ? celebration.comment : "");
+  const [ratingError, setRatingError] = useState(false);
+  const [shake, setShake] = useState(false);
+  const dismiss = () => onDismiss(rating, comment);
   useEffect(() => {
     const esc = (event: KeyboardEvent) => {
-      if (event.key === "Escape") onDismiss();
+      if (event.key === "Escape") dismiss();
     };
     document.addEventListener("keydown", esc);
     return () => document.removeEventListener("keydown", esc);
-  }, [onDismiss]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [rating, comment]);
 
   const fmt = (value: number) =>
     value.toLocaleString("pt-BR", { maximumFractionDigits: 1 });
@@ -2309,8 +2570,10 @@ function CelebrationModal({ celebration, onConcludeDay, onContinue,
           ))}
         </div>
       )}
-      <div className="celebration-overlay" onClick={onDismiss}>
-        <section className="celebration-sheet" role="dialog" aria-modal="true"
+      <div className="celebration-overlay celebration-centered" onClick={dismiss}>
+        <section className={shake
+          ? "celebration-sheet celebration-shake" : "celebration-sheet"}
+          role="dialog" aria-modal="true"
           aria-label={celebration.kind === "day" ? "Treino concluído"
             : celebration.kind === "week"
               ? `Semana ${celebration.weekNumber} concluída`
@@ -2327,10 +2590,48 @@ function CelebrationModal({ celebration, onConcludeDay, onContinue,
                 {stat(fmt(celebration.reps), "reps")}
                 {stat(`${fmt(celebration.volume)} kg`, "volume")}
               </div>
-              <button type="button" autoFocus onClick={onConcludeDay}>
+              <div className={ratingError
+                ? "day-rating day-rating-error" : "day-rating"}>
+                <h4>Como foi o treino?</h4>
+                <p>Avaliação obrigatória para concluir</p>
+                <div className="day-stars" role="group"
+                  aria-label="Avaliação do treino, de 1 a 5 estrelas">
+                  {[1, 2, 3, 4, 5].map((star) => (
+                    <button key={star} type="button"
+                      className={rating !== null && rating >= star
+                        ? "day-star on" : "day-star"}
+                      aria-pressed={rating === star}
+                      aria-label={`${star} estrela${star > 1 ? "s" : ""}`}
+                      onClick={() => { setRating(star); setRatingError(false); }}>
+                      ★
+                    </button>
+                  ))}
+                </div>
+                {ratingError && (
+                  <p className="day-rating-msg" role="alert">
+                    Avalie o treino para concluir: toque em uma estrela.
+                  </p>
+                )}
+              </div>
+              <label className="day-comment-field">
+                Comentário do dia
+                <textarea rows={2} value={comment}
+                  placeholder="Como foi o treino de hoje?"
+                  onChange={(e) => setComment(e.target.value)} />
+              </label>
+              <button type="button" onClick={() => {
+                if (rating === null) {
+                  setRatingError(true);
+                  setShake(true);
+                  window.setTimeout(() => setShake(false), 350);
+                  return;
+                }
+                onConcludeDay(rating, comment);
+              }}>
                 Concluir treino
               </button>
-              <button type="button" className="ghost" onClick={onContinue}>
+              <button type="button" className="ghost"
+                onClick={() => onContinue(rating, comment)}>
                 Continuar treinando
               </button>
             </>
@@ -2357,11 +2658,15 @@ function CelebrationModal({ celebration, onConcludeDay, onContinue,
               <div className="celebration-stats">
                 {stat(`${celebration.days.filter((d) => d.status !== "pending").length}/${celebration.days.length}`, "dias fechados")}
                 {stat(`${fmt(celebration.volume)} kg`, "volume da semana")}
+                {celebration.averageRating !== null
+                  && stat(`${fmt(celebration.averageRating)} ★`,
+                    "avaliação média")}
               </div>
               <button type="button" autoFocus onClick={onNextWeek}>
                 Ver a Semana {celebration.weekNumber + 1}
               </button>
-              <button type="button" className="ghost" onClick={onContinue}>
+              <button type="button" className="ghost"
+                onClick={() => onContinue(null, "")}>
                 Continuar treinando
               </button>
             </>
@@ -2423,6 +2728,9 @@ function CelebrationModal({ celebration, onConcludeDay, onContinue,
                   "volume total levantado")}
                 {stat(fmt(celebration.summary.newMaximums),
                   "novas máximas no caminho")}
+                {celebration.summary.averageRating !== null
+                  && stat(`${fmt(celebration.summary.averageRating)} ★`,
+                    "avaliação média dos treinos")}
               </div>
               <button type="button" autoFocus onClick={onGoPlans}>
                 Escolher a próxima planilha
@@ -2441,14 +2749,24 @@ function CelebrationModal({ celebration, onConcludeDay, onContinue,
 
 /**
  * Comentário do dia: campo sempre visível no fim da tela do treino,
- * além do comentário por exercício. Salva ao sair do campo ou no botão.
+ * além do comentário por exercício. Salva ao sair do campo ou no
+ * botão. Dia encerrado é somente leitura (30/12/2026): vira texto,
+ * e alterar exige Reabrir dia.
  */
-function DayComment({ initial, onSave }: {
+function DayComment({ initial, readOnly, onSave }: {
   initial: string;
+  readOnly?: boolean;
   onSave: (comment: string) => void;
 }) {
   const [draft, setDraft] = useState(initial);
   const dirty = draft !== initial;
+  if (readOnly) {
+    return initial ? (
+      <p className="hint day-comment-readonly">
+        Comentário do dia: “{initial}”
+      </p>
+    ) : null;
+  }
   return (
     <div className="form day-comment">
       <label>Comentário do dia
@@ -2536,7 +2854,7 @@ interface ItemEditorApi {
 
 function RecordEditor({ items, exerciseById, techniqueById, allTechniques, techsOf,
   recordOf, allRecords, historyData, planDisplay, onExtraTechniquesChange,
-  onCancel, onRegisterClose, onSave, onSaveAll, onDone }: {
+  onCancel, onRegisterClose, onSave, onSaveAll, onDone, onCloseWithEffort }: {
   items: Item[];
   exerciseById: Map<number, Exercise>;
   techniqueById: Map<number, Technique>;
@@ -2552,9 +2870,13 @@ function RecordEditor({ items, exerciseById, techniqueById, allTechniques, techs
   onSave: (itemId: string, payload: EditorPayload) => void;
   onSaveAll: (entries: { itemId: string; payload: EditorPayload }[]) => void;
   onDone: () => void;
+  onCloseWithEffort: () => void;
 }) {
   const apis = useRef(new Map<string, ItemEditorApi>());
   const [confirmClose, setConfirmClose] = useState(false);
+  // Salvar individual concluindo dentro da folha: o esforço é
+  // perguntado ao fechar (salvar e fechar), não no meio da folha.
+  const savedConcluded = useRef(false);
 
   // Fechar com registro nos campos sem salvar pergunta se quer salvar,
   // num modal sobre a tela (botão Fechar, ✕, Esc ou tocar fora chegam
@@ -2563,9 +2885,10 @@ function RecordEditor({ items, exerciseById, techniqueById, allTechniques, techs
   const requestClose = useCallback(() => {
     if (confirmClose) { setConfirmClose(false); return; }
     const anyDirty = items.some((item) => apis.current.get(item.id)?.dirty());
-    if (anyDirty) setConfirmClose(true);
-    else onCancel();
-  }, [items, onCancel, confirmClose]);
+    if (anyDirty) { setConfirmClose(true); return; }
+    if (savedConcluded.current) { onCloseWithEffort(); return; }
+    onCancel();
+  }, [items, onCancel, confirmClose, onCloseWithEffort]);
   useEffect(() => { onRegisterClose(requestClose); }, [onRegisterClose, requestClose]);
 
   const saveAll = (conclude: boolean) => {
@@ -2590,7 +2913,10 @@ function RecordEditor({ items, exerciseById, techniqueById, allTechniques, techs
           planDisplay={planDisplay}
           onExtraTechniquesChange={onExtraTechniquesChange}
           registerApi={(api) => { apis.current.set(item.id, api); }}
-          onSave={(payload) => onSave(item.id, payload)} />
+          onSave={(payload) => {
+            if (payload.status === "done") savedConcluded.current = true;
+            onSave(item.id, payload);
+          }} />
       ))}
       <div className="row">
         <button type="button" onClick={() => saveAll(true)}>Concluir registro</button>

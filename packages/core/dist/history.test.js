@@ -386,8 +386,8 @@ describe("dias e semana do histórico", () => {
     });
     it("resumo da semana soma dias, volume e grupos daquela semana", () => {
         const days = [
-            day({ id: "d1", weekNumber: 1, plannedDate: "2026-12-20" }),
-            day({ id: "d2", weekNumber: 1, plannedDate: "2026-12-22" }),
+            day({ id: "d1", weekNumber: 1, plannedDate: "2026-12-20", rating: 5 }),
+            day({ id: "d2", weekNumber: 1, plannedDate: "2026-12-22", rating: 4 }),
             day({ id: "d3", weekNumber: 2, plannedDate: "2026-12-27" }),
             day({ id: "other", executionId: "e2", weekNumber: 1, plannedDate: "2026-12-21" }),
         ];
@@ -404,18 +404,19 @@ describe("dias e semana do histórico", () => {
                 { muscleGroup: "Peitoral", volume: 500 },
                 { muscleGroup: "Ombro", volume: 300 },
             ],
+            averageRating: 4.5,
         });
         expect(historyWeekSummary(summaries, "e1", 9)).toEqual({
             executionId: "e1", weekNumber: 9, dayCount: 0, volume: 0,
-            muscleVolumes: [],
+            muscleVolumes: [], averageRating: null,
         });
     });
 });
 describe("resumo da planilha concluída", () => {
-    const day = (weekNumber, status, plannedDate = "2026-10-04") => ({ weekNumber, status, plannedDate });
+    const day = (weekNumber, status, plannedDate = "2026-10-04", rating = null) => ({ weekNumber, status, plannedDate, rating });
     it("tudo feito: 100%, período, somas e novas máximas", () => {
         const days = [
-            day(1, "completed", "2026-10-04"), day(1, "completed", "2026-10-05"),
+            day(1, "completed", "2026-10-04", 5), day(1, "completed", "2026-10-05", 4),
             day(2, "completed", "2026-12-24"), day(2, "completed", "2026-12-25"),
         ];
         const records = [
@@ -449,7 +450,7 @@ describe("resumo da planilha concluída", () => {
             firstOn: "2026-10-04", lastOn: "2026-12-25",
             records: 6, sets: 7, reps: 81,
             volume: 10 * 50 + 8 * 40 + 10 * 50 + 10 * 50 + 8 * 55 + 8 * 70,
-            newMaximums: 2,
+            newMaximums: 2, averageRating: 4.5,
         });
     });
     it("parte pulada: porcentagem arredondada e semanas", () => {
@@ -478,7 +479,7 @@ describe("resumo da planilha concluída", () => {
             totalWorkouts: 0, completedWorkouts: 0, skippedWorkouts: 0,
             incompleteWorkouts: 0, percent: 0, closedWeeks: 0, totalWeeks: 0,
             firstOn: null, lastOn: null, records: 0, sets: 0, reps: 0,
-            volume: 0, newMaximums: 0,
+            volume: 0, newMaximums: 0, averageRating: null,
         });
         // Semana pendente não fecha.
         const pending = planCompletionSummary([day(1, "pending")], [], 1);
@@ -493,8 +494,8 @@ describe("filtro de data e busca do Histórico de Treino", () => {
         ...partial,
     });
     const summaries = historyDaySummaries([
-        day({ id: "recent", plannedDate: "2026-12-29", comment: "Dia forte" }),
-        day({ id: "week", plannedDate: "2026-12-24" }),
+        day({ id: "recent", plannedDate: "2026-12-29", comment: "Dia forte", rating: 5 }),
+        day({ id: "week", plannedDate: "2026-12-24", rating: 3 }),
         day({ id: "old", plannedDate: "2026-11-10" }),
     ], (d) => [record({
             recordedOn: d.plannedDate,
@@ -521,9 +522,10 @@ describe("filtro de data e busca do Histórico de Treino", () => {
         expect(historyPeriodSummary(filtered)).toEqual({
             dayCount: 2, volume: 1000,
             muscleVolumes: [{ muscleGroup: "Peitoral", volume: 1000 }],
+            averageRating: 4,
         });
         expect(historyPeriodSummary([])).toEqual({
-            dayCount: 0, volume: 0, muscleVolumes: [],
+            dayCount: 0, volume: 0, muscleVolumes: [], averageRating: null,
         });
     });
 });

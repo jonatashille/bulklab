@@ -5,6 +5,7 @@
 import { countedSets, ladderMetric, maxLoad, setsReps, setsVolume, techniqueComboKey, } from "./execution.js";
 import { isIsoDateInRange } from "./audit.js";
 import { normalizeText } from "./catalog.js";
+import { averageRating } from "./effort.js";
 /**
  * O que conta como feito no histórico: registro concluído ("done")
  * fora de dia pulado. Em andamento e exercício pulado ficam fora do
@@ -259,6 +260,7 @@ export function historyWeekSummary(summaries, executionId, weekNumber) {
         dayCount: week.length,
         volume: historyVolume(records),
         muscleVolumes: volumeByMuscleGroup(records),
+        averageRating: averageRating(week.map((s) => s.day.rating)),
     };
 }
 /**
@@ -285,6 +287,7 @@ export function historyPeriodSummary(summaries) {
         dayCount: summaries.length,
         volume: historyVolume(records),
         muscleVolumes: volumeByMuscleGroup(records),
+        averageRating: averageRating(summaries.map((s) => s.day.rating)),
     };
 }
 /**
@@ -342,5 +345,6 @@ export function planCompletionSummary(days, records, totalWeeks) {
         reps: done.reduce((acc, r) => acc + setsReps(r.sets), 0),
         volume: historyVolume(done),
         newMaximums,
+        averageRating: averageRating(days.map((d) => d.rating)),
     };
 }

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { addDays, applySyncOps, applyTechniqueStructure, chooseActiveExecution, cleanSets, clusterReading, copyPreviousSeries, canAddExtraExercise, celebrationLevel, countedSets, displayDayKey, dayAutoCompletes, dequeueOp, enqueueOp, ensureOtherSidePerSet, extraExerciseReopensDay, toggleExtraTechnique, initialSets, initialTrainingDay, orderSyncOps, resolveTrainingExecution, isExecutionFinished, isRecordComplete, isRecordConcluded, isWeekClosed, isWeekUnlocked, ladderMetric, ladderShownSteps, ladderTotal, lastRecordFor, maxLoad, nextOp, openWeek, personalRecord, plannedDate, pushWeek, recordSaveStatus, syncErrorMessage, syncOpDependsOn, seriesNumberForRow, setDividerAfter, sortExecutionDays, setsReps, setsVolume, skipWeek, swapDays, trainingFocusTarget, techniqueAppliesToRow, techniqueComboKey, weekSummary, } from "./execution.js";
+import { addDays, applySyncOps, applyTechniqueStructure, chooseActiveExecution, cleanSets, clusterReading, copyPreviousSeries, canAddExtraExercise, celebrationLevel, countedSets, displayDayKey, dayAutoCompletes, dequeueOp, enqueueOp, ensureOtherSidePerSet, toggleExtraTechnique, initialSets, initialTrainingDay, orderSyncOps, resolveTrainingExecution, isExecutionFinished, isRecordComplete, isRecordConcluded, isWeekClosed, isWeekUnlocked, ladderMetric, ladderShownSteps, ladderTotal, lastRecordFor, maxLoad, nextOp, openWeek, personalRecord, plannedDate, pushWeek, recordSaveStatus, syncErrorMessage, syncOpDependsOn, seriesNumberForRow, setDividerAfter, sortExecutionDays, setsReps, setsVolume, skipWeek, swapDays, trainingFocusTarget, techniqueAppliesToRow, techniqueComboKey, weekSummary, } from "./execution.js";
 const day = (id, weekNumber, status, planned = "2026-12-28") => ({ id, weekNumber, dayKey: "seg", plannedDate: planned, status });
 const set = (partial) => ({ kind: "normal", reps: null, loadKg: null, drops: [], ...partial });
 describe("datas planejadas", () => {
@@ -510,18 +510,17 @@ describe("dia fecha sozinho", () => {
     });
 });
 describe("exercício extra ao fim do dia", () => {
-    it("flag ligada e semana aberta: pendente e concluído recebem", () => {
+    it("flag ligada e semana aberta: só dia pendente recebe", () => {
         expect(canAddExtraExercise({ enabled: true, weekUnlocked: true, dayStatus: "pending" })).toBe(true);
-        expect(canAddExtraExercise({ enabled: true, weekUnlocked: true, dayStatus: "completed" })).toBe(true);
-        expect(extraExerciseReopensDay("completed")).toBe(true);
-        expect(extraExerciseReopensDay("pending")).toBe(false);
+        // Dia encerrado é somente leitura (30/12/2026): extra exige
+        // Reabrir dia, não reabre sozinho.
+        expect(canAddExtraExercise({ enabled: true, weekUnlocked: true, dayStatus: "completed" })).toBe(false);
     });
     it("flag desligada, semana bloqueada ou dia pulado/incompleto: não", () => {
         expect(canAddExtraExercise({ enabled: false, weekUnlocked: true, dayStatus: "pending" })).toBe(false);
         expect(canAddExtraExercise({ enabled: true, weekUnlocked: false, dayStatus: "pending" })).toBe(false);
         expect(canAddExtraExercise({ enabled: true, weekUnlocked: true, dayStatus: "skipped" })).toBe(false);
         expect(canAddExtraExercise({ enabled: true, weekUnlocked: true, dayStatus: "incomplete" })).toBe(false);
-        expect(extraExerciseReopensDay("skipped")).toBe(false);
     });
     it("extra conta para fechar o dia como item do dia", () => {
         const records = [

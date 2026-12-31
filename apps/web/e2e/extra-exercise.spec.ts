@@ -147,6 +147,9 @@ test("exercício extra: flag, adicionar, registrar, concluir e remover", async (
   await page.getByLabel("Repetições da série 1").fill("12");
   await page.getByLabel("Carga da série 1").fill("20");
   await page.getByRole("button", { name: "Concluir registro" }).click();
+  // Esforço percebido do extra: Pular conclui sem esforço.
+  await page.getByRole("dialog", { name: "Esforço percebido" })
+    .getByRole("button", { name: "Pular" }).click();
 
   // Card extra no fim do dia, selo extra, progresso conta o extra.
   await expect(page.locator(".exercise-card", { hasText: "Rosca Direta" }))
@@ -163,6 +166,8 @@ test("exercício extra: flag, adicionar, registrar, concluir e remover", async (
   await page.getByLabel("Repetições da série 1").fill("10");
   await page.getByLabel("Carga da série 1").fill("80");
   await page.getByRole("button", { name: "Concluir registro" }).click();
+  await page.getByRole("dialog", { name: "Esforço percebido" })
+    .getByRole("button", { name: "Pular" }).click();
   const celebration = page.getByRole("dialog", { name: "Treino concluído" });
   await expect(celebration).toBeVisible();
   await expect(celebration).toContainText("2");

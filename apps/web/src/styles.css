@@ -807,15 +807,18 @@ li.card { padding: 8px 8px 8px 16px; }
   flex-direction: column; gap: 2px; }
 .invites-email { font-weight: 700; overflow-wrap: anywhere; }
 
-/* Celebração de conclusão (29/12/2026): modal subindo por baixo,
-   selo verde e resumo; confete só na planilha, tela toda e por
-   cima do modal. Sem movimento para quem prefere assim. */
+/* Celebração de conclusão (29/12/2026): selo verde e resumo;
+   confete só na planilha, tela toda e por cima do modal. Em
+   30/12/2026 virou modal de verdade no centro, com avaliação do
+   treino e comentário do dia. Sem movimento para quem prefere. */
 .celebration-overlay {
   position: fixed; inset: 0; z-index: 50;
   background: rgba(0,0,0,0.55);
   display: flex; align-items: flex-end; justify-content: center;
   padding: 12px;
 }
+.celebration-centered, .effort-overlay { align-items: center; }
+.effort-overlay { z-index: 55; }
 .celebration-sheet {
   width: min(440px, 100%); background: var(--surface-2);
   border: 1.5px solid var(--accent); border-radius: 20px;
@@ -893,9 +896,78 @@ li.card { padding: 8px 8px 8px 16px; }
   to { transform: translateY(105dvh) rotate(540deg); opacity: 0; }
 }
 @media (prefers-reduced-motion: reduce) {
-  .celebration-sheet { animation: none; }
+  .celebration-sheet, .celebration-shake { animation: none; }
   .confetti { display: none; }
 }
+/* Esforço percebido e avaliação do treino (30/12/2026, mocks
+   aprovados): rostos monocromáticos no verde do app, botões
+   grandes de 1 a 5, estrelas grandes e erro claro sem avaliar. */
+.effort-face-big {
+  width: 104px; height: 104px; margin: 4px auto 0; border-radius: 50%;
+  background: var(--surface-3); color: var(--accent);
+  display: grid; place-items: center;
+}
+.effort-face-big svg { width: 76px; height: 76px; }
+.effort-value { font-size: 1.35rem; font-weight: 800; min-height: 1.6em; }
+.effort-scale { display: grid; grid-template-columns: repeat(5, 1fr); gap: 6px; }
+.effort-option {
+  min-height: 64px; border-radius: 14px; font-size: 1.25rem;
+  background: var(--surface-3); color: var(--muted);
+  border: 1px solid var(--border);
+}
+.effort-option.on {
+  background: var(--accent); color: var(--on-accent);
+  border-color: var(--accent);
+}
+.effort-ends {
+  display: flex; justify-content: space-between;
+  color: var(--muted); font-size: .78rem; font-weight: 700;
+}
+.effort-comment, .day-comment-field {
+  display: flex; flex-direction: column; gap: 6px;
+  text-align: left; font-weight: 700;
+}
+.effort-comment textarea, .day-comment-field textarea {
+  width: 100%; box-sizing: border-box; padding: 12px;
+  border-radius: 14px; border: 1px solid var(--border-strong);
+  background: var(--input); color: var(--text); font: inherit;
+  resize: vertical;
+}
+.effort-actions { display: flex; gap: 10px; }
+.effort-actions button { flex: 1; min-height: 58px; }
+.effort-actions button:last-child { flex: 1.4; }
+.effort-tag { white-space: nowrap; }
+.effort-face-inline {
+  width: 1.25em; height: 1.25em; vertical-align: -0.28em;
+  color: var(--accent); display: inline-block;
+}
+.rating-stars { color: var(--accent); letter-spacing: 1px; white-space: nowrap; }
+.day-rating {
+  border: 1px solid transparent; border-radius: 16px;
+  padding: 12px 8px 6px;
+}
+.day-rating h4 { margin: 0; font-size: 1.05rem; }
+.day-rating p { font-size: .85rem; margin-top: 3px; }
+.day-rating-error {
+  border-color: var(--warning);
+  background: color-mix(in srgb, var(--warning) 12%, var(--surface));
+}
+.day-stars { display: flex; justify-content: center; gap: 4px; }
+.day-star {
+  width: 58px; height: 58px; padding: 0; border: 0;
+  background: transparent; color: var(--border-strong);
+  font-size: 2.7rem; line-height: 1; cursor: pointer;
+}
+.day-star.on { color: var(--accent); }
+.day-rating-msg { color: var(--warning); font-weight: 800; }
+@keyframes celebration-shake {
+  0%, 100% { transform: none; }
+  25% { transform: translateX(-6px); }
+  75% { transform: translateX(6px); }
+}
+.celebration-shake { animation: celebration-shake .3s ease; }
+.day-comment-readonly { margin: 14px 0 0; }
+
 
 /* Filtro de período compartilhado (Auditoria e Histórico de
    Treino, 29/12/2026): chips + De/Até no personalizado. */

@@ -456,3 +456,15 @@ homologação antes do próximo:
 - Operação recusada fica isolada: continua guardada no aparelho,
   as seguintes independentes sobem, e o aviso mostra o motivo
   legível, sem nome de constraint. Nada é descartado em silêncio.
+
+## Conclusão do exercício e do dia (30/12/2026)
+
+- Antes do treino dinâmico/passo a passo (mock discutido e
+  guardado), melhorar o que já funciona: esforço percebido ao
+  concluir exercício, avaliação obrigatória ao concluir o dia e
+  dia encerrado somente leitura. Desenho e regras no Bloco 3,
+  item 6 da lista de melhorias; histórico no Bloco 4.
+- Ordem dos modais quando o último exercício conclui: esforço
+  primeiro, modal do dia depois. Pular o esforço não apaga
+  comentário nem esforço já gravado; continuar treinando guarda
+  avaliação/comentário como rascunho no dia pendente.

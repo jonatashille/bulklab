@@ -160,6 +160,8 @@ test("faixa da notificação e foco no Agora nas chegadas", async ({ page }) => 
   await expect(page.getByRole("dialog", { name: /Registrar Desenvolvimento/ }))
     .toBeVisible();
   await page.getByRole("button", { name: "Concluir registro" }).click();
+  await page.getByRole("dialog", { name: "Esforço percebido" })
+    .getByRole("button", { name: "Pular" }).click();
   await expect(page.getByRole("dialog")).toHaveCount(0);
   await expectCurrentCardFocused(page, "Elevação Lateral");
 

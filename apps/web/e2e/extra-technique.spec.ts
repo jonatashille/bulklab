@@ -184,6 +184,8 @@ test("extra com técnica: escolher, estruturar, trocar e concluir", async ({ pag
   await sheet.getByLabel("Buscar técnica").fill("drop");
   await sheet.getByRole("button", { name: "Drop-Set", exact: true }).click();
   await sheet.getByRole("button", { name: "Concluir registro" }).click();
+  await page.getByRole("dialog", { name: "Esforço percebido" })
+    .getByRole("button", { name: "Pular" }).click();
   const extraCard = page.locator(".exercise-card", { hasText: "Rosca Direta" });
   await expect(extraCard).toContainText("extra");
   await expect(extraCard).toContainText("⚠️");
@@ -225,6 +227,8 @@ test("extra com técnica: escolher, estruturar, trocar e concluir", async ({ pag
   await ladderSheet.getByLabel("Carga da série 1").fill("30");
   await expect(ladderSheet).toContainText("total 3 reps");
   await ladderSheet.getByRole("button", { name: "Concluir registro" }).click();
+  await page.getByRole("dialog", { name: "Esforço percebido" })
+    .getByRole("button", { name: "Pular" }).click();
   await expect.poll(() => {
     const record = tables.execution_records
       .find((r) => (r.techniques as { name: string }[])

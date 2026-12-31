@@ -171,3 +171,19 @@ Treino, combinando com a busca, para rever uma fase sem rolar tudo.
   `filterHistoryDaySummaries`/`historyPeriodSummary`
   (`history.ts`), cobertura total; tela em `History.tsx` com o
   `DateFilter` compartilhado (`ui.tsx`).
+
+## Esforço e avaliação no histórico (30/12/2026)
+
+- Registro com esforço percebido mostra "Esforço: [rosto] Puxado"
+  (emoji no tamanho do texto) na lista de registros do exercício,
+  no detalhe selecionado do gráfico e na linha do exercício dentro
+  do dia; bi/tri-set aparece como "Esforço do conjunto".
+- Dia avaliado mostra as estrelas na linha do Histórico de Treino
+  e "Avaliação do treino" no detalhe do dia.
+- Resumos ganham **avaliação média** (uma casa, só dias avaliados;
+  sem nenhum, não mostra): semana mais recente e resumo do
+  período no topo, linha da semana dentro do dia, celebração da
+  semana e resumo da planilha concluída. Regra pura
+  `averageRating` no core (`effort.ts`), somada em
+  `historyWeekSummary`/`historyPeriodSummary`/
+  `planCompletionSummary`.

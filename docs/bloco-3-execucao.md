@@ -688,8 +688,7 @@ Correções:
    ligada. Botão "+ Adicionar exercício" no fim da lista do dia,
    busca no catálogo por nome/grupo, card extra com selo "extra" e
    registro aberto direto. Conta no progresso, volume, histórico,
-   máxima e celebração como registro feito; dia concluído reabre
-   para receber o extra. Remover pelo menu do card, com
+   máxima e celebração como registro feito. Remover pelo menu do card, com
    confirmação se já tiver registro. Migração
    `20251229000005_exercicio_extra_dia.sql`.
 5. **Técnica no exercício extra (29/12/2026)**: só o extra escolhe
@@ -703,3 +702,53 @@ Correções:
    pela fila offline; registro salvo leva a mesma combinação para
    máxima/histórico/volume. Prescrito não muda. Migração
    `20251229000006_tecnica_exercicio_extra.sql`.
+
+6. **Esforço percebido, avaliação do treino e dia somente leitura
+   (30/12/2026, mocks aprovados)**: melhorar a conclusão do
+   exercício e do dia com o que a proposta do treino dinâmico
+   trouxe, antes de qualquer visão nova.
+   - **Esforço percebido**: ao concluir o exercício pelos caminhos
+     que já concluem (preencher tudo e salvar e fechar, Concluir
+     registro, salvar individual e fechar, pular o último do
+     conjunto), modal pede esforço de 1 a 5 — 1 Tranquilo (rosto
+     de óculos de sol), 2 Leve, 3 Moderado, 4 Puxado, 5 Morte
+     (olhos em X) — rostos monocromáticos no verde do app, botões
+     grandes. Não é obrigatório: **Pular** conclui sem esforço e
+     sem apagar comentário. O comentário do modal é o mesmo campo
+     do exercício, trazido para complementar. Bi/tri-set: um
+     esforço só, do conjunto, comentário por exercício (um campo
+     por exercício, nome no rótulo), modal só quando o último do
+     conjunto conclui. Último exercício do dia: esforço primeiro,
+     modal do dia depois. Aparece no card concluído com o emoji
+     no tamanho do texto no lugar do número (uma vez no card
+     agrupado) e no histórico do exercício (conjunto como esforço
+     do conjunto). Reabrir e concluir de novo volta preenchido;
+     desfazer a conclusão limpa o esforço. Exercício extra segue
+     o caminho simples. Gravado em
+     `execution_records.perceived_effort` +
+     `effort_group_key` (dia + grupo), para estatística contar o
+     conjunto uma vez só (`countedEfforts` no core).
+   - **Treino do dia concluído**: modal de verdade no centro,
+     selo ✓ e resumo (exercícios, séries, reps, volume).
+     **Avaliação do treino** acima do comentário: 5 estrelas
+     grandes, padrão em branco, **obrigatória** — concluir sem
+     avaliar não fecha, o modal balança, a caixa das estrelas
+     destaca e a mensagem diz "Avalie o treino para concluir:
+     toque em uma estrela." **Comentário do dia** é o último
+     campo antes dos botões, puxando o existente e salvando no
+     mesmo campo. Continuar treinando não exige avaliação e
+     guarda o que já foi marcado/digitado no dia pendente, para o
+     modal voltar do mesmo jeito. Vale também para "Encerrar
+     concluído" pelo menu; pular/incompleto não pedem avaliação.
+     Avaliação em `execution_days.rating`; aparece junto do
+     concluído no dia, no Histórico de Treino e como média nos
+     resumos de semana, período e planilha.
+   - **Dia encerrado somente leitura**: concluído, pulado ou
+     incompleto não aceita exercício extra (o extra não reabre
+     mais o dia sozinho), comentário do dia vira texto, aeróbico
+     sem marcar/desmarcar/adicionar, registro sem apagar.
+     Qualquer mudança exige **Reabrir dia** no menu.
+   - Migração aditiva `20251231000001_esforco_e_avaliacao.sql`
+     (colunas anuláveis, RLS do dono já existente); regras puras
+     em `packages/core/src/effort.ts` com cobertura total; e2e
+     `effort-rating.spec.ts`.

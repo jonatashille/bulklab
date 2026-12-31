@@ -456,7 +456,14 @@ test("treino: execução, registro com drop, semana seguinte e offline", async (
   await page.getByLabel("Carga da queda 1 da série 2").fill("60");
   await page.getByRole("button", { name: "Salvar Supino Reto" }).click();
   await page.getByRole("button", { name: "Concluir registro" }).click();
+  // Esforço percebido (30/12/2026): escolher e salvar grava no
+  // registro e aparece no card; depois vem o modal do dia.
+  const effort = page.getByRole("dialog", { name: "Esforço percebido" });
+  await expect(effort).toBeVisible();
+  await effort.getByRole("button", { name: "4 · Puxado" }).click();
+  await effort.getByRole("button", { name: "Salvar esforço" }).click();
   await expect(page.getByText(/1\/1 exercícios/)).toBeVisible();
+  await expect(page.locator(".exercise-card")).toContainText("Puxado");
   // Todos os exercícios feitos: modal de celebração pede a
   // confirmação do dia, com exercícios/séries/reps/volume. O dia
   // ainda não fechou: "Continuar treinando" mantém aberto.
@@ -481,11 +488,20 @@ test("treino: execução, registro com drop, semana seguinte e offline", async (
   await page.getByRole("button", { name: "Marcar feito" }).click();
   await expect(page.getByText(/Bike.*feito/)).toBeVisible();
 
-  // Concluir pelo menu do dia fecha a semana 1: modal da semana
-  // com os dias e o volume; "Ver a Semana 2" leva à semana liberada.
+  // Concluir pelo menu do dia abre o modal do dia (avaliação
+  // obrigatória, comentário já trazido) e fecha a semana 1: modal
+  // da semana com os dias e o volume; "Ver a Semana 2" leva à
+  // semana liberada.
   await page.getByRole("button", { name: "Ações do dia" }).click();
   await page.getByRole("menuitem", { name: "Encerrar concluído" }).click();
-  await page.getByRole("button", { name: "Encerrar concluído" }).click();
+  const menuDay = page.getByRole("dialog", { name: "Treino concluído" });
+  await expect(menuDay.getByLabel("Comentário do dia"))
+    .toHaveValue("Treino forte hoje");
+  await menuDay.getByRole("button", { name: "Concluir treino" }).click();
+  await expect(menuDay).toContainText(
+    "Avalie o treino para concluir: toque em uma estrela.");
+  await menuDay.getByRole("button", { name: "4 estrelas" }).click();
+  await menuDay.getByRole("button", { name: "Concluir treino" }).click();
   const weekCelebration = page.getByRole("dialog", { name: "Semana 1 concluída" });
   await expect(weekCelebration).toBeVisible();
   await expect(weekCelebration).toContainText(/1\.800 kg|1800 kg/);
@@ -533,10 +549,13 @@ test("treino: execução, registro com drop, semana seguinte e offline", async (
   await expect(page.getByLabel("Repetições da série 2")).toHaveValue("");
   await expect(page.getByLabel("Repetições da queda 1 da série 2")).toBeVisible();
   await page.getByRole("button", { name: "Concluir registro" }).click();
-  // Modal do dia também offline; concluir fecha dia, semana e
-  // planilha, com confete na tela toda por cima do modal.
+  await page.getByRole("dialog", { name: "Esforço percebido" })
+    .getByRole("button", { name: "Pular" }).click();
+  // Modal do dia também offline; avaliar e concluir fecha dia,
+  // semana e planilha, com confete na tela toda por cima do modal.
   const lastDay = page.getByRole("dialog", { name: "Treino concluído" });
   await expect(lastDay).toBeVisible();
+  await lastDay.getByRole("button", { name: "5 estrelas" }).click();
   await lastDay.getByRole("button", { name: "Concluir treino" }).click();
   const planCelebration = page.getByRole("dialog",
     { name: "Planilha Teste concluída" });
@@ -661,7 +680,10 @@ test("treino: execução, registro com drop, semana seguinte e offline", async (
   };
   expect(ladderSaved.sets[0].reps).toBe(8);
   expect(ladderSaved.sets[0].ladder).toEqual({ step: 3, partial: 2 });
+  // Salvar concluindo e fechar pergunta o esforço; Pular segue.
   await page.getByRole("button", { name: "Fechar", exact: true }).click();
+  await page.getByRole("dialog", { name: "Esforço percebido" })
+    .getByRole("button", { name: "Pular" }).click();
 
   // Cluster: etiqueta com a parte fixa uma vez só no topo do
   // registro (e uma no card atrás), junto do ⚠️; embaixo de cada
