@@ -53,7 +53,7 @@ interface ItemTech {
   scope: TechniqueScope; set_index: number | null; params: Record<string, unknown>; position: number;
 }
 interface OwnItem { id: string; plan_id: string; day_id: string; kind: string; name: string; minutes: number | null; note: string; position: number; }
-interface Technique { id: number; name: string; kind: string; params: Record<string, unknown>; }
+interface Technique { id: number; name: string; kind: string; params: Record<string, unknown>; archived?: boolean; }
 
 const DAY_KEYS = ["dom", "seg", "ter", "qua", "qui", "sex", "sab"];
 
@@ -1531,7 +1531,7 @@ function ItemEditor({ item, exerciseName, techniques, current, onSave }: {
   const patchTech = (id: number, patch: Partial<PrescribedTechnique>) =>
     setSelected(selected.map((s) => (s.techniqueId === id ? { ...s, ...patch } : s)));
 
-  const visibleTechniques = techniques.filter((t) =>
+  const visibleTechniques = techniques.filter((t) => !t.archived &&
     normalizeTechniqueName(t.name).includes(normalizeTechniqueName(techQuery)));
 
   return (

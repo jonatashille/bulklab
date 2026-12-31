@@ -468,3 +468,18 @@ homologação antes do próximo:
   primeiro, modal do dia depois. Pular o esforço não apaga
   comentário nem esforço já gravado; continuar treinando guarda
   avaliação/comentário como rascunho no dia pendente.
+
+## CRUD do catálogo: global só do dono (31/12/2026)
+
+- Exercício e técnica novos nascem pelo Catálogo. O que o dono
+  (admin) cria pode virar **global** pelo interruptor que só ele vê;
+  o que outro usuário cria nasce **pessoal** e nunca global — o
+  banco força, não é só a tela escondendo o interruptor.
+- Seed segue global sem dono; edição completa dele é só do dono do
+  app. Vídeo/descrição de global continuam editáveis por aprovado.
+- Nome pessoal não repete nome de global (decisão para não duplicar
+  na busca de quem criou); pessoal de outro usuário pode repetir.
+- Excluir item em uso arquiva (some das buscas, histórico intacto,
+  restaurável); sem uso, apaga. Desligar global em uso mantém
+  prescrição/histórico legíveis para quem já usa.
+- Detalhe no Bloco 1 (catálogo).

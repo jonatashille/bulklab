@@ -88,3 +88,45 @@ US1.3/US1.4 ampliadas a pedido do dono, após mock aprovado:
   uma fonte toca direto, duas ou mais abrem "Assistir onde?".
 - Player oficial embutido de cada fonte, com "Abrir no app" de
   reserva quando não toca embutido ou está offline.
+
+## CRUD do catálogo e item global × pessoal (31/12/2026)
+
+Pedido do dono treinando: cadastrar exercício e técnica novos pelo
+app, podendo tornar global o que ele criar.
+
+- **Criar/editar/excluir** exercício e técnica no Catálogo, com
+  formulário celular primeiro: nome, grupo muscular (os 14 do
+  catálogo, mais grupo existente ao editar item antigo), subgrupo e
+  modalidade opcionais, descrição, apelidos separados por vírgula e
+  vídeos nas três fontes com as regras de sempre. Técnica tem tipo
+  de registro e parâmetros padrão opcionais (quedas/pausa, blocos do
+  Cluster, degrau da escada, segurar no pico).
+- **Visibilidade**: item criado pelo dono (admin) nasce pessoal ou
+  **global**, pelo interruptor Global que só ele vê e opera — no
+  formulário e no detalhe. Item criado por outro usuário nasce
+  **pessoal**, visível só para ele (catálogo, montador, exercício
+  extra e técnica do extra), sem opção de global; o banco força
+  isso mesmo chamando a API direto. Seed continua global sem dono,
+  editável por completo só pelo dono. Selo discreto `global`/
+  `pessoal` só nos itens do próprio usuário (e, para o dono, nos de
+  seed).
+- **Desligar o global** de item em uso não quebra ninguém: some do
+  catálogo e das buscas dos outros, mas prescrição e histórico de
+  quem já usa continuam legíveis (leitura por referência no banco).
+- **Nome duplicado** barrado com mensagem clara: nunca dois globais
+  iguais nem dois pessoais iguais do mesmo dono; pessoal também não
+  repete nome de global, para não duplicar na busca. Pessoal de
+  outro usuário é invisível e pode repetir.
+- **Excluir**: item nunca usado apaga de verdade; item em uso
+  (prescrição, registro ou extra; técnica em prescrição) **arquiva**
+  — some do catálogo e de todas as buscas, sem quebrar planilha nem
+  histórico — e pode ser restaurado na seção Arquivados do
+  Catálogo. Decisão é do banco (RPC), não da tela.
+- **Segurança**: `owner_id` + `visibility` nas duas tabelas, RLS de
+  leitura global-ou-dono-ou-referenciado, escrita só do dono (ou do
+  dono do app em item de seed), global só admin por trigger/RPC
+  conferindo `app_admins`. Vídeo/descrição de global continuam
+  editáveis por convidado aprovado, como antes.
+- **Auditoria**: criar/editar (normal), ligar/desligar global
+  (atenção) e excluir/arquivar (crítico, em Exclusões), no filtro
+  novo Catálogo da tela de Auditoria. Edição só de vídeo não entra.

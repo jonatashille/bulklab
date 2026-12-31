@@ -67,6 +67,7 @@ interface ItemTech {
 interface PlanOwn { id: string; day_id: string; kind: string; name: string; minutes: number | null; position: number; }
 interface Exercise {
   id: number; name: string; muscle_group: string; modality: string | null;
+  archived?: boolean;
   video_url?: string | null; video_status?: string; video_note?: string | null;
   youtube_video_url?: string | null; youtube_video_status?: string;
   youtube_video_note?: string | null;
@@ -77,6 +78,7 @@ interface Exercise {
 }
 interface Technique {
   id: number; name: string; kind: string; description: string | null;
+  archived?: boolean;
   params: Record<string, unknown>;
   video_url?: string | null; video_status?: string; video_note?: string | null;
   youtube_video_url?: string | null; youtube_video_status?: string;
@@ -2011,6 +2013,7 @@ export default function Training({ ownerId, onGoPlans, onGoHistory }: {
                       </label>
                       <ul className="items add-extra-results">
                         {data.exercises
+                          .filter((exercise) => !exercise.archived)
                           .filter((exercise) => {
                             const q = normalizeText(addExtraQuery.trim());
                             return q === ""
@@ -3263,7 +3266,7 @@ function ItemEditor({ item, exercise, prescribed, existing, allTechniques,
                 value={techQuery} onChange={(e) => setTechQuery(e.target.value)} />
               <div className="chips">
                 {allTechniques
-                  .filter((t) => !techniqueIds.includes(t.id)
+                  .filter((t) => !t.archived && !techniqueIds.includes(t.id)
                     && normalizeText(t.name).includes(normalizeText(techQuery.trim())))
                   .slice(0, 30)
                   .map((t) => (
@@ -3537,7 +3540,8 @@ function ItemEditor({ item, exercise, prescribed, existing, allTechniques,
           value={techQuery} onChange={(e) => setTechQuery(e.target.value)} />
         <div className="chips">
           {allTechniques
-            .filter((t) => t.name.toLowerCase().includes(techQuery.toLowerCase()))
+            .filter((t) => !t.archived
+              && t.name.toLowerCase().includes(techQuery.toLowerCase()))
             .slice(0, 30)
             .map((t) => (
               <button key={t.id} type="button"

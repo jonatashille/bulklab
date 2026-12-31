@@ -36,15 +36,28 @@ export function videoLinksFromLegacy(
   return links;
 }
 
+/**
+ * Visibilidade de item do catálogo criado por usuário (CRUD do
+ * Catálogo): pessoal só o dono vê; global todo aprovado vê. O seed
+ * atual é global sem dono (ownerId null). Item criado pelo admin
+ * pode virar global pelo interruptor; outro usuário cria só pessoal.
+ */
+export type CatalogVisibility = "personal" | "global";
+
 export interface CatalogExercise {
   id: number;
   name: string;
   muscleGroup: string;
   subgroup: string | null;
   modality: string | null;
+  description?: string | null;
   aliases: string[];
   videos: VideoLinks;
   archived: boolean;
+  /** Dono do item; null/ausente é seed (sem dono). */
+  ownerId?: string | null;
+  /** Ausente: seed é global, item com dono é pessoal. */
+  visibility?: CatalogVisibility;
 }
 
 export interface CatalogTechnique {
@@ -56,6 +69,10 @@ export interface CatalogTechnique {
   aliases: string[];
   videos: VideoLinks;
   archived: boolean;
+  /** Dono do item; null/ausente é seed (sem dono). */
+  ownerId?: string | null;
+  /** Ausente: seed é global, item com dono é pessoal. */
+  visibility?: CatalogVisibility;
 }
 
 /** Minúsculas sem acento, para busca tolerante ("triceps" acha "Tríceps"). */
@@ -327,3 +344,265 @@ export const VIDEO_BADGES: Record<VideoStatus, string | null> = {
   review: "revisar vídeo",
   missing: "sem vídeo",
 };
+
+// ------------------------------------------------------------------
+// CRUD do Catálogo: dono, visibilidade, nome duplicado e validação.
+// Regras puras; quem grava e quem barra de verdade é o banco (RLS).
+// Vídeo/descrição de item global continuam editáveis por aprovado
+// (regra atual da tela/banco) e ficam fora daqui: canEditCatalogItem
+// é a edição completa do item.
+// ------------------------------------------------------------------
+
+/** Os 14 grupos musculares do catálogo, na ordem do formulário. */
+export const MUSCLE_GROUPS = [
+  "Abdômen", "Aeróbio", "Antebraço", "Bíceps", "Costas", "Funcional",
+  "Glúteos", "Manguito", "Ombro", "Panturrilha", "Peitoral",
+  "Posterior", "Quadríceps", "Tríceps",
+] as const;
+
+export type MuscleGroup = (typeof MUSCLE_GROUPS)[number];
+
+/** Tipos de técnica com o rótulo que a tela já mostra (KIND_LABELS). */
+export const TECHNIQUE_KINDS = [
+  { key: "estrutura", label: "estrutura da série" },
+  { key: "execucao", label: "jeito de executar" },
+  { key: "intensidade", label: "intensidade" },
+  { key: "prescricao", label: "prescrição" },
+  { key: "agrupamento", label: "agrupamento" },
+  { key: "item_proprio", label: "item próprio do dia" },
+  { key: "validar", label: "a validar" },
+] as const;
+
+export type TechniqueKind = (typeof TECHNIQUE_KINDS)[number]["key"];
+
+export const TECHNIQUE_KIND_LABELS: Record<TechniqueKind, string> =
+  Object.fromEntries(
+    TECHNIQUE_KINDS.map((kind) => [kind.key, kind.label]),
+  ) as Record<TechniqueKind, string>;
+
+/** Dono/visibilidade de um item, exercício ou técnica. */
+export interface CatalogItemOwnership {
+  ownerId?: string | null;
+  visibility?: CatalogVisibility;
+}
+
+/** Quem está agindo: usuário logado e se é o admin (app_admins). */
+export interface CatalogActor {
+  userId: string | null;
+  isAdmin: boolean;
+}
+
+/**
+ * Visibilidade efetiva: a gravada, ou o padrão de quem não tem a
+ * coluna preenchida — seed sem dono é global, item com dono é
+ * pessoal.
+ */
+export function catalogItemVisibility(
+  item: CatalogItemOwnership,
+): CatalogVisibility {
+  return item.visibility ?? (item.ownerId ? "personal" : "global");
+}
+
+/** O item é do usuário? Seed sem dono não é de ninguém. */
+export function isCatalogItemMine(
+  item: CatalogItemOwnership,
+  userId: string | null | undefined,
+): boolean {
+  return Boolean(userId) && item.ownerId === userId;
+}
+
+/**
+ * Edição completa do item: o dono edita o dele (pessoal ou global);
+ * o admin edita item de seed (sem dono). Item de outro usuário
+ * ninguém mais edita por completo, nem o admin.
+ */
+export function canEditCatalogItem(
+  item: CatalogItemOwnership,
+  actor: CatalogActor,
+): boolean {
+  if (isCatalogItemMine(item, actor.userId)) return true;
+  return actor.isAdmin && !item.ownerId;
+}
+
+/**
+ * Interruptor global: só o admin, e só em item dele ou de seed sem
+ * dono. Usuário comum não tem a opção (cria só pessoal) e item de
+ * outro usuário o admin não expõe nem esconde.
+ */
+export function canToggleCatalogGlobal(
+  item: CatalogItemOwnership,
+  actor: CatalogActor,
+): boolean {
+  return actor.isAdmin
+    && (isCatalogItemMine(item, actor.userId) || !item.ownerId);
+}
+
+/**
+ * Selo discreto de visibilidade no card. Decisão: o selo só aparece
+ * onde ele informa algo — nos itens do próprio usuário (global ou
+ * pessoal, para ele saber o que expôs) e, para o admin, também nos
+ * itens de seed. Usuário comum não vê selo em item global (é o
+ * catálogo de todo mundo, selo ali é ruído) nem o admin vê selo em
+ * item de outro usuário.
+ */
+export function catalogVisibilityBadge(
+  item: CatalogItemOwnership,
+  actor: CatalogActor,
+): "global" | "pessoal" | null {
+  const showsBadge = isCatalogItemMine(item, actor.userId)
+    || (actor.isAdmin && !item.ownerId);
+  if (!showsBadge) return null;
+  return catalogItemVisibility(item) === "global" ? "global" : "pessoal";
+}
+
+export interface CatalogNameItem extends CatalogItemOwnership {
+  id: number;
+  name: string;
+  archived: boolean;
+}
+
+/**
+ * Nome duplicado no catálogo visível do usuário: nunca dois globais
+ * iguais, nunca dois pessoais iguais do mesmo dono — e pessoal
+ * também não repete nome de global nem do próprio catálogo visível,
+ * para não duplicar na busca dele. Pessoal de outro usuário é
+ * invisível e pode repetir. Arquivado não conta (nome liberado) e
+ * o próprio item em edição sai pela excludeId. Comparação sem
+ * acento nem caixa. Retorna a mensagem pronta ou null sem conflito
+ * (nome vazio é com a validação do formulário, não conflito).
+ * Conflito com global é relatado antes do pessoal.
+ */
+export function catalogNameConflict(
+  items: CatalogNameItem[],
+  name: string,
+  opts: { userId: string | null; excludeId?: number; itemLabel?: string },
+): string | null {
+  const wanted = normalizeText(name);
+  if (wanted === "") return null;
+  const label = opts.itemLabel ?? "item";
+  const visible = items.filter((item) =>
+    !item.archived
+    && item.id !== opts.excludeId
+    && normalizeText(item.name) === wanted
+    && (catalogItemVisibility(item) === "global"
+      || isCatalogItemMine(item, opts.userId)));
+  const global = visible.find(
+    (item) => catalogItemVisibility(item) === "global");
+  if (global) {
+    return `Já existe "${global.name.trim()}" como ${label} global. `
+      + "Escolha outro nome.";
+  }
+  const personal = visible[0];
+  if (personal) {
+    return `Você já tem "${personal.name.trim()}" como ${label} pessoal. `
+      + "Escolha outro nome.";
+  }
+  return null;
+}
+
+/**
+ * Apelidos digitados separados por vírgula: apara, descarta vazio e
+ * duplicado sem acento nem caixa, mantendo a primeira grafia.
+ */
+export function parseAliases(
+  text: string | null | undefined,
+): string[] {
+  const aliases: string[] = [];
+  const seen = new Set<string>();
+  for (const part of (text ?? "").split(",")) {
+    const alias = part.trim();
+    const key = normalizeText(alias);
+    if (key === "" || seen.has(key)) continue;
+    seen.add(key);
+    aliases.push(alias);
+  }
+  return aliases;
+}
+
+export interface TechniqueParamsInput {
+  drops?: string | number | null;
+  pauseSec?: string | number | null;
+  blockReps?: string | number | null;
+  blockRestSec?: string | number | null;
+  ladderStepSec?: string | number | null;
+  holdSec?: string | number | null;
+}
+
+const TECHNIQUE_PARAM_FIELDS: {
+  key: keyof TechniqueParamsInput; label: string; min: number;
+}[] = [
+  { key: "drops", label: "Quedas", min: 1 },
+  { key: "pauseSec", label: "Pausa entre quedas (s)", min: 0 },
+  { key: "blockReps", label: "Reps por bloco", min: 1 },
+  { key: "blockRestSec", label: "Descanso entre blocos (s)", min: 0 },
+  { key: "ladderStepSec", label: "Segundos por degrau da escada", min: 1 },
+  { key: "holdSec", label: "Segurar no pico (s)", min: 0 },
+];
+
+/**
+ * Parâmetros da técnica a partir do formulário: campo vazio não
+ * entra; preenchido precisa ser inteiro (quedas, reps por bloco e
+ * degrau da escada de pelo menos 1; tempos podem ser 0, como a
+ * pausa do drop-set). Com degrau de escada, o registro vira
+ * recordType "ladder". Erro volta com params vazio: nada parcial
+ * para salvar sem querer.
+ */
+export function buildTechniqueParams(
+  input: TechniqueParamsInput,
+): { params: Record<string, unknown>; error: string | null } {
+  const params: Record<string, unknown> = {};
+  for (const field of TECHNIQUE_PARAM_FIELDS) {
+    const raw = input[field.key];
+    if (raw === null || raw === undefined) continue;
+    if (typeof raw === "string" && raw.trim() === "") continue;
+    const value = typeof raw === "string" && /^\d+$/.test(raw.trim())
+      ? Number(raw.trim())
+      : typeof raw === "number" ? raw : Number.NaN;
+    if (!Number.isInteger(value) || value < field.min) {
+      return {
+        params: {},
+        error: `${field.label} precisa ser um número inteiro `
+          + `de pelo menos ${field.min}.`,
+      };
+    }
+    params[field.key] = value;
+  }
+  if (params.ladderStepSec !== undefined) params.recordType = "ladder";
+  return { params, error: null };
+}
+
+export interface CatalogExerciseInput {
+  name?: string | null;
+  muscleGroup?: string | null;
+}
+
+/** Validação básica do exercício: nome e grupo dos 14, obrigatórios. */
+export function validateCatalogExerciseInput(
+  input: CatalogExerciseInput,
+): string | null {
+  if (!input.name?.trim()) return "Dê um nome ao exercício.";
+  if (!input.muscleGroup?.trim()) {
+    return "Escolha o grupo muscular do exercício.";
+  }
+  if (!(MUSCLE_GROUPS as readonly string[]).includes(input.muscleGroup)) {
+    return "Escolha um grupo muscular válido.";
+  }
+  return null;
+}
+
+export interface CatalogTechniqueInput {
+  name?: string | null;
+  kind?: string | null;
+}
+
+/** Validação básica da técnica: nome e tipo válido, obrigatórios. */
+export function validateCatalogTechniqueInput(
+  input: CatalogTechniqueInput,
+): string | null {
+  if (!input.name?.trim()) return "Dê um nome à técnica.";
+  if (!input.kind?.trim()) return "Escolha o tipo da técnica.";
+  if (!TECHNIQUE_KINDS.some((kind) => kind.key === input.kind)) {
+    return "Escolha um tipo de técnica válido.";
+  }
+  return null;
+}

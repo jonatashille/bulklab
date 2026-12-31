@@ -1162,3 +1162,8 @@ li.card { padding: 8px 8px 8px 16px; }
 .detail-title { display: flex; align-items: center; gap: 12px; min-width: 0; }
 .record-title { display: flex; align-items: center; gap: 10px; min-width: 0; }
 .record-title h4 { margin: 0; }
+
+/* CRUD do catálogo (31/12/2026): ações, selo global/pessoal. */
+.catalog-actions { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; margin: 10px 0; }
+.badge-global { background: var(--surface-3); color: var(--accent); }
+.badge-pessoal { background: var(--surface-2); color: var(--muted); border: 1px solid var(--border); }
