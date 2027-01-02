@@ -8,7 +8,7 @@ import { describe, expect, it } from "vitest";
 // existe no catálogo.
 const migration = readFileSync(
   new URL(
-    "../../../supabase/migrations/20270101000051_shape_femme_burn.sql",
+    "../../../supabase/migrations/20270101000071_shape_femme_burn.sql",
     import.meta.url,
   ),
   "utf8",
