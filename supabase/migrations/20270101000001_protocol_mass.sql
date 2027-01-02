@@ -15,13 +15,12 @@ on conflict (id) do nothing;
 
 do $$
 begin
-  if exists (
-    select 1 from public.exercises
-    where (id, name) in ((9001,'Desenvolvimento'),(9002,'Manguito Rotador Externo'),
-      (9003,'Pullover Declinado'),(9004,'Remada Pronada'),
-      (9005,'Rosca 45º Inversa'),(9006,'Rosca Atrás da Cabeça'))
-    group by true having count(*) <> 6
-  ) or (select count(*) from public.exercises where id between 9001 and 9006) <> 6 then
+  if (select count(*) from public.exercises
+      where (id, name) in ((9001,'Desenvolvimento'),(9002,'Manguito Rotador Externo'),
+        (9003,'Pullover Declinado'),(9004,'Remada Pronada'),
+        (9005,'Rosca 45º Inversa'),(9006,'Rosca Atrás da Cabeça'))) <> 6
+     or (select count(*) from public.exercises
+         where id between 9001 and 9006) <> 6 then
     raise exception 'conflito de id nos exercícios novos do Protocol Mass';
   end if;
 end $$;
