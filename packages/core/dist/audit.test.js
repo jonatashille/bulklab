@@ -60,6 +60,28 @@ describe("criticidade e funcionalidade por ação", () => {
             });
         }
     });
+    it("catálogo: criar/editar normal, global atenção, excluir crítico", () => {
+        for (const action of [
+            "catalog_exercise_created", "catalog_exercise_edited",
+            "catalog_technique_created", "catalog_technique_edited",
+        ]) {
+            expect(AUDIT_ACTION_META[action])
+                .toEqual({ feature: "catalogo", severity: "normal" });
+        }
+        for (const action of [
+            "catalog_exercise_global_on", "catalog_exercise_global_off",
+            "catalog_technique_global_on", "catalog_technique_global_off",
+        ]) {
+            expect(AUDIT_ACTION_META[action])
+                .toEqual({ feature: "catalogo", severity: "atencao" });
+        }
+        for (const action of [
+            "catalog_exercise_deleted", "catalog_technique_deleted",
+        ]) {
+            expect(AUDIT_ACTION_META[action])
+                .toEqual({ feature: "exclusoes", severity: "critico" });
+        }
+    });
     it("ação desconhecida cai em planilhas/normal sem quebrar", () => {
         expect(auditActionMeta("plan_created"))
             .toEqual({ feature: "planilhas", severity: "normal" });
@@ -72,8 +94,9 @@ describe("criticidade e funcionalidade por ação", () => {
     });
     it("rótulos e chips na ordem combinada", () => {
         expect(AUDIT_FEATURE_FILTERS.map((f) => f.label)).toEqual([
-            "Tudo", "Acessos", "Modelos", "Planilhas", "Exclusões",
+            "Tudo", "Acessos", "Modelos", "Planilhas", "Catálogo", "Exclusões",
         ]);
+        expect(AUDIT_FEATURE_LABELS.catalogo).toBe("Catálogo");
         expect(AUDIT_SEVERITY_FILTERS.map((f) => f.label)).toEqual([
             "Todas", "Atenção e crítico", "Só crítico",
         ]);
@@ -210,6 +233,69 @@ describe("frase legível do evento", () => {
         expect(auditSummary(event({ action: "notifications_disabled" })))
             .toBe("Jonatas Hille desativou as notificações do treino do dia");
     });
+    it("catálogo: criar pessoal/global, editar e renomear", () => {
+        expect(auditSummary(event({
+            action: "catalog_exercise_created", itemName: "Supino Inclinado",
+        }))).toBe("Jonatas Hille criou o exercício Supino Inclinado");
+        expect(auditSummary(event({
+            action: "catalog_exercise_created", itemName: "Supino Inclinado",
+            details: { visibility: "global" },
+        }))).toBe("Jonatas Hille criou o exercício Supino Inclinado (global)");
+        expect(auditSummary(event({
+            action: "catalog_technique_created", itemName: "Cluster",
+            details: { visibility: "personal" },
+        }))).toBe("Jonatas Hille criou a técnica Cluster");
+        expect(auditSummary(event({
+            action: "catalog_technique_created", itemName: "Cluster",
+            details: { visibility: "global" },
+        }))).toBe("Jonatas Hille criou a técnica Cluster (global)");
+        expect(auditSummary(event({
+            action: "catalog_exercise_edited", itemName: "Supino Inclinado",
+        }))).toBe("Jonatas Hille editou o exercício Supino Inclinado");
+        expect(auditSummary(event({
+            action: "catalog_exercise_edited", itemName: "Supino Novo",
+            details: { name_before: "Supino Inclinado" },
+        }))).toBe("Jonatas Hille editou o exercício Supino Inclinado "
+            + "(agora Supino Novo)");
+        expect(auditSummary(event({
+            action: "catalog_technique_edited", itemName: "Cluster",
+            details: { name_before: "Cluster" },
+        }))).toBe("Jonatas Hille editou a técnica Cluster");
+        expect(auditSummary(event({
+            action: "catalog_technique_edited", itemName: "Cluster Novo",
+            details: { name_before: "Cluster" },
+        }))).toBe("Jonatas Hille editou a técnica Cluster (agora Cluster Novo)");
+    });
+    it("catálogo: excluir, arquivar em uso e interruptor global", () => {
+        expect(auditSummary(event({
+            action: "catalog_exercise_deleted", itemName: "Supino Inclinado",
+        }))).toBe("Jonatas Hille excluiu o exercício Supino Inclinado");
+        expect(auditSummary(event({
+            action: "catalog_exercise_deleted", itemName: "Supino Inclinado",
+            details: { archived: true },
+        }))).toBe("Jonatas Hille arquivou o exercício Supino Inclinado "
+            + "(estava em uso)");
+        expect(auditSummary(event({
+            action: "catalog_technique_deleted", itemName: "Cluster",
+            details: { archived: false },
+        }))).toBe("Jonatas Hille excluiu a técnica Cluster");
+        expect(auditSummary(event({
+            action: "catalog_technique_deleted", itemName: "Cluster",
+            details: { archived: true },
+        }))).toBe("Jonatas Hille arquivou a técnica Cluster (estava em uso)");
+        expect(auditSummary(event({
+            action: "catalog_exercise_global_on", itemName: "Supino Inclinado",
+        }))).toBe("Jonatas Hille ligou o global do exercício Supino Inclinado");
+        expect(auditSummary(event({
+            action: "catalog_exercise_global_off", itemName: "Supino Inclinado",
+        }))).toBe("Jonatas Hille desligou o global do exercício Supino Inclinado");
+        expect(auditSummary(event({
+            action: "catalog_technique_global_on", itemName: "Cluster",
+        }))).toBe("Jonatas Hille ligou o global da técnica Cluster");
+        expect(auditSummary(event({
+            action: "catalog_technique_global_off", itemName: "Cluster",
+        }))).toBe("Jonatas Hille desligou o global da técnica Cluster");
+    });
     it("quem fez sem nome cai no e-mail; sem conta, Alguém", () => {
         expect(auditActorLabel(event({ actorName: "  " })))
             .toBe("jonatas@example.com");
@@ -301,6 +387,14 @@ describe("filtros combinados", () => {
         expect(ids(filterAuditEvents(events, { ...base, feature: "modelos" }))).toEqual(["1"]);
         expect(ids(filterAuditEvents(events, { ...base, feature: "exclusoes" }))).toEqual(["2"]);
         expect(ids(filterAuditEvents(events, { ...base, feature: "acessos" }))).toEqual(["3"]);
+        const catalog = [
+            event({ id: "5", action: "catalog_exercise_created" }),
+            event({ id: "6", action: "catalog_exercise_deleted" }),
+        ];
+        // Criar cai em Catálogo; excluir cai em Exclusões, como o resto.
+        expect(ids(filterAuditEvents(catalog, { ...base, feature: "catalogo" }))).toEqual(["5"]);
+        expect(ids(filterAuditEvents(catalog, { ...base, feature: "exclusoes" }))).toEqual(["6"]);
+        expect(ids(filterAuditEvents(catalog, { ...base, query: "catalogo" }))).toEqual(["5"]);
     });
     it("criticidade: atenção+e crítico e só crítico", () => {
         expect(ids(filterAuditEvents(events, { ...base, severity: "attention_critical" })))

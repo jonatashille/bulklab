@@ -1,5 +1,5 @@
-export type AuditAction = "invite_created" | "invite_revoked" | "first_access" | "model_global_on" | "model_global_off" | "plan_cloned" | "execution_started" | "execution_paused" | "execution_resumed" | "plan_created" | "model_created" | "model_published" | "model_edited" | "plan_deleted" | "model_deleted" | "record_deleted" | "maximum_reset" | "extra_exercise_added" | "extra_exercise_deleted" | "notifications_enabled" | "notifications_disabled";
-export type AuditFeature = "acessos" | "modelos" | "planilhas" | "exclusoes";
+export type AuditAction = "invite_created" | "invite_revoked" | "first_access" | "model_global_on" | "model_global_off" | "plan_cloned" | "execution_started" | "execution_paused" | "execution_resumed" | "plan_created" | "model_created" | "model_published" | "model_edited" | "plan_deleted" | "model_deleted" | "record_deleted" | "maximum_reset" | "extra_exercise_added" | "extra_exercise_deleted" | "notifications_enabled" | "notifications_disabled" | "catalog_exercise_created" | "catalog_exercise_edited" | "catalog_exercise_deleted" | "catalog_exercise_global_on" | "catalog_exercise_global_off" | "catalog_technique_created" | "catalog_technique_edited" | "catalog_technique_deleted" | "catalog_technique_global_on" | "catalog_technique_global_off";
+export type AuditFeature = "acessos" | "modelos" | "planilhas" | "catalogo" | "exclusoes";
 export type AuditSeverity = "normal" | "atencao" | "critico";
 export interface AuditEvent {
     id: string;
@@ -24,8 +24,8 @@ interface AuditActionMeta {
  * dono): normal é uso comum; atenção é acesso e exposição de
  * modelo; crítico é o que apaga ou reseta referência. Exclusão e
  * reset moram no filtro "Exclusões", seja planilha, modelo,
- * registro ou máxima. O banco grava os mesmos valores; aqui é a
- * regra canônica que a tela e os testes seguem.
+ * registro, máxima ou item do catálogo. O banco grava os mesmos
+ * valores; aqui é a regra canônica que a tela e os testes seguem.
  */
 export declare const AUDIT_ACTION_META: Record<AuditAction, AuditActionMeta>;
 /** Meta da ação; ação desconhecida (banco mais novo) cai em normal. */

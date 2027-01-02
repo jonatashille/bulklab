@@ -10,8 +10,8 @@ import { weekdayLabel } from "./plans.js";
  * dono): normal é uso comum; atenção é acesso e exposição de
  * modelo; crítico é o que apaga ou reseta referência. Exclusão e
  * reset moram no filtro "Exclusões", seja planilha, modelo,
- * registro ou máxima. O banco grava os mesmos valores; aqui é a
- * regra canônica que a tela e os testes seguem.
+ * registro, máxima ou item do catálogo. O banco grava os mesmos
+ * valores; aqui é a regra canônica que a tela e os testes seguem.
  */
 export const AUDIT_ACTION_META = {
     invite_created: { feature: "acessos", severity: "atencao" },
@@ -35,6 +35,19 @@ export const AUDIT_ACTION_META = {
     extra_exercise_deleted: { feature: "exclusoes", severity: "critico" },
     notifications_enabled: { feature: "acessos", severity: "normal" },
     notifications_disabled: { feature: "acessos", severity: "normal" },
+    // Catálogo: criar/editar é uso comum; ligar/desligar o global é
+    // exposição (atenção, como modelo); excluir/arquivar é crítico e
+    // mora em Exclusões, como toda exclusão.
+    catalog_exercise_created: { feature: "catalogo", severity: "normal" },
+    catalog_exercise_edited: { feature: "catalogo", severity: "normal" },
+    catalog_exercise_deleted: { feature: "exclusoes", severity: "critico" },
+    catalog_exercise_global_on: { feature: "catalogo", severity: "atencao" },
+    catalog_exercise_global_off: { feature: "catalogo", severity: "atencao" },
+    catalog_technique_created: { feature: "catalogo", severity: "normal" },
+    catalog_technique_edited: { feature: "catalogo", severity: "normal" },
+    catalog_technique_deleted: { feature: "exclusoes", severity: "critico" },
+    catalog_technique_global_on: { feature: "catalogo", severity: "atencao" },
+    catalog_technique_global_off: { feature: "catalogo", severity: "atencao" },
 };
 /** Meta da ação; ação desconhecida (banco mais novo) cai em normal. */
 export function auditActionMeta(action) {
@@ -49,6 +62,7 @@ export const AUDIT_FEATURE_LABELS = {
     acessos: "Acessos",
     modelos: "Modelos",
     planilhas: "Planilhas",
+    catalogo: "Catálogo",
     exclusoes: "Exclusões",
 };
 export const AUDIT_SEVERITY_LABELS = {
@@ -61,6 +75,7 @@ export const AUDIT_FEATURE_FILTERS = [
     { key: "acessos", label: "Acessos" },
     { key: "modelos", label: "Modelos" },
     { key: "planilhas", label: "Planilhas" },
+    { key: "catalogo", label: "Catálogo" },
     { key: "exclusoes", label: "Exclusões" },
 ];
 export const AUDIT_SEVERITY_FILTERS = [
@@ -243,6 +258,44 @@ export function auditSummary(event) {
             return combo
                 ? `${who} resetou a máxima de ${item} (${combo})`
                 : `${who} resetou a máxima de ${item}`;
+        }
+        case "catalog_exercise_created":
+        case "catalog_technique_created": {
+            const noun = event.action === "catalog_exercise_created"
+                ? "o exercício" : "a técnica";
+            return detailText(event, "visibility") === "global"
+                ? `${who} criou ${noun} ${item} (global)`
+                : `${who} criou ${noun} ${item}`;
+        }
+        case "catalog_exercise_edited":
+        case "catalog_technique_edited": {
+            const noun = event.action === "catalog_exercise_edited"
+                ? "o exercício" : "a técnica";
+            const before = detailText(event, "name_before");
+            return before && before !== item
+                ? `${who} editou ${noun} ${before} (agora ${item})`
+                : `${who} editou ${noun} ${item}`;
+        }
+        case "catalog_exercise_deleted":
+        case "catalog_technique_deleted": {
+            const noun = event.action === "catalog_exercise_deleted"
+                ? "o exercício" : "a técnica";
+            // Em uso em planilha/registro não apaga: arquiva.
+            return event.details.archived === true
+                ? `${who} arquivou ${noun} ${item} (estava em uso)`
+                : `${who} excluiu ${noun} ${item}`;
+        }
+        case "catalog_exercise_global_on":
+        case "catalog_technique_global_on": {
+            const noun = event.action === "catalog_exercise_global_on"
+                ? "do exercício" : "da técnica";
+            return `${who} ligou o global ${noun} ${item}`;
+        }
+        case "catalog_exercise_global_off":
+        case "catalog_technique_global_off": {
+            const noun = event.action === "catalog_exercise_global_off"
+                ? "do exercício" : "da técnica";
+            return `${who} desligou o global ${noun} ${item}`;
         }
         default:
             return `${who} fez uma ação em ${item}`;
