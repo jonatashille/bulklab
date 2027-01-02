@@ -173,3 +173,17 @@ para compartilhar com amigos só o que eu decidir.
   produção nova nascem globais no primeiro login dele.
 - Nome único dentro do mesmo dono; entre usuários, modelo global
   pode repetir nome — a assinatura diferencia.
+
+## Protocol Mass completo (01/01/2027)
+O modelo que existia listado sem planilha foi preenchido com as
+12 semanas (72 dias, 591 itens prescritos), no mesmo formato dos
+demais modelos: dias deslocados como nos outros programas
+(segunda da planilha original cai no domingo), exercícios casados
+com o catálogo e 6 cadastros novos sem equivalente (Desenvolvimento,
+Manguito Rotador Externo, Pullover Declinado, Remada Pronada,
+Rosca 45º Inversa e Rosca Atrás da Cabeça). A migração é
+idempotente: só preenche o modelo seed-13 ainda sem semanas e
+atualiza o payload de seed para banco novo; execução, registros e
+outros modelos não são tocados. Alguns itens trazem 4 técnicas ou
+duas estruturais, como prescrito na origem; o editor segue com o
+limite de 3 técnicas/1 estrutural ao editar um clone.
